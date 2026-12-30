@@ -31,6 +31,7 @@ use crate::{
 };
 
 pub mod guard;
+pub mod relay;
 use guard::{Door, Doors, Entry, Pace, Peer};
 
 /// Told when somebody new waits to be let in.
@@ -216,6 +217,7 @@ impl HostInner {
 
 /// A hosted session. Dropping it stops the server.
 pub struct SquadHost {
+    relay: Option<relay::RelayHost>,
     inner: Arc<Mutex<HostInner>>,
     pub port: u16,
     on: Vec<IpAddr>,
@@ -472,8 +474,8 @@ async fn h_leave(State(s): State<Shared>, headers: HeaderMap) -> Response {
 
 impl SquadHost {
     /// Starts hosting on `port` of each picked network (port 0 picks a free one). With `ask`, the
-    /// host lets each one in.
-    pub async fn start(name: &str, handle: &str, on: &[IpAddr], port: u16, ask: bool) -> Result<Self, String> {
+    /// host lets each one in. `through`: our relay's address and its key, for a session without open ports.
+    pub async fn start(name: &str, handle: &str, on: &[IpAddr], port: u16, ask: bool, through: Option<(&str, &str)>) -> Result<Self, String> {
         let name = clip(name, 60);
         let mut inner = HostInner { radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, on_knock: None, door: Door::new(ask), name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
         let (token, self_id) = inner.add(handle, true)?;
@@ -494,17 +496,33 @@ impl SquadHost {
             .merge(Router::new().route("/squad/picture", post(h_picture_in)).layer(DefaultBodyLimit::max(portraits::MAX)))
             .layer(axum::middleware::from_fn_with_state(Pace::default(), guard::pace))
             .with_state(inner.clone());
+        let relay = match through {
+            Some((base, key)) => {
+                let w = Arc::downgrade(&inner);
+                let known: relay::Known = Arc::new(move || w.upgrade().map(|h| h.lock().unwrap().members.iter().filter(|(_, m)| !m.is_host).map(|(t, _)| relay::comes_back(t)).collect()).unwrap_or_default());
+                Some(relay::RelayHost::start(base, key, app.clone(), known).await?)
+            }
+            None => None,
+        };
+        let (tx, rx) = oneshot::channel();
+        if relay.is_some() && on.is_empty() {
+            return Ok(Self { relay, inner, port: 0, on: vec![], self_id, shutdown: None, task: tokio::spawn(async {}) });
+        }
         let doors = Doors::open(on, port).await?;
         let port = doors.port();
-        let (tx, rx) = oneshot::channel();
         let task = tokio::spawn(async move {
             let _ = axum::serve(doors, app.into_make_service_with_connect_info::<Peer>()).with_graceful_shutdown(async { let _ = rx.await; }).await;
         });
-        Ok(Self { inner, port, on: on.to_vec(), self_id, shutdown: Some(tx), task })
+        Ok(Self { relay, inner, port, on: on.to_vec(), self_id, shutdown: Some(tx), task })
     }
 
     pub fn code(&self) -> String {
         self.inner.lock().unwrap().code.clone()
+    }
+
+    /// The link to send friends, and how the line to the relay is.
+    pub fn relay(&self) -> Option<(String, relay::Line)> {
+        self.relay.as_ref().map(|r| (r.invite(&self.code()).link(), r.line()))
     }
 
     pub fn state(&self) -> SquadState {
@@ -535,6 +553,9 @@ impl SquadHost {
         let mut h = self.inner.lock().unwrap();
         h.code = new_code();
         h.door.reset();
+        if let Some(r) = &self.relay {
+            r.renew();
+        }
     }
 
     pub fn on_radio(&self, f: OnRadio) {
@@ -657,9 +678,49 @@ pub struct SquadMember {
     pub base: String,
     pub id: String,
     token: String,
-    client: reqwest::Client,
+    way: Way,
     inner: Arc<Mutex<MemberInner>>,
     poller: JoinHandle<()>,
+}
+
+/// How this player reaches the host.
+#[derive(Clone)]
+enum Way {
+    Direct { client: reqwest::Client, base: String },
+    Relay(Arc<relay::RelayMember>),
+}
+
+/// The longest answer taken from a host.
+const ANSWER: usize = 1 << 20;
+
+impl Way {
+    /// The status and what came. `body`: None for a GET.
+    async fn ask(&self, path: &str, token: Option<&str>, body: Option<Vec<u8>>, longest: Duration) -> Result<(u16, Vec<u8>), String> {
+        match self {
+            Way::Relay(r) => r.ask(path, token, body, longest).await,
+            Way::Direct { client, base } => {
+                let url = format!("{base}{path}");
+                let mut req = match body {
+                    Some(b) => client.post(&url).header("content-type", "application/json").body(b),
+                    None => client.get(&url),
+                }
+                .timeout(longest);
+                if let Some(t) = token {
+                    req = req.bearer_auth(t);
+                }
+                let gone = |_| format!("Can't reach the host at {base}.");
+                let mut r = req.send().await.map_err(gone)?;
+                let mut all = Vec::new();
+                while let Some(c) = r.chunk().await.map_err(gone)? {
+                    all.extend_from_slice(&c);
+                    if all.len() > ANSWER {
+                        return Err("The host sent something unexpected.".into());
+                    }
+                }
+                Ok((r.status().as_u16(), all))
+            }
+        }
+    }
 }
 
 struct CallError {
@@ -667,27 +728,20 @@ struct CallError {
     message: String,
 }
 
-async fn call(client: &reqwest::Client, base: &str, path: &str, token: Option<&str>, body: Option<Value>) -> Result<Value, CallError> {
-    let url = format!("{base}{path}");
-    let mut req = match &body {
-        Some(b) => client.post(&url).json(b),
-        None => client.get(&url),
-    };
-    if let Some(t) = token {
-        req = req.bearer_auth(t);
-    }
-    let res = req.send().await.map_err(|_| CallError { status: None, message: format!("Can't reach the host at {base}.") })?;
-    let status = res.status();
-    let data: Value = res.json().await.unwrap_or(Value::Null);
-    if !status.is_success() {
-        let message = data.get("error").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| format!("Host answered {}", status.as_u16()));
-        return Err(CallError { status: Some(status.as_u16()), message });
+async fn call(way: &Way, path: &str, token: Option<&str>, body: Option<Value>) -> Result<Value, CallError> {
+    // Through the relay the greeting may come first.
+    let longest = Duration::from_secs(if matches!(way, Way::Relay(_)) { 15 } else { 5 });
+    let (status, got) = way.ask(path, token, body.map(|b| b.to_string().into_bytes()), longest).await.map_err(|message| CallError { status: None, message })?;
+    let data: Value = serde_json::from_slice(&got).unwrap_or(Value::Null);
+    if !(200..300).contains(&status) {
+        let message = data.get("error").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| format!("Host answered {status}"));
+        return Err(CallError { status: Some(status), message });
     }
     Ok(data)
 }
 
-async fn poll_once(client: &reqwest::Client, base: &str, token: &str, inner: &Mutex<MemberInner>) -> bool {
-    match call(client, base, "/squad/state", Some(token), None).await {
+async fn poll_once(way: &Way, token: &str, inner: &Mutex<MemberInner>) -> bool {
+    match call(way, "/squad/state", Some(token), None).await {
         Ok(v) => {
             let mut i = inner.lock().unwrap();
             match serde_json::from_value(v) {
@@ -708,29 +762,43 @@ async fn poll_once(client: &reqwest::Client, base: &str, token: &str, inner: &Mu
 
 impl SquadMember {
     pub async fn join(address: &str, code: &str, handle: &str) -> Result<Self, String> {
-        let base = normalize_address(address)?;
-        let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
-        let r = call(&client, &base, "/squad/join", None, Some(json!({ "code": code.trim().to_uppercase(), "handle": handle })))
+        let (way, base, code) = if relay::Invite::is(address) {
+            let i = relay::Invite::read(address)?;
+            let (base, code) = (i.base.clone(), i.code.clone());
+            (Way::Relay(Arc::new(relay::RelayMember::new(i))), base, code)
+        } else {
+            let base = normalize_address(address)?;
+            let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
+            (Way::Direct { client, base: base.clone() }, base, code.trim().to_uppercase())
+        };
+        let r = call(&way, "/squad/join", None, Some(json!({ "code": code, "handle": handle })))
             .await
             .map_err(|e| e.message)?;
         let token = r["token"].as_str().ok_or("The host sent something unexpected.")?.to_owned();
+        if let Way::Relay(r) = &way {
+            r.is_in(&token);
+        }
         let id = r["id"].as_str().unwrap_or_default().to_owned();
         let inner = Arc::new(Mutex::new(MemberInner::default()));
-        poll_once(&client, &base, &token, &inner).await;
+        poll_once(&way, &token, &inner).await;
         let poller = tokio::spawn({
-            let (client, base, token, inner) = (client.clone(), base.clone(), token.clone(), inner.clone());
+            let (way, token, inner) = (way.clone(), token.clone(), inner.clone());
             async move {
                 let mut tick = tokio::time::interval(Duration::from_secs(3));
                 tick.tick().await;
                 loop {
                     tick.tick().await;
-                    if !poll_once(&client, &base, &token, &inner).await {
+                    if !poll_once(&way, &token, &inner).await {
                         break; // removed by the host, or the host restarted
                     }
                 }
             }
         });
-        Ok(Self { base, id, token, client, inner, poller })
+        Ok(Self { base, id, token, way, inner, poller })
+    }
+
+    pub fn relayed(&self) -> bool {
+        matches!(self.way, Way::Relay(_))
     }
 
     pub fn view(&self) -> (Option<SquadState>, String) {
@@ -740,19 +808,19 @@ impl SquadMember {
 
     pub async fn set_status(&self, input: &StatusInput) -> Result<(), String> {
         let status = input.clean()?;
-        call(&self.client, &self.base, "/squad/status", Some(&self.token), Some(serde_json::to_value(&status).unwrap())).await.map_err(|e| e.message)?;
-        poll_once(&self.client, &self.base, &self.token, &self.inner).await;
+        call(&self.way, "/squad/status", Some(&self.token), Some(serde_json::to_value(&status).unwrap())).await.map_err(|e| e.message)?;
+        poll_once(&self.way, &self.token, &self.inner).await;
         Ok(())
     }
 
     /// For sending a radio call without holding on to the session.
     pub fn radio_link(&self) -> RadioLink {
-        RadioLink { client: self.client.clone(), base: self.base.clone(), token: self.token.clone() }
+        RadioLink { way: self.way.clone(), token: self.token.clone() }
     }
 
     pub async fn leave(self) {
         self.poller.abort();
-        let _ = call(&self.client, &self.base, "/squad/leave", Some(&self.token), Some(json!({}))).await; // host gone: nothing to tell it
+        let _ = call(&self.way, "/squad/leave", Some(&self.token), Some(json!({}))).await; // host gone: nothing to tell it
     }
 }
 
@@ -777,8 +845,7 @@ impl HostVoice {
 
 #[derive(Clone)]
 pub struct RadioLink {
-    client: reqwest::Client,
-    base: String,
+    way: Way,
     token: String,
 }
 
@@ -801,23 +868,23 @@ impl RadioLink {
         let mut body = serde_json::to_vec(head).map_err(|e| e.to_string())?;
         body.push(b'\n');
         body.extend(sound.iter().flat_map(|x| ((x.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()));
-        let r = self.client.post(format!("{}/squad/talk", self.base)).bearer_auth(&self.token).timeout(Duration::from_secs(25)).body(body).send().await.map_err(|_| format!("Can't reach the host at {}.", self.base))?;
-        if r.status().is_success() {
+        let (status, got) = self.way.ask("/squad/talk", Some(&self.token), Some(body), Duration::from_secs(25)).await?;
+        if status == 200 {
             return Ok(());
         }
-        if r.status() == 404 {
+        if status == 404 {
             return Err("The host's VerseLink is too old for your own voice.".into());
         }
-        let v: Value = r.json().await.unwrap_or_default();
+        let v: Value = serde_json::from_slice(&got).unwrap_or_default();
         Err(v["error"].as_str().unwrap_or("The host didn't take it.").to_owned())
     }
 
     /// How the player looks on the radio, with their picture if the host needs it.
     pub async fn look(&self, look: &Look, picture: Option<Vec<u8>>) -> Result<(), LookError> {
-        let r = call(&self.client, &self.base, "/squad/look", Some(&self.token), Some(json!(look))).await.map_err(LookError::of)?;
+        let r = call(&self.way, "/squad/look", Some(&self.token), Some(json!(look))).await.map_err(LookError::of)?;
         if let (true, Some(p)) = (r["need"] == true, picture) {
-            let r = self.client.post(format!("{}/squad/picture", self.base)).bearer_auth(&self.token).timeout(Duration::from_secs(20)).body(p).send().await.map_err(|_| LookError::Later)?;
-            if !r.status().is_success() {
+            let (status, _) = self.way.ask("/squad/picture", Some(&self.token), Some(p), Duration::from_secs(20)).await.map_err(|_| LookError::Later)?;
+            if status != 200 {
                 return Err(LookError::Later);
             }
         }
@@ -825,40 +892,33 @@ impl RadioLink {
     }
 
     pub async fn picture(&self, image: &str) -> Option<Vec<u8>> {
-        let mut r = self.client.get(format!("{}/squad/picture/{image}", self.base)).bearer_auth(&self.token).timeout(Duration::from_secs(20)).send().await.ok()?.error_for_status().ok()?;
-        let mut all = Vec::new();
-        while let Some(c) = r.chunk().await.ok()? {
-            all.extend_from_slice(&c);
-            if all.len() > portraits::MAX {
-                return None;
-            }
-        }
-        Some(all)
+        let (status, got) = self.way.ask(&format!("/squad/picture/{image}"), Some(&self.token), None, Duration::from_secs(20)).await.ok()?;
+        (status == 200 && got.len() <= portraits::MAX).then_some(got)
     }
 
     /// Waits for the next speakers on the host's radio.
     pub async fn heard(&self, after: Option<u64>) -> Result<(Option<u64>, Vec<Value>), LookError> {
         let q = after.map(|a| format!("?after={a}")).unwrap_or_default();
-        let r = self.client.get(format!("{}/squad/heard{q}", self.base)).bearer_auth(&self.token).timeout(HOLD + Duration::from_secs(10)).send().await.map_err(|_| LookError::Later)?;
-        match r.status().as_u16() {
+        let (status, got) = self.way.ask(&format!("/squad/heard{q}"), Some(&self.token), None, HOLD + Duration::from_secs(10)).await.map_err(|_| LookError::Later)?;
+        match status {
             200 => {}
             401 | 404 => return Err(LookError::Never),
             _ => return Err(LookError::Later),
         }
-        let v: Value = r.json().await.map_err(|_| LookError::Later)?;
+        let v: Value = serde_json::from_slice(&got).map_err(|_| LookError::Later)?;
         Ok((v["n"].as_u64(), v["heard"].as_array().cloned().unwrap_or_default()))
     }
 
     /// Calls for support on the host's PC. `LookError::Never` in the error: nothing will come from there.
     pub async fn hail(&self, v: Value) -> Result<Value, (LookError, String)> {
-        call(&self.client, &self.base, "/squad/hail", Some(&self.token), Some(v)).await.map_err(|e| {
+        call(&self.way, "/squad/hail", Some(&self.token), Some(v)).await.map_err(|e| {
             let text = if e.status == Some(404) { "The host's VerseLink is too old for support hails. They need 0.4.201 or newer.".into() } else { e.message.clone() };
             (LookError::of(e), text)
         })
     }
 
     pub async fn send(&self, call_: &Sent) -> Result<(), String> {
-        call(&self.client, &self.base, "/squad/radio", Some(&self.token), Some(json!(call_))).await.map(|_| ()).map_err(|e| {
+        call(&self.way, "/squad/radio", Some(&self.token), Some(json!(call_))).await.map(|_| ()).map_err(|e| {
             if e.status == Some(404) { "The host's VerseLink is too old for squad radio.".into() } else { e.message }
         })
     }
@@ -892,7 +952,7 @@ mod tests {
 
     #[tokio::test]
     async fn host_and_member_share_typed_status() {
-        let host = SquadHost::start("Test wing", "Hosty", &[Ipv4Addr::LOCALHOST.into()], 0, false).await.unwrap();
+        let host = SquadHost::start("Test wing", "Hosty", &[Ipv4Addr::LOCALHOST.into()], 0, false, None).await.unwrap();
         let addr = format!("127.0.0.1:{}", host.port);
         assert!(SquadMember::join(&addr, "WRONGCOD", "Mallory").await.is_err());
         let member = SquadMember::join(&addr, &host.code().to_lowercase(), "Wingman").await.unwrap();
@@ -923,7 +983,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_host_lets_people_in() {
-        let host = SquadHost::start("Wing", "Hosty", &[Ipv4Addr::LOCALHOST.into(), Ipv4Addr::new(127, 0, 0, 2).into()], 0, true).await.unwrap();
+        let host = SquadHost::start("Wing", "Hosty", &[Ipv4Addr::LOCALHOST.into(), Ipv4Addr::new(127, 0, 0, 2).into()], 0, true, None).await.unwrap();
         let heard = Arc::new(Mutex::new(vec![]));
         let h2 = heard.clone();
         host.on_knock(Arc::new(move |n| h2.lock().unwrap().push(n)));
@@ -956,7 +1016,7 @@ mod tests {
     #[tokio::test]
     async fn rubbish_and_floods_dont_stop_the_host() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let host = SquadHost::start("Wing", "Hosty", &[Ipv4Addr::LOCALHOST.into()], 0, false).await.unwrap();
+        let host = SquadHost::start("Wing", "Hosty", &[Ipv4Addr::LOCALHOST.into()], 0, false, None).await.unwrap();
         let addr = format!("127.0.0.1:{}", host.port);
         let m = SquadMember::join(&addr, &host.code(), "Wingman").await.unwrap();
         let c = reqwest::Client::new();

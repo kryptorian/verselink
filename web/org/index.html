@@ -48,18 +48,34 @@
           <p class="sub">Host a session and give friends the address and join code, or join someone else's. Only the status you share is visible to them.</p>
           <form id="host-form" class="org-form">
             <label>Session name<input id="squad-name" maxlength="60" placeholder="e.g. Friday mining op"></label>
-            <fieldset class="nets"><legend>Friends connect over</legend><div id="nets"></div></fieldset>
+            <fieldset class="nets"><legend>Friends connect over</legend>
+              <label class="check" id="via-relay-row"><input type="checkbox" id="via-relay"> Our relay <small id="via-relay-note"></small></label>
+              <div id="nets"></div></fieldset>
             <div class="row"><button class="btn" type="submit">Host session</button></div>
           </form>
           <form id="join-form" class="org-form">
-            <label>Host address<input id="join-address" autocomplete="off" placeholder="100.101.102.103:8643 or 192.168.1.20"></label>
-            <label>Join code<input id="join-code" autocomplete="off" maxlength="8" placeholder="8 letters"></label>
+            <label>Invite link or host address<input id="join-address" autocomplete="off" placeholder="https://…/#vl1.…  or  100.101.102.103:8643"></label>
+            <label id="join-code-row">Join code<input id="join-code" autocomplete="off" maxlength="8" placeholder="8 letters"></label>
             <div class="row"><button class="btn" type="submit" id="join-go">Join</button><button class="btn" type="button" id="join-stop" hidden>Stop waiting</button></div>
           </form>
+          <details class="relay-setup"><summary>Our relay <span id="relay-state" class="sub"></span></summary>
+            <p class="sub">With a relay, nobody connects to your PC and squadmates don't see each other's address. What passes is encrypted between your apps. The relay sees addresses, times and sizes, but not what you share. Only the host sets this up; friends just open the invite link.</p>
+            <form id="relay-form" class="org-form">
+              <label>Relay address<input id="relay-url" autocomplete="off" maxlength="300" placeholder="https://verselink-relay.yourname.workers.dev"></label>
+              <label>Relay key, if you set one<input id="relay-key" type="password" autocomplete="off" maxlength="200"></label>
+              <div class="row"><button class="btn" type="submit">Test and save</button><button class="btn" type="button" id="relay-clear">Remove</button></div>
+              <p id="relay-msg" class="sub"></p>
+            </form>
+          </details>
         </div>
 
         <div id="squad-on" hidden>
           <div id="squad-title" class="ship-name"></div>
+          <div id="invite" class="invite" hidden>
+            <span class="tag">Invite link</span>
+            <div class="row"><button class="btn primary" type="button" id="invite-copy">Copy invite link</button><span id="invite-state" class="sub"></span></div>
+            <p class="sub">Send it only to people you want in your squad. "New code" ends the old link.</p>
+          </div>
           <div id="host-info" class="host-info" hidden>
             <div><span class="tag">Join code</span><div id="squad-code" class="code"></div></div>
             <div><span class="tag">Friends connect to</span><ul id="squad-addrs" class="addrs"></ul></div>

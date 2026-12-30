@@ -4,3 +4,5 @@ recordings/*.jsonl
 config.json
 dist/
 /vendor/
+/relay/node_modules/
+.wrangler/

@@ -86,6 +86,11 @@ pub struct Config {
     /// Where new versions are posted (address of latest.json). Empty: no update checks.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub update_url: String,
+    /// Our squad relay, and its key if it has one. Empty: squads connect directly.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub relay_url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub relay_key: String,
     /// Folder to look in for downloaded app zips. Empty: the Downloads folder.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub update_folder: String,

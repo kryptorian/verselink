@@ -949,7 +949,7 @@ fn router(app: St) -> Router {
         .route("/api/passphrase/forget", post(forget_passphrase))
         .route("/api/actions", get(list_actions))
         .route("/api/action", post(press))
-        .route("/api/squad", get(|State(a): State<St>| async move { Json(squad_view(&*a.squad.lock().await)) }))
+        .route("/api/squad", get(|State(a): State<St>| async move { Json(squad_view(&a, &*a.squad.lock().await)) }))
         .route("/api/squad/{action}", post(squad_action))
         .route("/api/copilot", get(copilot_info))
         .route("/api/copilot/{action}", post(copilot_action))
@@ -1961,16 +1961,16 @@ async fn press(State(app): State<St>, headers: HeaderMap, body: Bytes) -> Respon
     Json(r).into_response()
 }
 
-fn squad_view(s: &Squad) -> Value {
+fn squad_view(app: &App, s: &Squad) -> Value {
     match s {
-        Squad::None => json!({ "role": "none", "defaultPort": SQUAD_PORT, "networks": crate::squad::guard::networks() }),
+        Squad::None => json!({ "role": "none", "defaultPort": SQUAD_PORT, "networks": crate::squad::guard::networks(), "relay": org::read_config(&app.discord.config_path).relay_url }),
         Squad::Host(h) => {
             let st = h.state();
-            json!({ "role": "host", "code": h.code(), "port": h.port, "addresses": h.addresses(), "door": h.door(), "selfId": h.self_id, "name": st.name, "version": st.version, "members": st.members })
+            json!({ "role": "host", "code": h.code(), "port": h.port, "addresses": h.addresses(), "door": h.door(), "invite": h.relay().map(|r| r.0), "line": h.relay().map(|r| r.1), "selfId": h.self_id, "name": st.name, "version": st.version, "members": st.members })
         }
         Squad::Member(m) => {
             let (st, err) = m.view();
-            let mut v = json!({ "role": "member", "host": m.base, "selfId": m.id, "error": err, "members": [] });
+            let mut v = json!({ "role": "member", "host": m.base, "relayed": m.relayed(), "selfId": m.id, "error": err, "members": [] });
             if let Some(st) = st {
                 v["name"] = json!(st.name);
                 v["version"] = json!(st.version);
@@ -1991,6 +1991,10 @@ struct SquadBody {
     listen: Option<Vec<String>>,
     /// Whether the host lets each one in; not given: yes.
     ask: Option<bool>,
+    /// Host through our relay. With this and no networks given, no port is opened.
+    relay: bool,
+    url: String,
+    key: String,
     locked: Option<bool>,
     yes: bool,
     address: String,
@@ -1998,6 +2002,21 @@ struct SquadBody {
     id: String,
     #[serde(flatten)]
     status: Value,
+}
+
+/// Saves the relay's address once it has let us in. Empty: no relay.
+async fn set_relay(app: &St, url: &str, key: &str) -> Result<(), String> {
+    let (url, key) = (url.trim(), key.trim());
+    let url = if url.is_empty() { String::new() } else { crate::squad::relay::tidy_base(url)? };
+    if key.len() > 200 {
+        return Err("That key is too long.".into());
+    }
+    if !url.is_empty() {
+        crate::squad::relay::test(&url, key).await?;
+    }
+    let mut cfg = org::read_config(&app.discord.config_path);
+    (cfg.relay_key, cfg.relay_url) = (if url.is_empty() { String::new() } else { key.to_owned() }, url);
+    org::write_config(&app.discord.config_path, &cfg)
 }
 
 async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
@@ -2008,6 +2027,12 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
         Ok(b) => b,
         Err(r) => return r,
     };
+    if action == "relay" {
+        return match set_relay(&app, &b.url, &b.key).await {
+            Ok(()) => Json(squad_view(&app, &*app.squad.lock().await)).into_response(),
+            Err(e) => error(StatusCode::BAD_REQUEST, e),
+        };
+    }
     let mut squad = app.squad.lock().await;
     let result: Result<(), String> = async {
         match action.as_str() {
@@ -2015,11 +2040,18 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
                 if !matches!(*squad, Squad::None) {
                     return Err("Leave the current session first.".into());
                 }
-                let on = crate::squad::guard::pick(b.listen.as_deref(), &crate::squad::guard::networks())?;
-                let h = SquadHost::start(&b.name, &b.handle, &on, b.port.unwrap_or(SQUAD_PORT), b.ask != Some(false)).await?;
+                let cfg = org::read_config(&app.discord.config_path);
+                if b.relay && cfg.relay_url.is_empty() {
+                    return Err("Set up the relay first.".into());
+                }
+                let on = match b.listen.as_deref() {
+                    None | Some([]) if b.relay => vec![],
+                    l => crate::squad::guard::pick(l, &crate::squad::guard::networks())?,
+                };
+                let h = SquadHost::start(&b.name, &b.handle, &on, b.port.unwrap_or(SQUAD_PORT), b.ask != Some(false), b.relay.then_some((cfg.relay_url.as_str(), cfg.relay_key.as_str()))).await?;
                 let hub = app.hub.clone();
                 h.on_knock(Arc::new(move |who| hub.say(&format!("{who} wants to join your squad."), "voice")));
-                println!("[squad] hosting on port {}", h.port);
+                println!("[squad] hosting{}{}", if h.port > 0 { format!(" on port {}", h.port) } else { String::new() }, if b.relay { " through the relay" } else { "" });
                 h.on_radio(radio::from_squad(&app));
                 h.on_talk(radio::talk_from_squad(&app));
                 h.on_hail(radio::hails::from_squad(&app));
@@ -2068,7 +2100,7 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
         Ok(())
     }
     .await;
-    let view = squad_view(&squad);
+    let view = squad_view(&app, &squad);
     drop(squad);
     if action == "leave" {
         radio::hails::left(&app);

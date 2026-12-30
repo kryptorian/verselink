@@ -8,6 +8,14 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.211
+  Squads through your own relay. Nobody connects to your PC any more, no port is opened, and squadmates don't see each
+  other's address: everyone connects outward to a small relay on your own free Cloudflare account. What passes is
+  encrypted between the players' apps, so the relay can't read it; it does see addresses, times and sizes. Only the host
+  sets it up, once: Squad page, "Our relay" (the steps are at https://github.com/kryptorian/verselink/tree/main/relay).
+  Friends get one invite link, paste it on their Squad page and press Join. "New code" ends an old link. Everyone in the
+  squad needs 0.4.211 or newer for this. Hosting over Tailscale or your home network works as before.
+
 New in 0.4.210
   Body scan has a new, detailed suit, modelled in 3D for VerseLink: helmet with visor and hoses, armour plates, gloves with
   fingers, belt, boots and a backpack. There is now an animated version too: the pilot turns slowly and breathes, the

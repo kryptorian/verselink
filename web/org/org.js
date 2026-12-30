@@ -60,24 +60,48 @@ const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 6
 const NETS = "scdash.squad.nets.v1";
 const NET_NAMES = { tailscale: ["Tailscale", "encrypted, also over the internet"], home: ["Home network", "not encrypted, only people on your own network"], internet: ["Open internet", "not offered, because anyone could try to connect"] };
 let netsShown = null;
+const VIA = "scdash.squad.relay.v1";
+
+function renderInvite(v) {
+  $("invite").hidden = !v.invite;
+  if (!v.invite) return;
+  $("invite-copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(v.invite); }
+    catch {
+      const t = Object.assign(document.createElement("textarea"), { value: v.invite });
+      document.body.append(t);
+      t.select();
+      document.execCommand("copy");
+      t.remove();
+    }
+    $("invite-copy").textContent = "Copied";
+    setTimeout(() => { $("invite-copy").textContent = "Copy invite link"; }, 1500);
+  };
+  $("invite-state").textContent = v.line.connected ? "The relay is connected." : v.line.error;
+}
 
 /** The networks to host on. Only Tailscale is ticked until the player picks others. */
-function renderNets(nets = []) {
-  const key = JSON.stringify(nets);
+function renderNets(nets = [], relay = "") {
+  const key = JSON.stringify([nets, relay]);
   if (key === netsShown) return;
   netsShown = key;
+  $("via-relay").disabled = !relay;
+  $("via-relay").checked = !!relay && localStorage.getItem(VIA) !== "no";
+  $("via-relay-note").textContent = relay ? "encrypted, nobody connects to your PC" : "set it up below first";
+  $("relay-state").textContent = relay ? `(${new URL(relay).host})` : "(not set up)";
+  if (document.activeElement !== $("relay-url")) $("relay-url").value = relay;
   const saved = JSON.parse(localStorage.getItem(NETS) ?? "null");
   $("nets").replaceChildren(...nets.map((n) => {
     const l = document.createElement("label");
     l.className = "check";
     const c = Object.assign(document.createElement("input"), { type: "checkbox", value: n.ip, disabled: n.kind === "internet" });
-    c.checked = !c.disabled && (saved ? saved.includes(n.ip) : n.kind === "tailscale");
+    c.checked = !c.disabled && (saved ? saved.includes(n.ip) : n.kind === "tailscale" && !relay);
     const [name, about] = NET_NAMES[n.kind];
     const small = Object.assign(document.createElement("small"), { textContent: `${n.ip}, ${about}` });
     l.append(c, ` ${name} `, small);
     return l;
   }));
-  if (!nets.some((n) => n.kind === "tailscale")) {
+  if (!relay && !nets.some((n) => n.kind === "tailscale")) {
     const p = document.createElement("p");
     p.className = "sub";
     p.textContent = "To play with friends over the internet, start Tailscale on this PC first.";
@@ -138,7 +162,8 @@ function renderSquad(v) {
   if (on && !wasOn) $("to-squad").checked = true;
   $("squad-none").hidden = on;
   $("squad-on").hidden = !on;
-  if (!on) renderNets(v.networks);
+  if (!on) renderNets(v.networks, v.relay);
+  renderInvite(v);
   renderDoor(v.role === "host" ? v.door : null);
   if (on && joining === false && $("squad-msg").textContent.startsWith("Waiting for the host")) $("squad-msg").textContent = "";
   $("squad-role").textContent = v.role === "host" ? "Hosting" : v.role === "member" ? "Joined" : "Not connected";
@@ -148,7 +173,7 @@ function renderSquad(v) {
   if (!on) $("to-squad").checked = false;
   if (!on) return;
   $("squad-title").textContent = v.name ?? "";
-  $("host-info").hidden = v.role !== "host";
+  $("host-info").hidden = v.role !== "host" || !v.port;
   if (v.role === "host") {
     $("squad-code").textContent = v.code;
     const ul = $("squad-addrs");
@@ -161,7 +186,7 @@ function renderSquad(v) {
     }
     if (!v.addresses?.length) { const li = document.createElement("li"); li.textContent = `port ${v.port}`; ul.appendChild(li); }
   }
-  $("member-info").textContent = v.role === "member" ? `Connected to ${v.host}${v.error ? ` · ${v.error}` : ""}` : "";
+  $("member-info").textContent = v.role === "member" ? `Connected to ${v.relayed ? "the host through the relay" : v.host}${v.error ? ` · ${v.error}` : ""}` : "";
   $("squad-leave").textContent = v.role === "host" ? "Stop hosting" : "Leave";
   const ul = $("members");
   ul.replaceChildren();
@@ -204,7 +229,8 @@ async function main() {
     if (!$("name").value.trim()) { $("squad-msg").textContent = "Enter your handle in the status form first."; return; }
     const listen = [...$("nets").querySelectorAll("input:checked")].map((c) => c.value);
     localStorage.setItem(NETS, JSON.stringify(listen));
-    squadCall("host", { name: $("squad-name").value, handle: $("name").value, listen }).catch(() => {});
+    if (!$("via-relay").disabled) localStorage.setItem(VIA, $("via-relay").checked ? "yes" : "no");
+    squadCall("host", { name: $("squad-name").value, handle: $("name").value, listen, relay: $("via-relay").checked }).catch(() => {});
   });
   $("join-form").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -212,6 +238,14 @@ async function main() {
     $("squad-msg").textContent = "";
     join({ address: $("join-address").value, code: $("join-code").value, handle: $("name").value });
   });
+  $("join-address").addEventListener("input", (e) => { $("join-code-row").hidden = e.target.value.includes("#vl1."); });
+  const setRelay = async (body, done) => {
+    $("relay-msg").textContent = body.url ? "Testing…" : "";
+    try { renderSquad(await api("/api/squad/relay", body)); $("relay-msg").textContent = done; $("relay-key").value = ""; }
+    catch (err) { $("relay-msg").textContent = err.message; }
+  };
+  $("relay-form").addEventListener("submit", (e) => { e.preventDefault(); setRelay({ url: $("relay-url").value, key: $("relay-key").value }, "It works. Saved."); });
+  $("relay-clear").onclick = () => { $("relay-url").value = ""; setRelay({ url: "" }, "Removed."); };
   $("join-stop").onclick = () => { joining = false; };
   $("door-ask").onchange = (e) => squadCall("door", { ask: e.target.checked }).catch(() => {});
   $("door-lock").onchange = (e) => squadCall("door", { locked: e.target.checked }).catch(() => {});

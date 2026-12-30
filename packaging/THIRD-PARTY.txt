@@ -42,6 +42,8 @@ Linux only
   You may replace any of them with your own build.
   AppImage runtime  MIT License, https://github.com/AppImage/type2-runtime
 
+snow (the encryption of squads through the relay, Noise protocol)  Apache-2.0 OR MIT
+
 arboard (clipboard, read only when you press a location button)  MIT OR Apache-2.0
 
 misaki-rs (English text to phonemes, built into the app)  MIT License

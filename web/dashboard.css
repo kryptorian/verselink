@@ -254,6 +254,10 @@ main { padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 16px
 .nets legend { font-size: 12px; color: var(--muted); padding: 0 6px; }
 .nets label.check, .door-row label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 4px 0; }
 .nets small { color: var(--muted); }
+.host-info[hidden], .org-form label[hidden] { display: none !important; }
+.relay-setup { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.relay-setup summary { cursor: pointer; }
+.invite { margin: 12px 0; }
 .door-row { flex-wrap: wrap; gap: 6px 16px; }
 .knocks:empty { display: none; }
 .knocks li { border-color: var(--amber); }

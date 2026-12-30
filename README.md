@@ -103,7 +103,11 @@ Everything is local until you share. To play together:
    You pick the condition yourself; the app never fills it in from your vitals. The host can remove people; anyone
    not seen for 3 minutes shows as away. Stopping the host ends the session.
 
-Over the internet, the easiest free option is for everyone to install
+Over the internet, the safest way is your own relay (see [relay/](relay/)): a small program on your free Cloudflare
+account. Host and members connect outward to it, so no port is opened and nobody sees anybody's address, and what
+passes is encrypted between the apps (Noise protocol, `crates/core/src/squad/relay.rs`). Friends join with an invite link.
+
+Without a relay, everyone can install
 [Tailscale](https://tailscale.com) and use the host's Tailscale address (100.x.x.x:8643),
 which is encrypted and needs no port forwarding. Forwarding port 8643 on your router doesn't work:
 callers straight from the internet are turned away, because that way isn't encrypted. Only typed status is ever
@@ -246,6 +250,7 @@ web/common.js       shared stream / passphrase code
 web/fonts/          Rajdhani and Share Tech Mono (SIL Open Font License, licences included)
 proto/              telemetry .proto files from the Star Citizen SDK 5.0.4, unchanged,
                     with their licence (LicenseRef-StarCitizen-Developer-Terms.txt)
+relay/              the squad relay (Cloudflare Worker), which can't read what it passes on
 .github/workflows/  Windows build on GitHub Actions
 ```
 
