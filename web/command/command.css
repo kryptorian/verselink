@@ -142,7 +142,8 @@ body:not(.in-room) .cmd-note { position: static; transform: none; margin: 0 auto
 :is([data-look="table"], [data-look="voices"]) .k-say .hot { background: linear-gradient(#ffcf7d, #f09a2a); color: #1d0f00; }
 
 /* ---------------------------------------------------------------- B, the ship's bridge */
-[data-look="bridge"] .k-scene > canvas { display: none; }
+.k-voice { pointer-events: none; }
+.cmd:not([data-look="voices"]) .k-voice, [data-look="bridge"] .k-scene > canvas { display: none; }
 [data-look="bridge"] .stage { grid-template: "top top top top" auto ". . . ." minmax(0, 1fr) "call rad near log" minmax(0, 1.12fr) "say say say say" auto / minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.02fr) minmax(0, 1.14fr); gap: 1.05rem; padding: .7rem 1.5rem 1rem; }
 [data-look="bridge"] :is(.k-top h2, .k-p h3) { font-size: 1rem; }
 [data-look="bridge"] .k-p { padding: .85rem 1rem; gap: .5rem; border-radius: .55rem; background: radial-gradient(120% 90% at 50% 0, #12191b, #070a0b 75%); box-shadow: 0 0 0 1px #000, 0 0 0 .32rem #24282a, 0 0 0 .36rem #4a5052, 0 .2rem .9rem .3rem #000, inset 0 0 2.2rem #000, inset 0 1px #ffffff14; }
@@ -168,6 +169,8 @@ body:not(.in-room) .cmd-note { position: static; transform: none; margin: 0 auto
 [data-look="voices"] .k-scene { background: radial-gradient(70% 60% at 50% 55%, #06203a, #020a14 60%, #01050a); }
 .v-l { fill: none; stroke-width: 1.2; }
 .words .v-seat { pointer-events: auto; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .1rem; text-align: center; }
+.v-seat.on-air b { text-decoration: underline; text-decoration-color: var(--c); text-decoration-thickness: .14em; text-underline-offset: .16em; }
+.v-seat.on-air .k-av { background: #fff; color: #04121c; }
 .words div.v-seat { pointer-events: none; }
 .v-seat .k-av { --a: inherit; font-style: normal; }
 .v-seat b { font-size: 1rem; color: #fff; }
@@ -196,8 +199,8 @@ html:not(.perf, .hud-off) {
   & .fx-ring { transform-box: fill-box; transform-origin: center; animation: fx-ring 2.4s steps(24) infinite; }
   & :is(.route, [data-flow]) { animation: fx-flow 1.2s steps(10) infinite; }
   & .fx-sweep { animation: fx-spin 6s steps(90) infinite; }
-  & .fx-bar path { animation: fx-bar 1.7s steps(12) infinite alternate; }
-  & .fx-bar path:first-child { animation-duration: 1.1s; }
+  & .talking .fx-bar { visibility: hidden; }
+  & .on-air .k-av { transform: scale(calc(1 + .16 * var(--lv, 0))); }
   & [data-look="bridge"] .k-scene > img { animation: fx-drift 80s ease-in-out infinite alternate; will-change: transform; }
   & .k-sys .ask:not([aria-pressed="true"]) { animation: fx-alert 1.1s ease-in-out infinite alternate; }
 }
@@ -207,7 +210,6 @@ html:not(.perf, .hud-off, .hud-still) .k-scene.jump { animation: fx-jump .7s eas
 @keyframes fx-breathe { from { opacity: .25; transform: scale(.92); } to { opacity: .6; transform: scale(1.12); } }
 @keyframes fx-ring { from { transform: scale(.75); } to { transform: scale(1.2); opacity: 0; } }
 @keyframes fx-flow { to { stroke-dashoffset: -30; } }
-@keyframes fx-bar { from { opacity: .35; } to { opacity: .85; } }
 @keyframes fx-drift { from { transform: scale(1.01); } to { transform: scale(1.05) translateX(-1.4%); } }
 @keyframes fx-alert { from { opacity: .65; } to { opacity: 1; box-shadow: 0 0 1.1rem var(--s-ask); } }
 @keyframes fx-jump { from { transform: scale(1.5); opacity: 0; } to { transform: none; opacity: 1; } }

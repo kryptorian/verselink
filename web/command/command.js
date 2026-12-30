@@ -5,6 +5,7 @@ import { ask } from "/dialog.js";
 import { sample, sampleLoad } from "./sample.js";
 import { deck, bridge, radar, show } from "./map.js";
 import { voices } from "./voices.js";
+import * as speech from "./speech.js";
 
 const $ = (id) => document.getElementById(id);
 const LOOK = "scdash.command.look.v1", WHERE = "scdash.command.where.v1";
@@ -271,7 +272,7 @@ function render() {
   if (sys && !v.pilots.some((p) => p.share?.system === sys) && !v.systems.includes(sys)) sys = "";
   const calls = v.calls, c = chosen();
   $("calls").replaceChildren(...calls.map((x) => { const n = x.answers.filter((a) => a.what === "coming").length; return h("button", { type: "button", "aria-pressed": String(x === c), class: x.done ? "over" : "", onclick: () => { call = x.id; sys = ""; render(); } }, h("b", {}, x.name), !talk() && inSystem(x) ? ` ${inSystem(x)},` : "", ` ${x.done ? "over" : n ? `${n} on the way` : "asking"}`); }),
-    ...(demo ? [h("button", { type: "button", class: "leave-demo", onclick: () => { demo = false; load = null; sys = ""; heardOf = null; start(); } }, "Leave the example")] : []));
+    ...(demo ? [h("button", { type: "button", class: "leave-demo", onclick: () => { demo = false; speech.example(false); load = null; sys = ""; heardOf = null; start(); } }, "Leave the example")] : []));
   // One call needs no buttons to choose from.
   $("calls").classList.toggle("one", calls.length < 2);
   const rows = ranked(c);
@@ -323,7 +324,8 @@ function scene(W, H, rem, zoom, size) {
     if (table) { hole[1] += d; hole[3] -= d; }
   }
   if (el.dataset.system !== system && !talk()) { if (el.dataset.system) { el.classList.remove("jump"); void el.offsetWidth; el.classList.add("jump"); } el.dataset.system = system; }
-  if (talk()) voices(el, { v, c, state, hole, rem, small: size === "small", initials, said: lastSaid(c) });
+  if (!talk()) speech.place(el, null);
+  if (talk()) voices(el, { v, c, state, hole, box: [W, H], rem, small: size === "small", initials, said: lastSaid(c) });
   else if (table) deck(el, { v, c, system, state, distance, hole, box: [W, H], rem, zoom });
   else { bridge(el, { v, c: elsewhere(c) ? null : c, system: inSystem(c), hole, box: [W, H], rem, small: size === "small" }); show($("radar"), radar(v, c, rows, elsewhere(c) ? `No call from ${sys}` : "")); }
   last = sizes();
@@ -415,7 +417,7 @@ tab("call");
 $("load-chip").onclick = () => { renderLoad(); $("load-d").showModal(); };
 $("load-no").onclick = () => $("load-d").close();
 
-function example() { demo = true; v = sample(); load = sampleLoad; loadBefore = null; call = 1; sys = ""; note("An example squad. Nothing here is real."); render(); }
+function example() { demo = true; v = sample(); load = sampleLoad; loadBefore = null; call = 1; sys = ""; note("An example squad. Nothing here is real."); render(); speech.example(true); }
 async function start() { if (demo) return; try { const n = await api(); if (!demo) { v = n; render(); } } catch { /* restarting */ } }
 /** Only while somebody looks, and only on the host's PC. */
 const loads = [];
@@ -431,6 +433,9 @@ async function measure() {
 }
 const es = new EventSource("/api/stream");
 es.addEventListener("command", (e) => { if (!demo) { v = JSON.parse(e.data); newCalls(); render(); } });
+// Who is heard now. Only the Roleplay look shows it.
+speech.onChange(() => { if (v && talk()) fit(); });
+for (const [kind, f] of [["radio_speaker", speech.line], ["radio_live", speech.live], ["radio_talk", (m) => { const p = v && pilot(v.me); if (p) speech.mine(m, p.name); }]]) es.addEventListener(kind, (e) => { if (!demo) f(JSON.parse(e.data)); });
 es.addEventListener("nav", () => { if (!demo && !document.hidden && v?.waypoint) start(); });
 look(["bridge", "voices"].find((l) => l === localStorage.getItem(LOOK)) ?? "table");
 start().then(() => { measure(); setTimeout(measure, 1500); });

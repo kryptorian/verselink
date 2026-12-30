@@ -154,14 +154,27 @@ pub(super) fn begin(app: &St, s: &Settings) -> Option<Ears> {
             if let (true, Some(name)) = ((was == Some(Sound::Speaking)) != (is == Sound::Speaking), name) {
                 let look = faces::known(&app, &name);
                 app.hub.send("radio_speaker", &json!({ "who": name, "station": false, "look": look, "live": is == Sound::Speaking }));
+                // The command screens of the squad: that they speak, not a word of what.
+                let who = hails::callsign_of(&app, &name);
+                app.hub.send("radio_live", &json!({ "who": who, "on": is == Sound::Speaking }));
+                app.radio.squad_voice.lock().unwrap().tell(json!({ "live": who, "on": is == Sound::Speaking }));
             }
             changed(&app);
+        }
+    });
+    // How loud they are stays on this PC.
+    let weak = Arc::downgrade(app);
+    let loud = Arc::new(move |who: u64, rms: f32| {
+        let Some(app) = weak.upgrade() else { return };
+        let name = app.radio.hearing.lock().unwrap().people.iter().find(|p| p.id == who).map(|p| p.name.clone());
+        if let Some(name) = name {
+            app.hub.send("radio_live", &json!({ "who": hails::callsign_of(&app, &name), "on": true, "level": height(rms) }));
         }
     });
     tokio::spawn(run(Arc::downgrade(app), notices, may.clone()));
     let listen = app.listen.clone();
     tokio::task::spawn_blocking(move || listen.warm());
-    Some(Ears { may, tell, name: s.station.name.clone(), sound, back: Default::default() })
+    Some(Ears { may, tell, name: s.station.name.clone(), sound, loud, back: Default::default() })
 }
 
 const WORDS: &str = "The words I hear are shown on my operator's screen, and not saved.";

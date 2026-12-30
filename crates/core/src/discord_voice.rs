@@ -144,6 +144,8 @@ pub struct Ears {
     pub name: String,
     /// Hears about every change of what comes from whom. Nobody: a stream without a known owner.
     pub sound: Arc<dyn Fn(Option<u64>, Sound) + Send + Sync>,
+    /// How loud somebody is while they speak, ten times a second. Never the sound itself.
+    pub loud: Arc<dyn Fn(u64, f32) + Send + Sync>,
     /// How often it came back because sound couldn't be opened.
     pub back: Arc<std::sync::atomic::AtomicU32>,
 }
@@ -349,6 +351,8 @@ const FAINT: u32 = 100;
 /// After so much speech that can't be opened, coming in anew gets new keys from Discord.
 const DEAF: u32 = 250;
 const BACKS: u32 = 3;
+/// So often it is told how loud somebody speaks.
+const BEAT: u32 = 5;
 
 /// How somebody's sound has been lately.
 struct Flow {
@@ -360,12 +364,15 @@ struct Flow {
     /// Ticks with sound since they were quiet, and packets since one could be opened.
     long: u32,
     lost: u32,
+    /// The loudest of the last ticks with speech, and how many they are.
+    peak: f32,
+    beat: u32,
     told: Sound,
 }
 
 impl Default for Flow {
     fn default() -> Self {
-        Self { came: STILL, shut: STILL, word: STILL, why: Unopened::Nobody, long: 0, lost: 0, told: Sound::Quiet }
+        Self { came: STILL, shut: STILL, word: STILL, why: Unopened::Nobody, long: 0, lost: 0, peak: 0.0, beat: 0, told: Sound::Quiet }
     }
 }
 
@@ -444,13 +451,22 @@ impl Hears {
         for (ssrc, s) in streams.iter_mut() {
             let u = who[ssrc];
             let t = talk.entry(u).or_default();
+            let f = flow.entry(Some(u)).or_default();
             for sound in s.tick(frames.remove(ssrc).unwrap_or_default()) {
+                f.peak = f.peak.max((sound.iter().map(|x| x * x).sum::<f32>() / sound.len().max(1) as f32).sqrt());
                 if let Some(said) = t.feed(&sound) {
                     let _ = self.ears.tell.send(Noticed::Said(u, said));
                 }
             }
             if t.speaking() {
-                flow.entry(Some(u)).or_default().word = 0;
+                f.word = 0;
+                f.beat += 1;
+                if f.beat >= BEAT {
+                    (self.ears.loud)(u, f.peak);
+                    (f.beat, f.peak) = (0, 0.0);
+                }
+            } else {
+                (f.beat, f.peak) = (0, 0.0);
             }
         }
         for (u, f) in flow.iter_mut() {
@@ -708,6 +724,8 @@ pub(crate) mod fake {
         pub say: mpsc::UnboundedSender<Value>,
         /// Somebody in the channel speaks: who, and 48 kHz sound.
         pub speak: tokio::sync::broadcast::Sender<(u64, Vec<f32>)>,
+        /// How loud the bot heard somebody.
+        pub loud: Arc<Mutex<Vec<(u64, f32)>>>,
     }
 
     /// Somebody in the channel who speaks with Discord's end-to-end encryption, as everybody does.
@@ -803,7 +821,7 @@ pub(crate) mod fake {
                 });
             }
         });
-        Fake { api, gateway, seen, say, speak }
+        Fake { api, gateway, seen, say, speak, loud: Default::default() }
     }
 
     async fn gateway_talk(ws: WebSocketStream<TcpStream>, seen: &Mutex<Seen>, said: &mut mpsc::UnboundedReceiver<Value>, endpoint: &str) {
@@ -1027,7 +1045,8 @@ mod tests {
         let (tell, noticed) = mpsc::unbounded_channel();
         let sounds: Arc<Mutex<Vec<_>>> = Default::default();
         let s = sounds.clone();
-        let ears = Ears { may: Arc::new(Mutex::new(may.iter().copied().collect())), tell, name: "Command".into(), sound: Arc::new(move |u, x| s.lock().unwrap().push((u, x))), back: Default::default() };
+        let l = f.loud.clone();
+        let ears = Ears { loud: Arc::new(move |u, x| l.lock().unwrap().push((u, x))), may: Arc::new(Mutex::new(may.iter().copied().collect())), tell, name: "Command".into(), sound: Arc::new(move |u, x| s.lock().unwrap().push((u, x))), back: Default::default() };
         (Bot::join(KEY.into(), GUILD, CHANNEL, Some(f.gateway.clone()), Arc::new(|_| {}), Some(ears)).unwrap(), (noticed, sounds))
     }
 
@@ -1067,6 +1086,9 @@ mod tests {
             assert!(part.chunks(320).all(|w| w.iter().any(|x| x.abs() > 0.2)), "holes in it");
             until("not quiet again", || sounds.lock().unwrap().last() == Some(&(Some(5001), Sound::Quiet))).await;
             let l = sounds.lock().unwrap().clone();
+            // Its loudness came ten times a second: about 0.28 for this hum.
+            let loud = f.loud.lock().unwrap().clone();
+            assert!(loud.len() >= 8 && loud.iter().all(|x| x.0 == 5001) && loud.iter().filter(|x| (0.2..0.4).contains(&x.1)).count() >= 7, "{loud:?}");
             assert!(l.contains(&(Some(5001), Sound::Speaking)) && !l.iter().any(|x| matches!(x.1, Sound::Shut(_))), "{l:?}");
             b.leave().await;
         }

@@ -660,6 +660,11 @@ async fn voice_fx(sound: Vec<f32>, c: &Sent) -> Vec<f32> {
 }
 
 /// Tells the page and the player's own overlay what becomes of their voice. Nobody else sees it.
+/// How high a voice wave stands for this loudness, from 0 to 1.
+fn height(rms: f32) -> f64 {
+    ((rms / 0.12).sqrt().min(1.0) as f64 * 100.0).round() / 100.0
+}
+
 fn talking(app: &App, mut v: Value) {
     let s = app.radio.settings();
     v["who"] = json!(s.callsign);
@@ -807,7 +812,7 @@ impl Running {
     /// How loud the player is, for the page and the overlay on this PC. Only the loudness, never the sound.
     pub fn radio_talk_level(&self, sound: &[f32]) {
         let rms = (sound.iter().map(|x| x * x).sum::<f32>() / sound.len().max(1) as f32).sqrt();
-        self.app.hub.send("radio_talk", &json!({ "phase": "level", "level": ((rms / 0.12).sqrt().min(1.0) * 100.0).round() / 100.0 }));
+        self.app.hub.send("radio_talk", &json!({ "phase": "level", "level": height(rms) }));
     }
 
     /// What the player said while they held the talk key.
@@ -1352,6 +1357,21 @@ mod tests {
         // The host's radio speaks: the mate's overlay shows it, with the picture. Their own call isn't shown twice.
         let mut events = mate.subscribe();
         let look = host.app.radio.settings().look;
+        // Before that somebody spoke in the channel themselves: that they do, under their callsign, nothing else.
+        host.app.radio.hails.names.lock().unwrap().insert("x".into(), ["Talon".into(), "talon_77".into()]);
+        assert_eq!((hails::callsign_of(&host.app, "Talon_77"), hails::callsign_of(&host.app, "Stranger")), ("Talon".to_owned(), "Stranger".to_owned()));
+        host.app.radio.squad_voice.lock().unwrap().tell(json!({ "live": "Talon", "on": true, "words": "secret" }));
+        let live = tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                let e = events.recv().await.unwrap();
+                if e.kind == "radio_live" {
+                    return format!("{e:?}");
+                }
+            }
+        })
+        .await
+        .expect("the mate never heard that somebody speaks");
+        assert!(live.contains("Talon") && !live.contains("secret"), "{live}");
         faces::tell(&host.app, "Viper", &Default::default(), json!({ "station": false, "text": "Mine.", "ms": 10, "step": 40, "levels": [] }));
         faces::tell(&host.app, "Boss", &look, json!({ "station": false, "text": "On my way.", "ms": 900, "step": 40, "levels": [0.5, 7.0] }));
         let seen = tokio::time::timeout(Duration::from_secs(8), async {

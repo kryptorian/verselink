@@ -76,6 +76,16 @@ pub(super) fn same(a: &str, b: &str) -> bool {
     !a.is_empty() && a == bare(b)
 }
 
+/// The squad's name for somebody known by their name in Discord.
+pub(super) fn callsign_of(app: &App, name: &str) -> String {
+    let s = app.radio.settings();
+    if !s.callsign.is_empty() && [&s.callsign, &s.discord_name].iter().any(|n| same(n, name)) {
+        return s.callsign;
+    }
+    let names = app.radio.hails.names.lock().unwrap();
+    names.values().find(|k| !k[0].is_empty() && k.iter().any(|n| same(n, name))).map_or_else(|| name.to_owned(), |k| k[0].clone())
+}
+
 /// Everybody who can answer here, and whether people without VerseLink may answer by voice.
 async fn here(app: &App) -> (Vec<String>, bool) {
     let mut ids = vec![SELF.to_owned()];

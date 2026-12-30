@@ -8,6 +8,14 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.222
+  Squad command screen, Roleplay look: it moves while somebody talks. The speaker's badge lights up and grows with their
+  voice, a wave runs from their seat to the station and the bars around it stand up. When Command speaks, the middle glows
+  and the wave runs outwards to everybody. When nobody talks, the bars are low and still. It follows the radio's calls,
+  your talk key, and people talking in the voice channel if the station listens there. The PC with the bot shows how loud
+  they are; squadmates' PCs only get who is talking, so there the wave has an even rhythm. In Performance Mode, or with
+  animations off, the speaker is only marked. "See an example" shows it without a squad. Everybody needs 0.4.222.
+
 New in 0.4.221
   Fixed: the heart line on the Dashboard was flat while you were alive, if Settings > Vitals > Movement was on Still. The
   cards now always show heartbeats, with one small dot that follows them at your heart rate. A flat line only means that

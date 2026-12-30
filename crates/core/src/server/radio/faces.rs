@@ -138,6 +138,11 @@ pub(in crate::server) fn follow(app: &St, id: String, link: RadioLink) {
                     }
                     let me = app.radio.settings().callsign;
                     for v in heard {
+                        // Somebody speaks in the channel themselves, or stopped.
+                        if let Some(who) = v["live"].as_str() {
+                            app.hub.send("radio_live", &json!({ "who": crate::radio::tidy(who, 40), "on": v["on"] == true }));
+                            continue;
+                        }
                         let who = crate::radio::tidy(v["who"].as_str().unwrap_or_default(), 24);
                         // Their own calls are on their overlay already.
                         if who.is_empty() || (v["station"] != true && who.eq_ignore_ascii_case(&me)) {

@@ -1,8 +1,9 @@
 // The third look, Roleplay: no map, no radar and no distances. The squad sits around the station and each
-// pilot's seat shows what they answered. Nothing here reads a shared position. The bars around the station are
-// a drawing: they stand higher beside those who have answered, and don't follow anybody's real voice.
+// pilot's seat shows what they answered. Nothing here reads a shared position. The bars around the station
+// stand up at whoever speaks; speech.js moves them. Here they are drawn still: low, and higher at a speaker.
 import { view } from "./deck.js";
 import { esc, show } from "./map.js";
+import { ROWS, place, speaks } from "./speech.js";
 const f1 = (n) => n.toFixed(1), RAD = Math.PI / 180, ORDER = ["coming", "hold", "no", "none", "own"];
 
 /** Who sits where, in degrees: the caller in front, the others around from the left, grouped by their answer. */
@@ -24,7 +25,7 @@ function seats(v, c, state) {
   return { list: from ? [from, ...rest] : rest, arcs };
 }
 
-export function voices(el, { v, c, state, hole, rem, small, initials, said }) {
+export function voices(el, { v, c, state, hole, box, rem, small, initials, said }) {
   el.querySelector("canvas").hidden = true;
   const up = (small ? 2.2 : 4.2) * rem, cam = view([hole[0], hole[1] + up, hole[2], Math.max(60, hole[3] - up)]);
   const at = (r, a, y = 0) => cam.at(r * Math.cos(a * RAD), y, -r * Math.sin(a * RAD)), P = (q) => `${f1(q[0])} ${f1(q[1])}`;
@@ -42,16 +43,15 @@ export function voices(el, { v, c, state, hole, rem, small, initials, said }) {
   for (const g of arcs) s += `<g style="color:var(--s-${g.k})"><path d="${band(8.9, 14.2, g.a0, g.a1)}" fill="currentColor" opacity="${g.k === "none" ? .1 : .17}"/><path d="${band(14.6, 15.1, g.a0, g.a1)}" fill="currentColor" opacity=".22"/><path d="${arc(14.2, g.a0, g.a1)}" fill="none" stroke="currentColor" stroke-width="3" opacity=".95"/><path d="${arc(8.9, g.a0, g.a1)}" class="v-l" stroke="currentColor" opacity=".7"/></g>`;
 
   // The bars, back to front, one path for each colour and side so that the core stands between them.
-  const loud = list.filter((x) => !["none", "own"].includes(x.s[0])), bars = { back: {}, front: {} };
+  const command = speaks(true), loud = list.map((x) => ({ ...x, on: speaks(false, x.p.name) })).filter((x) => x.on || !["none", "own"].includes(x.s[0])), bars = { back: {}, front: {} };
   let seed = 11;
   const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  [4.1, 5, 5.9].forEach((R, k) => {
-    const n = [180, 216, 252][k];
+  ROWS.forEach(([R, n], k) => {
     for (let i = 0; i < n; i++) {
       const a = i * 360 / n;
-      let lift = .12, top = 0, who = "";
-      for (const x of loud) { const d = Math.abs((a - x.a + 540) % 360 - 180), q = (x.s[0] === "ask" ? 1.2 : x.s[0] === "coming" ? .95 : .45) * Math.exp(-d * d / 150) * (1.1 - k * .2); lift += q; if (q > top) { top = q; who = x.s[0]; } }
-      const t = Math.max(.1, Math.min(1.6, lift) * (.55 + rnd() * .95) * 1.5), side = bars[a < 180 ? "back" : "front"], key = top > .22 ? who : "", o = side[key] ??= ["", ""];
+      let lift = command ? .5 : .12, top = 0, who = "";
+      for (const x of loud) { const d = Math.abs((a - x.a + 540) % 360 - 180), q = (x.on ? 1.2 : x.s[0] === "ask" ? .4 : x.s[0] === "coming" ? .32 : .2) * Math.exp(-d * d / 150) * (1.1 - k * .2); lift += q; if (q > top) { top = q; who = x.s[0]; } }
+      const t = Math.max(.1, Math.min(1.6, lift) * (.55 + rnd() * .95) * 1.5), side = bars[a < 180 ? "back" : "front"], key = top > .12 ? who : "", o = side[key] ??= ["", ""];
       o[0] += `M${P(at(R, a))}L${P(at(R, a, t))}`;
       o[1] += `M${P(at(R, a))}L${P(at(R, a, t * .5))}`;
     }
@@ -79,7 +79,7 @@ export function voices(el, { v, c, state, hole, rem, small, initials, said }) {
   const cut = (t) => t.length > 32 ? `${t.slice(0, 31).trimEnd()}…` : t;
   let o = "";
   const core = said?.command ? cut(said.command) : "";
-  { const w = Math.max(wOf(v.station, .62), wOf(core, .5)) + .8 * rem, two = core && !small, hh = (two ? 2.6 : 1.4) * rem, y = list.length > 10 ? y0 + k0 * 1.45 : y0 - k0 * 1.5 - hh; taken.push([x0 - w / 2, y, x0 + w / 2, y + hh]); o += `<div class="v-seat s-ask" style="left:${f1(x0)}px;top:${f1(y)}px"><b>${esc(v.station)}</b>${two ? `<span>“${esc(core)}”</span>` : ""}</div>`; }
+  { const w = Math.max(wOf(v.station, .62), wOf(core, .5)) + .8 * rem, two = core && !small, hh = (two ? 2.6 : 1.4) * rem, y = list.length > 10 ? y0 + k0 * 1.45 : y0 - k0 * 1.5 - hh; taken.push([x0 - w / 2, y, x0 + w / 2, y + hh]); o += `<div class="v-seat s-ask" data-station="" style="left:${f1(x0)}px;top:${f1(y)}px"><b>${esc(v.station)}</b>${two ? `<span>“${esc(core)}”</span>` : ""}</div>`; }
   for (const x of [...list].sort((a, b) => (b.s[0] === "ask") - (a.s[0] === "ask") || ORDER.indexOf(a.s[0]) - ORDER.indexOf(b.s[0]))) {
     const [px, py] = at(x.r, x.a), q = said?.[x.p.id] ? `“${cut(said[x.p.id])}”` : x.p.away ? "Away" : x.s[1];
     let best = null;
@@ -88,9 +88,10 @@ export function voices(el, { v, c, state, hole, rem, small, initials, said }) {
       if (!hit(b) || !lines) { best = { b, lines, cx, y }; break; }
     }
     taken.push(best.b);
-    o += `<button type="button" class="v-seat s-${x.s[0]}" data-pilot="${esc(x.p.id)}" aria-label="${esc(`${x.p.name}: ${x.p.away ? "Away" : x.s[1]}`)}" style="left:${f1(best.cx)}px;top:${f1(best.y)}px;--a:${f1(size)}px"><i class="k-av">${esc(initials(x.p.name))}</i>${best.lines ? `<b>${esc(x.p.name)}</b>` : ""}${best.lines > 1 ? `<span>${esc(q)}</span>` : ""}</button>`;
+    o += `<button type="button" class="v-seat s-${x.s[0]}" data-pilot="${esc(x.p.id)}" data-name="${esc(x.p.name)}" aria-label="${esc(`${x.p.name}: ${x.p.away ? "Away" : x.s[1]}`)}" style="left:${f1(best.cx)}px;top:${f1(best.y)}px;--a:${f1(size)}px"><i class="k-av">${esc(initials(x.p.name))}</i>${best.lines ? `<b>${esc(x.p.name)}</b>` : ""}${best.lines > 1 ? `<span>${esc(q)}</span>` : ""}</button>`;
   }
   { const [x, y] = cam.at(0, 1.7, 0); el.querySelector(".fx").style.cssText = `--x:${f1(x)}px;--y:${f1(y)}px;--w:${f1(cam.f * 18 / cam.D)}px;--s:${cam.S.toFixed(3)};--sun:#ffbe6e`; }
   show(el.querySelector("svg"), s);
   show(el.querySelector(".words"), o);
+  place(el, { cam, list, rem, box });
 }
