@@ -1767,6 +1767,10 @@ html.os-linux .linux-only { display: revert; }
 html.os-linux .win-only, html.os-linux a[href="/boost/"] { display: none !important; }
 /* WebKitGTK draws its own light drop-downs, unreadable on this theme. */
 html.os-linux select { appearance: none; -webkit-appearance: none; color: var(--text, rgb(var(--kcfe9f5))); background: rgb(var(--k06141f)); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); padding: 2px 8px; }
+/* The empty part of a slider is drawn black on black too. */
+html.os-linux input[type="range"] { appearance: none; -webkit-appearance: none; height: 18px; padding: 0; border: 0; background: none; }
+html.os-linux input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--cyan) 40%, transparent); }
+html.os-linux input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border-radius: 50%; background: var(--cyan); }
 /* An empty tick box is drawn black on black there. */
 html.os-linux input[type="checkbox"]:not(:checked) { appearance: none; -webkit-appearance: none; box-sizing: border-box; padding: 0; background: rgb(var(--k06141f)); border: 1px solid color-mix(in srgb, var(--cyan) 65%, transparent); border-radius: 3px; }
 

@@ -138,6 +138,9 @@ for (const o of OVERLAYS) {
       frame.style.transform = k < 1 ? `scale(${k})` : "";
       pv.style.height = k < 1 ? `${Math.ceil(fh * k) + 2}px` : "";
       pv.style.overflow = k < 1 ? "hidden" : "";
+      // WebKitGTK leaves a white strip in the preview where the page's text zoom is below 100 %.
+      const z = parseFloat(document.documentElement.style.zoom) || 1, off = document.documentElement.classList.contains("os-linux") && z < 1 ? `${(1 - z) * 100 + 0.6}%` : "";
+      frame.style.clipPath = off && `inset(0 ${off} ${off} 0)`;
     };
     requestAnimationFrame(fitPreview);
     if (!frame.dataset.fitWatch) { frame.dataset.fitWatch = "1"; addEventListener("resize", () => requestAnimationFrame(fitPreview)); }

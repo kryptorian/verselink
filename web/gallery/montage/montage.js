@@ -20,6 +20,8 @@ const cfg = read("scdash.montage", { title: "", before: 8, after: 2.5, order: "o
 /** Kills the player changed by hand, by video: {id: [{at, row?}]}. */
 const edits = read("scdash.montageKills", {});
 let clips = [], open = null, made = [], busy = null;
+/** WebKitGTK (Linux) has a MediaRecorder that can't write any kind of video. */
+const canRecord = typeof MediaRecorder !== "undefined" && ["video/mp4", "video/webm"].some((t) => MediaRecorder.isTypeSupported(t));
 
 /** The kills in a clip, in seconds from its start. `call` is when it was called out, to spot the same kill in two videos. */
 function kills(c) {
@@ -76,7 +78,7 @@ function draw() {
   $("count").textContent = clips.length ? many(clips.length, "video") : "";
   const p = plan();
   $("sum").textContent = p.parts.length ? `${many(p.total, "kill")} · ${time(p.secs)}` : "Tick a clip";
-  $("make").disabled = !p.parts.length || !!busy;
+  $("make").disabled = !p.parts.length || !!busy || !canRecord;
   if (open) marks();
 }
 
