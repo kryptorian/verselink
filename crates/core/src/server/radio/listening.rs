@@ -382,8 +382,8 @@ impl Desk {
         if !message.is_empty() && !ears::wants_out(&message) {
             // Somebody needs support, or answers a call for it.
             let app = self.app.clone();
-            let (me, m) = (&*self, message.as_str());
-            if let Some((line, steps)) = hails::told(&app, &p, m, |n| async move { me.relay(&n, m).await }).await {
+            let m = message.as_str();
+            if let Some((line, steps)) = hails::told(&app, &p, m, |n| async { let n = n; relay(&app, &n, m).await }).await {
                 self.became(who, "hail", Some(&words));
                 let r = self.say(&line, "relay").await;
                 hails::voiced(&app, steps, if r.is_ok() { crate::command::Voice::Said } else { crate::command::Voice::Failed });
@@ -416,33 +416,32 @@ impl Desk {
         } else if ears::check(&message) {
             self.say(&format!("{}, {name}. I read you loud and clear.", p.name), "relay").await
         } else {
-            let t = self.relay(&p.name, &message).await;
+            let t = relay(&self.app, &p.name, &message).await;
             self.say(&format!("{} {t}", self.app.radio.settings().station.to_all()), "relay").await
         };
         if let Err(e) = r {
             println!("[radio] the station couldn't speak: {e}");
         }
     }
+}
 
-    /// In the AI's words if there is one and it kept to the message, else as it was heard.
-    async fn relay(&self, who: &str, message: &str) -> String {
-        let app = &self.app;
-        if roleplay::ai_ready(app) {
-            let s = app.hub.settings.read().unwrap().clone();
-            let p = ears::prompt(who, message);
-            let ask = async {
-                if s.ai_engine == "builtin" { app.ai.ask(&s, &p, |_| {}).await } else { crate::copilot::ask_ai(&s, &format!("{}\n\n{}", p.system, p.user), None).await }
-            };
-            // Never the message itself in the log, only why the AI's words weren't used.
-            match tokio::time::timeout(AI_WAIT, ask).await {
-                Ok(Ok(a)) => match ears::checked(who, message, &a) {
-                    Some(t) => return t,
-                    None => println!("[radio] the AI changed a message, so the station repeats it"),
-                },
-                Ok(Err(e)) => println!("[radio] no words from the AI: {e}"),
-                Err(_) => println!("[radio] the AI took too long, so the station repeats the message"),
-            }
+/// In the AI's words if there is one and it kept to the message, else as it was heard.
+pub(super) async fn relay(app: &St, who: &str, message: &str) -> String {
+    if roleplay::ai_ready(app) {
+        let s = app.hub.settings.read().unwrap().clone();
+        let p = ears::prompt(who, message);
+        let ask = async {
+            if s.ai_engine == "builtin" { app.ai.ask(&s, &p, |_| {}).await } else { crate::copilot::ask_ai(&s, &format!("{}\n\n{}", p.system, p.user), None).await }
+        };
+        // Never the message itself in the log, only why the AI's words weren't used.
+        match tokio::time::timeout(AI_WAIT, ask).await {
+            Ok(Ok(a)) => match ears::checked(who, message, &a) {
+                Some(t) => return t,
+                None => println!("[radio] the AI changed a message, so the station repeats it"),
+            },
+            Ok(Err(e)) => println!("[radio] no words from the AI: {e}"),
+            Err(_) => println!("[radio] the AI took too long, so the station repeats the message"),
         }
-        ears::as_said(who, message)
     }
+    ears::as_said(who, message)
 }

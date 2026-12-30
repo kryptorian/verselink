@@ -155,9 +155,13 @@ pub struct SquadState {
     /// The host passes on voices to be heard in VerseLink itself.
     #[serde(default)]
     pub voice: bool,
+    /// The host's station understands what is said to it in VerseLink, and answers there.
+    #[serde(default)]
+    pub hears: bool,
 }
 
 struct HostInner {
+    hears: bool,
     radio: bool,
     station: bool,
     on_radio: Option<OnRadio>,
@@ -259,7 +263,7 @@ impl HostInner {
             })
             .collect();
         members.sort_by(|a, b| b.is_host.cmp(&a.is_host).then(a.handle.to_lowercase().cmp(&b.handle.to_lowercase())));
-        SquadState { name: self.name.clone(), version: self.version, members, radio: self.radio, station: self.station, voice: self.on_voice.is_some() }
+        SquadState { name: self.name.clone(), version: self.version, members, radio: self.radio, station: self.station, voice: self.on_voice.is_some(), hears: self.hears }
     }
 }
 
@@ -636,7 +640,7 @@ impl SquadHost {
     /// host lets each one in. `through`: our relay's address and its key, for a session without open ports.
     pub async fn start(name: &str, handle: &str, on: &[IpAddr], port: u16, ask: bool, through: Option<(&str, &str)>) -> Result<Self, String> {
         let name = clip(name, 60);
-        let mut inner = HostInner { radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, on_voice: None, on_live: None, live: HashMap::new(), live_n: 0, on_knock: None, door: Door::new(ask), name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
+        let mut inner = HostInner { hears: false, radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, on_voice: None, on_live: None, live: HashMap::new(), live_n: 0, on_knock: None, door: Door::new(ask), name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
         let (token, self_id) = inner.add(handle, true)?;
         inner.self_token = token;
         let inner = Arc::new(Mutex::new(inner));
@@ -746,6 +750,15 @@ impl SquadHost {
         let mut h = self.inner.lock().unwrap();
         if (h.radio, h.station) != (on, station) {
             (h.radio, h.station) = (on, station);
+            h.version += 1;
+        }
+    }
+
+    /// Shown to everyone: whether the host's station understands voices in VerseLink.
+    pub fn set_hears(&self, on: bool) {
+        let mut h = self.inner.lock().unwrap();
+        if h.hears != on {
+            h.hears = on;
             h.version += 1;
         }
     }

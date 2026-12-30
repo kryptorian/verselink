@@ -8,6 +8,16 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.225
+  The station answers your voice inside VerseLink, without Discord. Hold your talk key and start with its name, or just
+  with "Command" or "Station": "Command, radio check", "Command, I need support", "Command, tell Viper to hold position".
+  It answers aloud, and your whole squad hears it. "On my way" needs no name while somebody asks for support.
+  Your squadmates only need the talk key: the host's PC understands them and speaks, if its station is on.
+  Alone, or with nobody else listening yet, the station still hears you and answers whatever you say.
+  Under your talk key you now see what it understood and whether it was for the station.
+  It needs the neural voices and a speech recogniser, both on the Copilot page; the Squad radio page says if one is missing.
+  Whoever talks in VerseLink now also hears what the bot says on Discord. You can switch that off.
+
 New in 0.4.224
   Voice inside VerseLink, without Discord. On the Squad radio page, choose "My squad, in VerseLink" under who hears it.
   Your calls (in the voice you picked) and your own voice from the talk key then reach everybody in your squad session,

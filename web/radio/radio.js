@@ -341,7 +341,7 @@ function renderEffects() {
   const free = s.out === "app" ? !v.inApp.no : s.out !== "squad" || v.bot?.phase === "on" || (v.squad.role === "member" && !v.bot && v.squad.radio);
   $("talk-how").textContent = s.out === "mic" ? "On “Discord, as me” your friends hear you live already. To use this key, pick “My squad, in VerseLink” or “Discord, by my bot”."
     : s.out === "me" ? "Only you hear it now, to try it out. Pick “My squad, in VerseLink” or “Discord, by my bot” to send it."
-      : s.out === "app" ? v.inApp.no ?? "Your squad hears it in VerseLink as soon as you let go, and it is saved nowhere. One message can be up to 20 seconds long. In a call that Command connected, the other pilot hears you live instead."
+      : s.out === "app" ? v.inApp.no && !v.inApp.station.no && v.squad.role !== "member" ? `${v.inApp.no} Until then only your station hears you, and it answers.` : v.inApp.no ?? "Your squad hears it in VerseLink as soon as you let go, and it is saved nowhere. One message can be up to 20 seconds long. In a call that Command connected, the other pilot hears you live instead."
       : !free ? route().replace("your calls go", "your voice goes").replace("calls go", "your voice goes")
         : "It goes out as soon as you let go, and is saved nowhere. One message can be up to 20 seconds long. Mute yourself in Discord while you use it, or your friends hear you twice.";
   $("talk-how").classList.toggle("ra-warn", !free || s.out === "mic");
@@ -357,9 +357,12 @@ function renderTalk(t) {
   if (phase === "level") { level = t.level; $("talk-level").style.width = `${level * 100}%`; return; }
   $("talk-now").hidden = !s.talkKey;
   $("talk-now").dataset.phase = phase;
-  $("talk-text").textContent = { opening: "Opening your microphone…", open: `Listening on ${t?.mic}. Talk now.`, processing: "Processing…", sent: { me: "Done. Only you heard it.", bot: "Done. Your bot says it in the channel.", host: "Done. Your host's bot says it.", app: "Done. Your squad hears it in VerseLink.", call: "Only the pilot in your call heard it." }[t?.to], error: t?.why }[phase]
+  $("talk-text").textContent = { opening: "Opening your microphone…", open: `Listening on ${t?.mic}. Talk now.`, processing: "Processing…", sent: { me: "Done. Only you heard it.", bot: "Done. Your bot says it in the channel.", host: "Done. Your host's bot says it.", app: "Done. Your squad hears it in VerseLink.", station: "Nobody in a squad hears you yet, so only your station listens.", call: "Only the pilot in your call heard it." }[t?.to], error: t?.why }[phase]
     ?? (!v.desktop ? "The key works in the VerseLink program, not in a browser." : !v.keys ? "Keys can't be watched on this PC right now." : `Ready. Hold ${s.talkKey} and talk.`);
   if (phase !== "open") $("talk-level").style.width = "0";
+  // What the station made of the player's own words. Only here, and gone with the next message.
+  const name = v.inApp.station.name, said = t?.heard ? `I understood: “${t.heard}” ` : "";
+  $("talk-heard").textContent = phase !== "sent" ? "" : { yes: `${said}${name} answers.`, no: `${said}To talk to the station, start with “${name}”.`, unclear: "The station understood no words. Speak a little louder or closer to the microphone.", deaf: v.inApp.station.no ?? "The speech recogniser didn't start, so the station can't answer.", host: `If it began with “${name}”, the station answers.` }[t?.station] ?? "";
 }
 
 const MOODS = { calm: "Calm", tactical: "Tactical", urgent: "Urgent", damaged: "Damaged" };
@@ -422,8 +425,13 @@ function renderHails() {
 function renderInApp() {
   const a = v.settings.app, x = v.inApp, muted = (n) => a.muted.some((m) => m.toLowerCase() === n.toLowerCase());
   $("ia-hear").checked = a.hear;
-  $("ia-discord").checked = a.discord;
-  $("ia-discord").disabled = !a.hear;
+  $("ia-bot").checked = x.bot;
+  $("ia-bot").disabled = !a.hear;
+  const st = x.station;
+  $("ia-station").textContent = st.by === "host" ? `The station understands you: hold your talk key and start with its name, “${st.name}, radio check”. Your host's PC turns your voice into text for that, and saves nothing.`
+    : st.no ? `Your station can't answer your voice yet. ${st.no}` : `The station understands you: hold your talk key and start with its name, “${st.name}, radio check”. This PC turns your voice into text for that, and saves nothing.`;
+  $("ia-station").classList.toggle("ra-warn", !!st.no);
+  $("ia-station").classList.toggle("note", !st.no);
   if (document.activeElement !== $("ia-volume")) $("ia-volume").value = a.volume;
   $("ia-chip").hidden = !!x.no;
   $("ia-chip").textContent = "Ready";
@@ -436,7 +444,7 @@ function renderInApp() {
     return make("li", { className: off ? "bad" : "" }, make("i"), make("span", { textContent: n }), make("small", { textContent: off ? "You don't hear their messages" : "" }), b);
   }));
 }
-for (const k of ["hear", "discord"]) $(`ia-${k}`).onchange = () => { const on = $(`ia-${k}`).checked; put((s) => { s.app[k] = on; }, "ia-msg"); };
+for (const k of ["hear", "bot"]) $(`ia-${k}`).onchange = () => { const on = $(`ia-${k}`).checked; put((s) => { s.app[k] = on; }, "ia-msg"); };
 $("ia-volume").onchange = () => { const n = +$("ia-volume").value; put((s) => { s.app.volume = n; }, "ia-msg"); };
 
 let testing = false;

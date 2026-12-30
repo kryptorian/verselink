@@ -501,31 +501,45 @@ pub(super) fn spoken(app: &St, sound: Vec<f32>, after: Duration) {
     let app = app.clone();
     tokio::spawn(async move {
         if !app.listen.ready() {
-            return;
+            return asked::was(&app, "", "deaf");
         }
         let since = std::time::Instant::now();
         let listen = app.listen.clone();
-        let Ok(Ok(Some(t))) = tokio::task::spawn_blocking(move || listen.words_of(&sound, crate::radiofx::TALK_LONGEST_S)).await else { return };
+        let t = match tokio::task::spawn_blocking(move || listen.words_of(&sound, crate::radiofx::TALK_LONGEST_S)).await {
+            Ok(Ok(Some(t))) => t,
+            Ok(Ok(None)) => return asked::unclear(&app, after.saturating_sub(since.elapsed())).await,
+            _ => return asked::was(&app, "", "deaf"),
+        };
         understood(&app, &t, after.saturating_sub(since.elapsed())).await;
     });
 }
 
 pub(super) async fn understood(app: &St, said: &str, after: Duration) {
     let s = app.radio.settings();
-    let host = app.radio.hails.station.lock().unwrap().clone();
-    let names = [s.station.name.clone(), host];
+    let names = asked::names(app);
     let can = can(app).await;
+    // Nobody else hears it: whatever the player says is for the station.
+    let alone = asked::alone(app).await;
     if let Some(mut v) = meaning(&names, said, incoming(app), own_open(app)).filter(|_| can) {
         if v["do"] == "ask" {
             v["on"] = json!(hail_place::named(app, said));
             v["system"] = json!(hail::system_in(said));
         }
+        asked::was(app, said, "yes");
         return then(app, v, after);
     }
     let waited = app.radio.hails.open.lock().unwrap().take().is_some_and(|t| t.elapsed() < NEXT);
-    let Some((me, message)) = names.iter().filter(|n| !n.is_empty()).find_map(|n| crate::ears::for_station(n, said).map(|m| (n.clone(), m))).or_else(|| waited.then(|| (s.station.name.clone(), said.trim().to_owned()))) else { return };
-    let (line, more) = reply_to(&s.callsign, &me, &message, own_open(app), can && s.out != Out::Me);
-    tokio::time::sleep(TURN + after).await;
+    let Some(message) = asked::message(&names, said).or_else(|| (waited || alone).then(|| said.trim().to_owned())) else { return asked::was(app, said, "no") };
+    asked::was(app, said, "yes");
+    let me = asked::called(app);
+    let (mut line, more) = reply_to(&s.callsign, &me, &message, own_open(app), can && s.out != Out::Me && !alone);
+    let since = std::time::Instant::now();
+    // The squad hears the player and the station here: a message for it is passed on, as in the voice channel.
+    if s.out == Out::App && !alone && asked::for_all(&message) && matches!(&*app.squad.lock().await, Squad::Host(_)) {
+        let who = if s.callsign.is_empty() { "A pilot" } else { &s.callsign };
+        line = format!("{} {}", s.station.to_all(), listening::relay(app, who, &message).await);
+    }
+    tokio::time::sleep((TURN + after).saturating_sub(since.elapsed())).await;
     if let Err(e) = station_to_player(app, &line).await {
         println!("[radio] the station couldn't answer: {e}");
         app.hub.say(&format!("Radio: {e}"), "voice");
@@ -542,7 +556,12 @@ pub(super) async fn told<F: std::future::Future<Output = String>>(app: &St, p: &
     if matches!(&*app.squad.lock().await, Squad::Member(_)) {
         return None;
     }
-    let ((id, name), station) = (who(app, p).await, app.radio.settings().station);
+    told_by(app, who(app, p).await, message, relay).await
+}
+
+/// The same for somebody whose id and callsign are known.
+pub(super) async fn told_by<F: std::future::Future<Output = String>>(app: &St, (id, name): (String, String), message: &str, relay: impl FnOnce(String) -> F) -> Option<(String, (u64, u64))> {
+    let station = app.radio.settings().station;
     let me = station.name.clone();
     let (news, more, steps) = {
         let mut b = app.radio.hails.board.lock().unwrap();
@@ -589,6 +608,7 @@ pub(in crate::server) fn begin(app: &St) {
         loop {
             tick.tick().await;
             let Some(app) = weak.upgrade() else { break };
+            asked::tell(&app).await;
             if !matches!(&*app.squad.lock().await, Squad::None) {
                 command::tick(&app).await;
             }

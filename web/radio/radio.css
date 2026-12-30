@@ -83,3 +83,5 @@
 .ha-list .row { grid-column: 1 / -1; margin-top: 6px; }
 .ha-keys { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; max-width: 340px; font-size: 14px; }
 .ra-people .btn { grid-column: 2; justify-self: start; margin-top: 4px; }
+.ra-talk #talk-heard { grid-column: 2; color: var(--muted); font-size: 14px; }
+.ra-talk #talk-heard:empty { display: none; }

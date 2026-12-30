@@ -5,6 +5,7 @@ use std::{
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+pub(super) mod asked;
 pub(super) mod command;
 pub(super) mod faces;
 pub(super) mod hails;
@@ -81,6 +82,7 @@ pub(super) struct Radio {
     squad_voice: std::sync::Mutex<crate::squad::HostVoice>,
     /// Calls for support, and the marks of those the player is on the way to.
     hails: hails::Hails,
+    asked: asked::Asked,
     private: private::Calls,
     pub(super) marks: hail_place::Marks,
     /// Another address than Discord's, for tests.
@@ -131,6 +133,7 @@ impl Radio {
             squad_looks: Default::default(),
             squad_voice: Default::default(),
             hails: Default::default(),
+            asked: Default::default(),
             private: Default::default(),
             marks: Default::default(),
             test: Default::default(),
@@ -469,6 +472,7 @@ async fn say_both(app: &St, c: &Sent, way: Way, reply: Option<Sent>) -> Result<(
             face(app, c, false, &sound, rate, Duration::ZERO, true);
             app.radio.over_mic.lock().unwrap().push_back(OverMic { sound, rate, level: m.level as f32 });
         } else if app.radio.bot.lock().await.as_ref().is_some_and(|b| b.play(sound.clone(), rate)) {
+            inapp::also_here(app, &sound, rate);
             face(app, c, false, &sound, rate, Duration::ZERO, true);
         } else {
             println!("[radio] the bot left before a call was spoken");
@@ -500,6 +504,7 @@ async fn say_answer(app: &St, r: &Sent, (sound, rate): (Vec<f32>, u32)) -> Resul
     tokio::time::sleep(BREATH - Duration::from_millis(350)).await;
     let long = seconds(&sound, rate);
     if app.radio.bot.lock().await.as_ref().is_some_and(|b| b.play(sound.clone(), rate)) {
+        inapp::also_here(app, &sound, rate);
         face(app, r, true, &sound, rate, Duration::ZERO, true);
         note(app, &r.callsign, &r.text, "answer");
         changed(app);
@@ -517,8 +522,8 @@ async fn station_says(app: &St, text: &str, how: &str) -> Result<(), String> {
     // What people must know comes in the voice that never garbles it.
     let (sound, rate) = if how == "notice" { plain_sound(app, &c).await? } else { sound_of(app, &c).await? };
     let long = seconds(&sound, rate);
-    if how == "answer" && inapp::open(app).await {
-        inapp::station_line(app, c, sound, rate).await;
+    if how != "notice" && inapp::open(app).await {
+        inapp::station_line(app, c, sound, rate, how).await;
         return Ok(());
     }
     if !app.radio.bot.lock().await.as_ref().is_some_and(|b| b.play(sound.clone(), rate)) {
@@ -529,6 +534,7 @@ async fn station_says(app: &St, text: &str, how: &str) -> Result<(), String> {
     let mut told = json!({ "station": true, "text": "", "ms": v["ms"], "after": 0, "step": v["step"], "levels": v["levels"] });
     // What it says about the channel itself is only for the people in it.
     if how != "notice" {
+        inapp::also_here(app, &sound, rate);
         inapp::with_bot(app, &mut told, &sound, rate);
     }
     faces::tell(app, &c.callsign, &c.look, told);
@@ -538,9 +544,10 @@ async fn station_says(app: &St, text: &str, how: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The station speaks to the player: in the channel if a bot is there, else on this PC only.
+/// The station speaks to the player: in the channel if a bot is there, to the squad if they talk in VerseLink, else on this PC only.
 async fn station_to_player(app: &St, text: &str) -> Result<(), String> {
-    if app.radio.settings().out != Out::Me && app.radio.bot.lock().await.as_ref().is_some_and(Bot::on) {
+    let out = app.radio.settings().out;
+    if out != Out::Me && app.radio.bot.lock().await.as_ref().is_some_and(Bot::on) || out == Out::App && inapp::open(app).await {
         return station_says(app, text, "answer").await;
     }
     let s = app.radio.settings();
@@ -591,7 +598,9 @@ pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
     let hail = if s.out == Out::Me && !hails::view(app)["test"].as_bool().unwrap_or(false) { None } else { hails::of_call(app, &call, &line).await };
     out.hail = hail.is_some();
     let mut heard_here = Duration::ZERO;
-    match s.out {
+    // Nobody in the squad would hear it: the station does.
+    let out_now = if asked::alone(app).await { Out::Me } else { s.out };
+    match out_now {
         Out::Me => {
             let (sound, rate) = sound_of(app, &out).await?;
             heard_here = seconds(&sound, rate);
@@ -613,7 +622,7 @@ pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
             let (sound, rate) = sound_of(app, &out).await?;
             let r = if matches!(way, inapp::Way::Host { .. }) { answer(app, &s, &call, &s.callsign, hail.is_some()) } else { None };
             heard_here = seconds(&sound, rate);
-            inapp::send(app, way, out, sound, rate, false, r).await?;
+            inapp::send(app, way, out, sound, rate, false, None, r).await?;
         }
         Out::Mic => {
             let r = answer(app, &s, &call, &s.callsign, hail.is_some());
@@ -737,13 +746,27 @@ async fn talk(app: &St, spoken: Spoken) -> Result<(), String> {
             hails::spoken(app, heard, seconds(&out, TALK_RATE));
         }
         Out::App => {
-            let way = inapp::way(app).await?;
             let heard = sound.clone();
+            let way = match inapp::way(app).await {
+                Ok(w) => w,
+                // The station is always there for the player.
+                Err(_) if asked::alone(app).await && asked::here(app) => {
+                    note(app, &head.callsign, "", "voice me");
+                    talking(app, json!({ "phase": "sent", "to": "station" }));
+                    changed(app);
+                    hails::spoken(app, heard, Duration::ZERO);
+                    return Ok(());
+                }
+                Err(e) => return Err(e),
+            };
+            let there = asked::there(app).await;
             let out = voice_fx(sound, &head).await;
             let long = seconds(&out, TALK_RATE);
-            inapp::send(app, way, head, out, TALK_RATE, true, None).await?;
-            talking(app, json!({ "phase": "sent", "to": "app" }));
-            hails::spoken(app, heard, long);
+            inapp::send(app, way, head, out, TALK_RATE, true, there.then(|| heard.clone()), None).await?;
+            talking(app, json!({ "phase": "sent", "to": "app", "station": if there { "host" } else { "" } }));
+            if !there {
+                hails::spoken(app, heard, long);
+            }
         }
         Out::Mic => return Err("On “Discord, as me” your friends hear you live already. Your own voice with effects goes through a bot.".into()),
         Out::Squad => {
@@ -985,6 +1008,7 @@ async fn tell_squad(app: &App) {
         h.set_radio(open, open && s.station.on);
         *app.radio.squad_voice.lock().unwrap() = h.voice();
     }
+    asked::tell(app).await;
 }
 
 pub(super) async fn squad_started(app: &St) {
@@ -1364,7 +1388,10 @@ mod tests {
                 phases.push(serde_json::from_str::<Value>(&e.data).unwrap()["phase"].as_str().unwrap().to_owned());
             }
         }
+        // Once more when it is clear what the station made of it: here it has no recogniser.
+        phases.dedup();
         assert_eq!(phases, ["open", "level", "processing", "sent"]);
+        assert_eq!(now().await["station"], "deaf");
         let mut s = json!(r.app.radio.settings());
         s["out"] = json!("squad");
         send(format!("{base}/api/radio/save"), json!({ "settings": s })).await;
@@ -1485,8 +1512,9 @@ mod tests {
         assert_eq!(speak(&host).await["to"], "app");
         until("they don't hear the host", || sounds_at(&mate) == 1 && sounds_at(&third) == 1).await;
         assert_eq!((sounds(&host), sounds(&mate), sounds(&third)), (0, 1, 1));
-        // What the bot says on Discord is only for those who ask for it, and the muted aren't played.
-        set(&c, &third, &|s| (s["app"]["discord"], s["app"]["muted"]) = (json!(true), json!(["vip"]))).await;
+        // What the bot says on Discord isn't for those who don't want it, and the muted aren't played.
+        set(&b, &mate, &|s| s["app"]["bot"] = json!(false)).await;
+        set(&c, &third, &|s| s["app"]["muted"] = json!(["vip"])).await;
         // Their next question carries the wish: the one that waits now still has the old one.
         speak(&mate).await;
         until("the host doesn't hear the mate again", || sounds_at(&host) == 1).await;
@@ -2227,6 +2255,79 @@ mod tests {
         let two = sound_of(&host.app, &c).await.unwrap().0;
         assert!(t.elapsed() < Duration::from_secs(1) && one != two);
         host.stop().await;
+    }
+
+    /// Real speech into VerseLink's own voice, without Discord: the station answers the player alone, the host and
+    /// a squadmate, and the squad hears it. Needs the voices and a recogniser (SCDASH_TEST_VOICE, SCDASH_TEST_EARS, SCDASH_ORT).
+    #[tokio::test]
+    #[ignore]
+    async fn the_station_answers_in_verselink() {
+        let ((host, a), (mate, b)) = (app("asks").await, app("asks-mate").await);
+        for r in [&host, &mate] {
+            r.app.listen.choose(&std::env::var("SCDASH_TEST_MODEL").unwrap_or("parakeet".into()));
+        }
+        for (base, r, sign) in [(&a, &host, "Eagle One"), (&b, &mate, "Viper")] {
+            let mut s = json!(r.app.radio.settings());
+            (s["callsign"], s["out"], s["station"]["on"]) = (json!(sign), json!("app"), json!(true));
+            s["station"]["name"] = json!(if sign == "Viper" { "Outpost" } else { "Terra Gateway" });
+            assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        }
+        let said = |r: &Running| r.app.radio.seen.lock().unwrap().iter().rev().filter(|n| ["answer", "relay"].contains(&n["how"].as_str().unwrap())).map(|n| n["text"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        let speak = async |r: &Running, text: &'static str| {
+            let v = host.app.voice.clone();
+            let (x, rate) = tokio::task::spawn_blocking(move || crate::radio::samples(&v.render(text, "am_adam", 1.0).unwrap())).await.unwrap();
+            r.radio_talk(Ok(Spoken { samples: x, rate, mic: "Headset".into() })).await;
+            r.app.radio.talking.lock().unwrap().clone()
+        };
+        let heard = async |r: &Running, what: &str| {
+            let t = std::time::Instant::now();
+            while !said(r).iter().any(|t| t.contains(what)) {
+                assert!(t.elapsed() < Duration::from_secs(90), "no \"{what}\": {:?} {}", said(r), r.app.radio.talking.lock().unwrap());
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            println!("{:.1} s: {}", t.elapsed().as_secs_f64(), said(r).last().unwrap());
+            drop(r.app.radio.turn.lock().await);
+        };
+        // Alone, without a session: whatever the player says is for the station.
+        assert_eq!(speak(&host, "Command, radio check.").await["to"], "station");
+        heard(&host, "Eagle One, Terra Gateway. I read you loud and clear.").await;
+        assert_eq!(host.app.radio.talking.lock().unwrap()["station"], "yes");
+        speak(&host, "Landing at the outpost now.").await;
+        heard(&host, "Copy that. Nobody else is here.").await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
+        assert_eq!(send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Vip" })).await.0, 200);
+        until("nobody listens", || inapp_ready(&host, 1)).await;
+        for _ in 0..100 {
+            if asked::there(&mate.app).await { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // A squadmate: the host's station understands them, also by the name everybody uses.
+        assert_eq!(speak(&mate, "Command, do you hear me?").await["station"], "host");
+        heard(&host, "Viper, Terra Gateway. I read you loud and clear.").await;
+        heard(&mate, "Viper, Terra Gateway. I read you loud and clear.").await;
+        speak(&mate, "Terra Gateway station, tell Eagle One to hold position at the moon.").await;
+        heard(&host, "All wings, this is Terra Gateway: Viper says:").await;
+        // To the squad, not to the station.
+        let n = said(&host).len();
+        speak(&mate, "Eagle One, I am behind you.").await;
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        assert_eq!(said(&host).len(), n);
+        // Only the name, and then the message without it.
+        speak(&mate, "Command?").await;
+        heard(&host, "Go ahead, Viper.").await;
+        speak(&mate, "I need support near Hurston.").await;
+        heard(&host, "Viper requests support").await;
+        // The host says that they come, without the name.
+        speak(&host, "I am on my way.").await;
+        heard(&host, "Eagle One is on the way").await;
+        // The host to the station: the squad hears its answer too.
+        speak(&host, "Command, everybody meet at the landing pad.").await;
+        heard(&host, "Eagle One says: Everybody meet").await;
+        until("the squad doesn't hear the station", || said(&mate).len() >= 6).await;
+        println!("{:#?}\n{:#?}", said(&host), said(&mate));
+        for r in [mate, host] {
+            r.stop().await;
+        }
     }
 
     /// Can words still be understood through the effects? Writes what it hears, and a sample of each.

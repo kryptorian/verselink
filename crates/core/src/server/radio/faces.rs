@@ -123,7 +123,7 @@ pub(in crate::server) fn follow(app: &St, id: String, link: RadioLink) {
     tokio::spawn(async move {
         let mut after = None;
         loop {
-            let wants = weak.upgrade().map(|a| a.radio.settings().app.wants()).unwrap_or_default();
+            let wants = weak.upgrade().map(|a| a.radio.settings().app_wants()).unwrap_or_default();
             let r = link.heard(after, wants).await;
             let Some(app) = weak.upgrade() else { break };
             if !matches!(&*app.squad.lock().await, Squad::Member(m) if m.id == id) {

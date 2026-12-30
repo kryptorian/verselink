@@ -93,8 +93,8 @@ pub enum Out {
 pub struct InApp {
     /// Squadmates' messages and the station are played here.
     pub hear: bool,
-    /// Also what the host's bot says on Discord: for a player who isn't in the channel.
-    pub discord: bool,
+    /// Also what the bot says on Discord: for a player who isn't in the channel. Not chosen: whoever talks in VerseLink hears it.
+    pub bot: Option<bool>,
     pub volume: f64,
     /// Squadmates who aren't played here, by their name in the session.
     pub muted: Vec<String>,
@@ -102,18 +102,13 @@ pub struct InApp {
 
 impl Default for InApp {
     fn default() -> Self {
-        Self { hear: true, discord: false, volume: 0.8, muted: Vec::new() }
+        Self { hear: true, bot: None, volume: 0.8, muted: Vec::new() }
     }
 }
 
 impl InApp {
     pub fn muted(&self, handle: &str) -> bool {
         self.muted.iter().any(|m| m.trim().eq_ignore_ascii_case(handle.trim()))
-    }
-
-    pub fn wants(&self) -> crate::squad::Wants {
-        use crate::squad::Wants;
-        if !self.hear { Wants::Nothing } else if self.discord { Wants::All } else { Wants::App }
     }
 }
 
@@ -422,6 +417,12 @@ impl Settings {
         Ok(l)
     }
 
+    /// What of the squad's voices is played on this PC.
+    pub fn app_wants(&self) -> crate::squad::Wants {
+        use crate::squad::Wants;
+        if !self.app.hear { Wants::Nothing } else if self.app.bot.unwrap_or(self.out == Out::App) { Wants::All } else { Wants::App }
+    }
+
     /// The replies the station can pick from. Without any of the chosen kind it uses the ready ones.
     pub fn answers(&self, c: &Call) -> Vec<String> {
         let l = match c.reply {
@@ -628,6 +629,9 @@ pub struct Sent {
     pub fx: Fx,
     #[serde(default)]
     pub look: Look,
+    /// A voice without its effects yet: the host's station understands it, and the host adds them.
+    #[serde(default)]
+    pub raw: bool,
 }
 
 impl Sent {

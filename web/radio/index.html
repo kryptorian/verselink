@@ -61,10 +61,12 @@
         <p id="ia-now" class="sub" role="status"></p>
         <div class="org-form">
           <label class="check"><input type="checkbox" id="ia-hear"> Hear my squad in VerseLink</label>
-          <label class="check"><input type="checkbox" id="ia-discord"> I'm not in the Discord channel: also play what the host's bot says there</label>
+          <label class="check"><input type="checkbox" id="ia-bot"> Also play what the bot says on Discord</label>
+          <p class="note">Switch that off if you are in the Discord channel yourself, or you hear it twice.</p>
           <label>How loud<input id="ia-volume" type="range" min="0.05" max="1" step="0.05"></label>
           <div id="ia-mates-box" class="field"><span class="tag">In your session</span><ul id="ia-mates" class="ra-people"></ul></div>
         </div>
+        <p id="ia-station" class="note"></p>
         <p class="note">Command can also connect two pilots on the <a href="/command/">command screen</a>. Both have to accept, with “On my way” or on that screen. Then each hears the other live while they hold their talk key, and nobody else does.</p>
         <p class="note">Voices go through your squad session, and through your relay if you use one, never straight from PC to PC. Nobody records them. People who talk in Discord themselves aren't heard here, only what the bot says.</p>
         <p id="ia-msg" class="ra-msg" role="status"></p>
@@ -93,7 +95,7 @@
           <div class="field"><span class="tag">Your real voice</span>
             <div class="row"><button type="button" id="talk-key" class="btn small ra-key">Set key</button><span class="sub">Hold it and talk. When you let go, it goes out with the effects below.</span></div>
           </div>
-          <div id="talk-now" class="ra-talk" role="status"><i></i><span id="talk-text"></span><div class="bar"><b id="talk-level"></b></div></div>
+          <div id="talk-now" class="ra-talk" role="status"><i></i><span id="talk-text"></span><small id="talk-heard"></small><div class="bar"><b id="talk-level"></b></div></div>
           <label id="talk-mic-box">Your microphone<select id="talk-mic"></select></label>
           <p id="talk-how" class="note"></p>
         </div>
@@ -193,7 +195,7 @@
         <div class="card-head"><span class="eyebrow">Your station</span><span id="st-chip" class="chip" hidden></span></div>
         <p class="sub">A command post or a space station on your radio, with its own name and voice.</p>
         <div class="org-form">
-          <label class="check"><input type="checkbox" id="st-on"> Answer my calls with one line</label>
+          <label class="check"><input type="checkbox" id="st-on"> Answer my calls, and squadmates who talk to it in VerseLink</label>
           <p id="st-route" class="sub" role="status"></p>
           <label class="check"><input type="checkbox" id="st-listen"> Listen in the voice channel and pass messages on</label>
           <p id="st-ears" class="sub" role="status"></p>

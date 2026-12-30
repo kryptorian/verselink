@@ -81,6 +81,13 @@ pub(super) fn with_bot(app: &App, v: &mut Value, sound: &[f32], rate: u32) {
     }
 }
 
+/// The player isn't in the channel and wants to hear here what this PC's own bot says there.
+pub(super) fn also_here(app: &App, sound: &[f32], rate: u32) {
+    if app.radio.settings().app_wants() == Wants::All {
+        play(app, sound, rate);
+    }
+}
+
 fn play(app: &App, sound: &[f32], rate: u32) {
     let k = app.radio.settings().app.volume as f32;
     play_here(app, &sound.iter().map(|x| x * k).collect::<Vec<_>>(), rate, Duration::ZERO);
@@ -149,21 +156,26 @@ fn station(app: &App, c: Sent, sound: Vec<f32>, rate: u32, how: &'static str, wo
 }
 
 /// The station says this to everybody, now. Whoever calls this has the turn.
-pub(super) async fn station_line(app: &St, c: Sent, sound: Vec<f32>, rate: u32) {
+pub(super) async fn station_line(app: &St, c: Sent, sound: Vec<f32>, rate: u32, how: &str) {
     let long = seconds(&sound, rate);
-    put(app, &station(app, c, sound, rate, "answer", true));
+    // What somebody told it is never written on the squad's screens.
+    let (how, words) = if how == "relay" { ("relay", false) } else { ("answer", true) };
+    put(app, &station(app, c, sound, rate, how, words));
     tokio::time::sleep(long + Duration::from_millis(350)).await;
 }
 
 /// This player's message for the squad. `spoken`: their real voice, which they needn't hear again.
+/// `clear`: that voice without its effects, for a host whose station understands it.
 /// `reply`: what this PC's station answers, if this player hosts.
-pub(super) async fn send(app: &St, way: Way, c: Sent, sound: Vec<f32>, rate: u32, spoken: bool, reply: Option<Sent>) -> Result<(), String> {
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn send(app: &St, way: Way, c: Sent, sound: Vec<f32>, rate: u32, spoken: bool, clear: Option<Vec<f32>>, reply: Option<Sent>) -> Result<(), String> {
     let how = if spoken { "voice app" } else { "app" };
     match way {
         Way::Host { id, handle } => queue(app, Say { c, station: false, sound, rate, from: id, by: handle, clip: None, play: !spoken, how, words: true }, reply),
         Way::Member(l) => {
             let b = clip::pack(&sound, rate).ok_or("That sound can't be sent.")?;
-            let shared = Sent { look: faces::own_shared(&app.radio.settings()), tagged: String::new(), ..c.clone() };
+            let shared = Sent { look: faces::own_shared(&app.radio.settings()), tagged: String::new(), raw: clear.is_some(), ..c.clone() };
+            let b = clear.and_then(|s| clip::pack(&s, TALK_RATE)).unwrap_or(b);
             l.voice(&shared, &b).await?;
             note(app, &c.callsign, &c.text, how);
             changed(app);
@@ -192,7 +204,19 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnVoice {
             let (sound, rate, b) = tokio::task::spawn_blocking(move || clip::unpack(&b).map(|(s, r)| (s, r, b))).await.ok().flatten().filter(|(s, r, _)| seconds(s, *r) >= SHORTEST).ok_or("There was nothing to hear.")?;
             let name = crate::radio::tidy(&head.callsign, 24);
             let head = Sent { callsign: if name.is_empty() { handle.clone() } else { name }, ..head };
-            let c = if head.text.trim().is_empty() { Sent { callsign: head.callsign, look: head.look.cleaned(), ..Default::default() } } else { head.checked()? };
+            let raw = head.raw && head.text.trim().is_empty();
+            let c = if head.text.trim().is_empty() { Sent { callsign: head.callsign, effect: head.effect, fx: head.fx.cleaned(), look: head.look.cleaned(), ..Default::default() } } else { head.checked()? };
+            // The station understands the voice as it was; the squad hears it with its effects.
+            let (sound, b, clear) = if raw {
+                let clear = crate::listen::to_16k(&sound, rate, 1);
+                let out = if c.effect { voice_fx(clear.clone(), &c).await } else { clear.clone() };
+                let b = clip::pack(&out, TALK_RATE).ok_or("That sound can't be sent.")?;
+                (out, b, Some(clear))
+            } else {
+                (sound, b, None)
+            };
+            let rate = if raw { TALK_RATE } else { rate };
+            let who = (id.clone(), c.callsign.clone());
             let s = app.radio.settings();
             let reply = if c.kind.is_empty() || !voices(&app) { None } else {
                 let call = s.calls.iter().find(|x| x.kind == c.kind).cloned().unwrap_or_else(|| Call { kind: c.kind.clone(), ..Default::default() });
@@ -200,7 +224,11 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnVoice {
             };
             let hear = s.app.hear && !s.app.muted(&handle);
             let how = if c.text.is_empty() { "voice app" } else { "app" };
-            queue(&app, Say { c, station: false, sound, rate, from: id, by: handle, clip: Some(b), play: hear, how, words: true }, reply)
+            queue(&app, Say { c, station: false, sound, rate, from: id, by: handle, clip: Some(b), play: hear, how, words: true }, reply)?;
+            if let Some(s) = clear {
+                asked::heard(&app, who, s);
+            }
+            Ok(())
         })
     })
 }
@@ -209,7 +237,7 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnVoice {
 pub(super) fn arrived(app: &St, who: &str, look: &crate::radio::Look, v: &Value, shown: Value) -> bool {
     let s = app.radio.settings();
     let Some(b) = v["clip"].as_str().filter(|b| b.len() <= clip::MAX * 4 / 3 + 4) else { return false };
-    if s.app.wants() < if v["bot"] == true { Wants::All } else { Wants::App } || s.app.muted(v["by"].as_str().unwrap_or("")) {
+    if s.app_wants() < if v["bot"] == true { Wants::All } else { Wants::App } || s.app.muted(v["by"].as_str().unwrap_or("")) {
         return false;
     }
     // Late is worse than never: the player still sees who spoke.
@@ -242,5 +270,5 @@ pub(super) async fn view(app: &App) -> Value {
         Squad::Host(h) => h.state().members.into_iter().filter(|m| !m.is_host).map(|m| m.handle).collect(),
         Squad::Member(m) => m.view().0.map(|s| s.members.into_iter().filter(|x| x.id != m.id).map(|m| m.handle).collect()).unwrap_or_default(),
     };
-    json!({ "no": no, "mates": mates })
+    json!({ "no": no, "mates": mates, "station": asked::view(app).await, "bot": app.radio.settings().app_wants() == Wants::All })
 }
