@@ -1963,10 +1963,10 @@ async fn press(State(app): State<St>, headers: HeaderMap, body: Bytes) -> Respon
 
 fn squad_view(s: &Squad) -> Value {
     match s {
-        Squad::None => json!({ "role": "none", "defaultPort": SQUAD_PORT }),
+        Squad::None => json!({ "role": "none", "defaultPort": SQUAD_PORT, "networks": crate::squad::guard::networks() }),
         Squad::Host(h) => {
             let st = h.state();
-            json!({ "role": "host", "code": h.code(), "port": h.port, "addresses": h.addresses(), "selfId": h.self_id, "name": st.name, "version": st.version, "members": st.members })
+            json!({ "role": "host", "code": h.code(), "port": h.port, "addresses": h.addresses(), "door": h.door(), "selfId": h.self_id, "name": st.name, "version": st.version, "members": st.members })
         }
         Squad::Member(m) => {
             let (st, err) = m.view();
@@ -1987,6 +1987,12 @@ struct SquadBody {
     name: String,
     handle: String,
     port: Option<u16>,
+    /// The networks to host on; none given: Tailscale only.
+    listen: Option<Vec<String>>,
+    /// Whether the host lets each one in; not given: yes.
+    ask: Option<bool>,
+    locked: Option<bool>,
+    yes: bool,
     address: String,
     code: String,
     id: String,
@@ -2009,7 +2015,10 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
                 if !matches!(*squad, Squad::None) {
                     return Err("Leave the current session first.".into());
                 }
-                let h = SquadHost::start(&b.name, &b.handle, IpAddr::V4(Ipv4Addr::UNSPECIFIED), b.port.unwrap_or(SQUAD_PORT)).await?;
+                let on = crate::squad::guard::pick(b.listen.as_deref(), &crate::squad::guard::networks())?;
+                let h = SquadHost::start(&b.name, &b.handle, &on, b.port.unwrap_or(SQUAD_PORT), b.ask != Some(false)).await?;
+                let hub = app.hub.clone();
+                h.on_knock(Arc::new(move |who| hub.say(&format!("{who} wants to join your squad."), "voice")));
                 println!("[squad] hosting on port {}", h.port);
                 h.on_radio(radio::from_squad(&app));
                 h.on_talk(radio::talk_from_squad(&app));
@@ -2044,6 +2053,16 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
                 }
                 _ => return Err("Only the host can remove people.".into()),
             },
+            "admit" | "door" | "code" => match &*squad {
+                Squad::Host(h) if action == "admit" => {
+                    if !h.answer(&b.id, b.yes) {
+                        return Err("They aren't waiting any more.".into());
+                    }
+                }
+                Squad::Host(h) if action == "door" => h.set_door(b.ask, b.locked),
+                Squad::Host(h) => h.renew_code(),
+                _ => return Err("Only the host can do that.".into()),
+            },
             _ => return Err("Unknown squad action".into()),
         }
         Ok(())
@@ -2059,6 +2078,8 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
     }
     match result {
         Ok(()) => Json(view).into_response(),
+        // The page asks again until the host has answered.
+        Err(e) if e == crate::squad::WAITING => error(StatusCode::TOO_EARLY, e),
         Err(e) => error(StatusCode::BAD_REQUEST, e),
     }
 }
@@ -4989,7 +5010,7 @@ mod tests {
         let none = post(&c, format!("{base}/api/org/post"), json!({ "name": "A", "activity": "Mining" })).send().await.unwrap();
         assert_eq!(none.status(), 400);
 
-        let v: Value = post(&c, format!("{base}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).send().await.unwrap().json().await.unwrap();
+        let v: Value = post(&c, format!("{base}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).send().await.unwrap().json().await.unwrap();
         assert_eq!(v["role"], "host");
         assert_eq!(v["code"].as_str().unwrap().len(), 8);
         let v: Value = post(&c, format!("{base}/api/squad/status"), json!({ "activity": "Salvage", "condition": "OK", "meetAt": "Port Olisar" }))

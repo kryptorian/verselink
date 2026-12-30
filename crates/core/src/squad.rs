@@ -7,13 +7,13 @@
 
 use std::{
     collections::{HashMap, VecDeque},
-    net::{IpAddr, SocketAddr},
+    net::IpAddr,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use axum::{
-    extract::{DefaultBodyLimit, Path, Query, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -29,6 +29,14 @@ use crate::{
     portraits,
     radio::{Look, Sent},
 };
+
+pub mod guard;
+use guard::{Door, Doors, Entry, Pace, Peer};
+
+/// Told when somebody new waits to be let in.
+pub type OnKnock = Arc<dyn Fn(String) + Send + Sync>;
+/// How a waiting player's answer looks (also to older versions, which show the text).
+pub const WAITING: &str = "Waiting for the host to let you in. If nothing happens, press Join again.";
 
 /// What the host does with a squadmate's radio call (server/radio.rs).
 pub type OnRadio = Arc<dyn Fn(String, Sent) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>> + Send + Sync>;
@@ -113,6 +121,8 @@ struct HostInner {
     on_radio: Option<OnRadio>,
     on_talk: Option<OnTalk>,
     on_hail: Option<OnHail>,
+    on_knock: Option<OnKnock>,
+    door: Door,
     name: String,
     code: String,
     members: HashMap<String, Member>, // token -> member
@@ -208,6 +218,7 @@ impl HostInner {
 pub struct SquadHost {
     inner: Arc<Mutex<HostInner>>,
     pub port: u16,
+    on: Vec<IpAddr>,
     pub self_id: String,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<()>,
@@ -231,11 +242,23 @@ fn bearer(headers: &HeaderMap) -> String {
 
 type Shared = Arc<Mutex<HostInner>>;
 
-async fn h_join(State(s): State<Shared>, body: Option<Json<JoinBody>>) -> Response {
+async fn h_join(State(s): State<Shared>, ConnectInfo(who): ConnectInfo<Peer>, body: Option<Json<JoinBody>>) -> Response {
     let Some(Json(body)) = body else { return err(StatusCode::BAD_REQUEST, "Bad request") };
     let mut h = s.lock().unwrap();
-    if body.code.trim().to_uppercase() != h.code {
-        return err(StatusCode::FORBIDDEN, "Wrong join code.");
+    let (handle, code) = (clip(&body.handle, 40), h.code.clone());
+    if handle.is_empty() {
+        return err(StatusCode::BAD_REQUEST, "Enter your handle first.");
+    }
+    match h.door.enter(&who, &body.code, &code, &handle, Instant::now()) {
+        Entry::In => {}
+        Entry::Refused(why) => return err(StatusCode::FORBIDDEN, why),
+        Entry::Slow(why) => return err(StatusCode::TOO_MANY_REQUESTS, why),
+        Entry::Wait(new) => {
+            if let Some(f) = h.on_knock.clone().filter(|_| new) {
+                f(handle);
+            }
+            return err(StatusCode::TOO_EARLY, WAITING);
+        }
     }
     match h.add(&body.handle, false) {
         Ok((token, id)) => Json(json!({ "token": token, "id": id, "name": h.name })).into_response(),
@@ -448,10 +471,11 @@ async fn h_leave(State(s): State<Shared>, headers: HeaderMap) -> Response {
 }
 
 impl SquadHost {
-    /// Starts hosting on `bind:port` (port 0 picks a free one).
-    pub async fn start(name: &str, handle: &str, bind: IpAddr, port: u16) -> Result<Self, String> {
+    /// Starts hosting on `port` of each picked network (port 0 picks a free one). With `ask`, the
+    /// host lets each one in.
+    pub async fn start(name: &str, handle: &str, on: &[IpAddr], port: u16, ask: bool) -> Result<Self, String> {
         let name = clip(name, 60);
-        let mut inner = HostInner { radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
+        let mut inner = HostInner { radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, on_knock: None, door: Door::new(ask), name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
         let (token, self_id) = inner.add(handle, true)?;
         inner.self_token = token;
         let inner = Arc::new(Mutex::new(inner));
@@ -468,16 +492,15 @@ impl SquadHost {
             .layer(DefaultBodyLimit::max(4096))
             .merge(Router::new().route("/squad/talk", post(h_talk)).layer(DefaultBodyLimit::max(TALK_MAX)))
             .merge(Router::new().route("/squad/picture", post(h_picture_in)).layer(DefaultBodyLimit::max(portraits::MAX)))
+            .layer(axum::middleware::from_fn_with_state(Pace::default(), guard::pace))
             .with_state(inner.clone());
-        let listener = tokio::net::TcpListener::bind(SocketAddr::new(bind, port)).await.map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AddrInUse { format!("Port {port} is already in use.") } else { format!("Couldn't open port {port}: {e}") }
-        })?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let doors = Doors::open(on, port).await?;
+        let port = doors.port();
         let (tx, rx) = oneshot::channel();
         let task = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).with_graceful_shutdown(async { let _ = rx.await; }).await;
+            let _ = axum::serve(doors, app.into_make_service_with_connect_info::<Peer>()).with_graceful_shutdown(async { let _ = rx.await; }).await;
         });
-        Ok(Self { inner, port, self_id, shutdown: Some(tx), task })
+        Ok(Self { inner, port, on: on.to_vec(), self_id, shutdown: Some(tx), task })
     }
 
     pub fn code(&self) -> String {
@@ -486,6 +509,32 @@ impl SquadHost {
 
     pub fn state(&self) -> SquadState {
         self.inner.lock().unwrap().state()
+    }
+
+    pub fn on_knock(&self, f: OnKnock) {
+        self.inner.lock().unwrap().on_knock = Some(f);
+    }
+
+    /// Who waits, and how the door stands, for the host's page only.
+    pub fn door(&self) -> Value {
+        let mut h = self.inner.lock().unwrap();
+        json!({ "ask": h.door.ask, "locked": h.door.locked, "waiting": h.door.waiting(Instant::now()), "guessers": h.door.guessers() })
+    }
+
+    pub fn answer(&self, id: &str, yes: bool) -> bool {
+        self.inner.lock().unwrap().door.answer(id, yes, Instant::now())
+    }
+
+    pub fn set_door(&self, ask: Option<bool>, locked: Option<bool>) {
+        let d = &mut self.inner.lock().unwrap().door;
+        (d.ask, d.locked) = (ask.unwrap_or(d.ask), locked.unwrap_or(d.locked));
+    }
+
+    /// The old code stops working. Whoever is in stays in.
+    pub fn renew_code(&self) {
+        let mut h = self.inner.lock().unwrap();
+        h.code = new_code();
+        h.door.reset();
     }
 
     pub fn on_radio(&self, f: OnRadio) {
@@ -555,18 +604,10 @@ impl SquadHost {
         }
     }
 
-    /// Addresses friends could use: LAN and Tailscale (100.x) IPv4 addresses of this PC.
+    /// The addresses it listens on, for friends.
     pub fn addresses(&self) -> Vec<Value> {
-        let mut out = Vec::new();
-        for iface in if_addrs::get_if_addrs().unwrap_or_default() {
-            if iface.is_loopback() {
-                continue;
-            }
-            if let IpAddr::V4(ip) = iface.ip() {
-                out.push(json!({ "address": format!("{ip}:{}", self.port), "tailscale": ip.octets()[0] == 100 }));
-            }
-        }
-        out
+        let here = guard::networks();
+        self.on.iter().map(|ip| json!({ "address": format!("{ip}:{}", self.port), "tailscale": here.iter().any(|n| *ip == n.ip && n.kind == guard::Kind::Tailscale) })).collect()
     }
 
     pub fn stop(mut self) {
@@ -851,7 +892,7 @@ mod tests {
 
     #[tokio::test]
     async fn host_and_member_share_typed_status() {
-        let host = SquadHost::start("Test wing", "Hosty", IpAddr::V4(Ipv4Addr::LOCALHOST), 0).await.unwrap();
+        let host = SquadHost::start("Test wing", "Hosty", &[Ipv4Addr::LOCALHOST.into()], 0, false).await.unwrap();
         let addr = format!("127.0.0.1:{}", host.port);
         assert!(SquadMember::join(&addr, "WRONGCOD", "Mallory").await.is_err());
         let member = SquadMember::join(&addr, &host.code().to_lowercase(), "Wingman").await.unwrap();
@@ -877,6 +918,73 @@ mod tests {
         assert!(host.kick(&w.id));
         assert_eq!(host.state().members.len(), 1);
         member.leave().await;
+        host.stop();
+    }
+
+    #[tokio::test]
+    async fn the_host_lets_people_in() {
+        let host = SquadHost::start("Wing", "Hosty", &[Ipv4Addr::LOCALHOST.into(), Ipv4Addr::new(127, 0, 0, 2).into()], 0, true).await.unwrap();
+        let heard = Arc::new(Mutex::new(vec![]));
+        let h2 = heard.clone();
+        host.on_knock(Arc::new(move |n| h2.lock().unwrap().push(n)));
+        let addr = format!("127.0.0.2:{}", host.port);
+        for _ in 0..2 {
+            assert_eq!(SquadMember::join(&addr, &host.code(), " Viper ").await.err().unwrap(), WAITING);
+        }
+        assert_eq!(*heard.lock().unwrap(), ["Viper"]);
+        assert_eq!(host.state().members.len(), 1);
+        let id = host.door()["waiting"][0]["id"].as_str().unwrap().to_owned();
+        assert!(host.answer(&id, true));
+        let m = SquadMember::join(&addr, &host.code(), "Viper").await.unwrap();
+        assert_eq!(host.state().members.len(), 2);
+        // A new code and a closed door keep others out, not those who are in.
+        let old = host.code();
+        host.renew_code();
+        host.set_door(Some(false), None);
+        assert_eq!(SquadMember::join(&addr, &old, "Late").await.err().unwrap(), "Wrong join code.");
+        host.set_door(None, Some(true));
+        assert!(SquadMember::join(&addr, &host.code(), "Late").await.err().unwrap().contains("closed"));
+        assert!(m.set_status(&StatusInput { activity: "Mining".into(), ..Default::default() }).await.is_ok());
+        for _ in 0..4 {
+            let _ = SquadMember::join(&addr, "AAAAAAAA", "Late").await;
+        }
+        assert!(SquadMember::join(&addr, &host.code(), "Late").await.err().unwrap().contains("Too many wrong codes"));
+        assert_eq!(host.door()["guessers"], 1);
+        host.stop();
+    }
+
+    #[tokio::test]
+    async fn rubbish_and_floods_dont_stop_the_host() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let host = SquadHost::start("Wing", "Hosty", &[Ipv4Addr::LOCALHOST.into()], 0, false).await.unwrap();
+        let addr = format!("127.0.0.1:{}", host.port);
+        let m = SquadMember::join(&addr, &host.code(), "Wingman").await.unwrap();
+        let c = reqwest::Client::new();
+        let big = "x".repeat(100_000);
+        assert_eq!(c.post(format!("http://{addr}/squad/join")).header("content-type", "application/json").body(format!("{{\"code\":\"{big}\"}}")).send().await.unwrap().status().is_success(), false);
+        for body in ["", "{", "[]", "{\"code\":5}", "\u{0}\u{1}"] {
+            assert!(!c.post(format!("http://{addr}/squad/join")).header("content-type", "application/json").body(body.to_owned()).send().await.unwrap().status().is_success());
+        }
+        let mut raw = tokio::net::TcpStream::connect(&addr).await.unwrap();
+        raw.write_all(b"\x16\x03\x01 not http\r\n\r\n").await.unwrap();
+        let mut end = vec![];
+        let _ = tokio::time::timeout(Duration::from_secs(5), raw.read_to_end(&mut end)).await.unwrap();
+        // More connections than one address may hold: the ones above are closed at once.
+        let mut held = vec![];
+        for _ in 0..40 {
+            held.push(tokio::net::TcpStream::connect(&addr).await.unwrap());
+        }
+        let mut b = [0];
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(5), held[39].read(&mut b)).await.unwrap(), Ok(0) | Err(_)));
+        drop(held);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let mut slow = 0;
+        for _ in 0..200 {
+            slow += (c.get(format!("http://{addr}/squad/state")).send().await.unwrap().status() == 429) as u32;
+        }
+        assert!(slow > 0);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        m.set_status(&StatusInput { activity: "Mining".into(), ..Default::default() }).await.unwrap();
         host.stop();
     }
 }

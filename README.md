@@ -91,19 +91,22 @@ confirm.
 
 Everything is local until you share. To play together:
 
-1. **Host:** on the Squad page, enter your handle and a session name, click **Host session**.
-   You get an 8-letter join code and the addresses friends can use. The app opens port
-   **8643** for the squad list only (Windows may ask to allow it through the firewall). The
-   dashboard, telemetry and game controls stay on the local-only port 8642.
-2. **Join:** friends enter the host's address and the code, then **Join**.
+1. **Host:** on the Squad page, enter your handle and a session name, tick the networks your friends
+   connect over (Tailscale, or your home network), and click **Host session**. You get an 8-letter join
+   code and the addresses friends can use. The app opens port **8643** for the squad list only, and only on
+   those networks (Windows may ask to allow it through the firewall). The dashboard, telemetry and game
+   controls stay on the local-only port 8642.
+2. **Join:** friends enter the host's address and the code, then **Join**, and wait until the host presses
+   **Let in**. The host can switch that question off, close the session to new people or make a new code.
+   After five wrong codes an address is blocked for ten minutes.
 3. Everyone shares a status (activity, condition such as "Need medic", meet at, note, looking for).
    You pick the condition yourself; the app never fills it in from your vitals. The host can remove people; anyone
    not seen for 3 minutes shows as away. Stopping the host ends the session.
 
 Over the internet, the easiest free option is for everyone to install
 [Tailscale](https://tailscale.com) and use the host's Tailscale address (100.x.x.x:8643),
-which is encrypted and needs no port forwarding. Plain port forwarding also works but the
-traffic isn't encrypted, so only use it with people you trust. Only typed status is ever
+which is encrypted and needs no port forwarding. Forwarding port 8643 on your router doesn't work:
+callers straight from the internet are turned away, because that way isn't encrypted. Only typed status is ever
 shared; telemetry never leaves your PC (SDK licence §5).
 
 ### Control buttons

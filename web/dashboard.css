@@ -250,6 +250,14 @@ main { padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 16px
 .check em { font-style: normal; }
 #join-form { border-top: 1px solid var(--line); padding-top: 14px; }
 .host-info { display: grid; grid-template-columns: auto 1fr; gap: 24px; margin: 12px 0; }
+.nets { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 0; }
+.nets legend { font-size: 12px; color: var(--muted); padding: 0 6px; }
+.nets label.check, .door-row label.check { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 4px 0; }
+.nets small { color: var(--muted); }
+.door-row { flex-wrap: wrap; gap: 6px 16px; }
+.knocks:empty { display: none; }
+.knocks li { border-color: var(--amber); }
+.knocks .m-side { display: flex; gap: 6px; }
 .code { font: 700 26px var(--mono); letter-spacing: .12em; color: var(--cyan); margin-top: 4px; user-select: all; }
 .addrs { list-style: none; padding: 0; margin: 6px 0 0; font: 13px var(--mono); display: flex; flex-direction: column; gap: 3px; }
 .addrs li { user-select: all; }

@@ -1341,7 +1341,7 @@ mod tests {
         let get = |base: &str, name: &str| reqwest::get(format!("{base}/api/radio/picture/{name}"));
         assert_eq!(get(&a, &names[0]).await.unwrap().status(), 200);
         assert_eq!(get(&b, &names[0]).await.unwrap().status(), 404);
-        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Boss", "port": 0 })).await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Boss", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
         assert_eq!(send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Viper" })).await.0, 200);
         wait(&b, "the host's picture at the mate", |v| v["mates"][0]["image"] == names[0].as_str()).await;
         wait(&a, "the mate's picture at the host", |v| v["mates"][0]["image"] == names[1].as_str() && v["mates"][0]["here"] == true).await;
@@ -1386,7 +1386,7 @@ mod tests {
     #[tokio::test]
     async fn squadmates_need_the_host_to_open_the_bot() {
         let ((host, a), (mate, b)) = (app("host").await, app("mate").await);
-        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
         let (code, _) = send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Mate" })).await;
         assert_eq!(code, 200);
         let mut s = json!(Settings::default());
@@ -1411,7 +1411,7 @@ mod tests {
         let ask = |base: &str, v: Value| send(format!("{base}/api/radio/hail"), v);
         let (code, e) = ask(&b, json!({ "do": "ask" })).await;
         assert!(code == 400 && e["error"].as_str().unwrap().contains("Nobody would hear it"), "{e}");
-        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
         for (base, n) in [(&b, "Vip"), (&c, "Rav")] {
             assert_eq!(send(format!("{base}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": n })).await.0, 200);
         }
@@ -1503,7 +1503,7 @@ mod tests {
         assert!(hail(&host)["done"] == "over" && host.app.nav.lock().unwrap().target().is_none());
         *host.app.radio.hails.board.lock().unwrap() = Default::default();
 
-        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
         assert_eq!(send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Vip" })).await.0, 200);
         until("the host doesn't know the names", || !host.app.radio.hails.names.lock().unwrap().is_empty()).await;
         // Under their callsign they are known.
@@ -1571,7 +1571,7 @@ mod tests {
         }
         s["station"]["on"] = json!(true);
         send(format!("{a}/api/radio/save"), json!({ "settings": s })).await;
-        send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
         send(format!("{a}/api/radio/join"), json!({})).await;
         until("not on", || host.app.radio.bot.try_lock().is_ok_and(|b| b.as_ref().is_some_and(Bot::on))).await;
         let said = |host: &Running| host.app.radio.seen.lock().unwrap().iter().rev().filter(|n| n["how"] == "answer").map(|n| n["text"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
@@ -1640,7 +1640,7 @@ mod tests {
         }
         s["station"]["on"] = json!(true);
         send(format!("{a}/api/radio/save"), json!({ "settings": s })).await;
-        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
         send(format!("{a}/api/radio/join"), json!({})).await;
         until("not on", || host.app.radio.bot.try_lock().is_ok_and(|b| b.as_ref().is_some_and(Bot::on))).await;
         tokio::time::sleep(Duration::from_millis(300)).await;
@@ -1962,7 +1962,7 @@ mod tests {
             s[k] = v;
         }
         send(format!("{a}/api/radio/save"), json!({ "settings": s })).await;
-        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
         send(format!("{a}/api/radio/join"), json!({})).await;
         until("not on", || host.app.radio.bot.try_lock().is_ok_and(|b| b.as_ref().is_some_and(Bot::on))).await;
         send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Mate" })).await;

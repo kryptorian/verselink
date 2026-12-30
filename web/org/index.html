@@ -48,12 +48,13 @@
           <p class="sub">Host a session and give friends the address and join code, or join someone else's. Only the status you share is visible to them.</p>
           <form id="host-form" class="org-form">
             <label>Session name<input id="squad-name" maxlength="60" placeholder="e.g. Friday mining op"></label>
+            <fieldset class="nets"><legend>Friends connect over</legend><div id="nets"></div></fieldset>
             <div class="row"><button class="btn" type="submit">Host session</button></div>
           </form>
           <form id="join-form" class="org-form">
             <label>Host address<input id="join-address" autocomplete="off" placeholder="100.101.102.103:8643 or 192.168.1.20"></label>
             <label>Join code<input id="join-code" autocomplete="off" maxlength="8" placeholder="8 letters"></label>
-            <div class="row"><button class="btn" type="submit">Join</button></div>
+            <div class="row"><button class="btn" type="submit" id="join-go">Join</button><button class="btn" type="button" id="join-stop" hidden>Stop waiting</button></div>
           </form>
         </div>
 
@@ -62,6 +63,15 @@
           <div id="host-info" class="host-info" hidden>
             <div><span class="tag">Join code</span><div id="squad-code" class="code"></div></div>
             <div><span class="tag">Friends connect to</span><ul id="squad-addrs" class="addrs"></ul></div>
+          </div>
+          <div id="host-door" hidden>
+            <ul id="knocks" class="members knocks"></ul>
+            <div class="row door-row">
+              <label class="check"><input type="checkbox" id="door-ask"> Ask me before anyone joins</label>
+              <label class="check"><input type="checkbox" id="door-lock"> Closed to new people</label>
+              <button class="btn small" type="button" id="door-code">New code</button>
+            </div>
+            <p id="door-note" class="sub"></p>
           </div>
           <div id="member-info" class="sub"></div>
           <ul id="members" class="members"></ul>

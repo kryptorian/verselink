@@ -8,6 +8,13 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.209
+  Safer squad hosting. VerseLink now only listens on the networks you tick when you host: Tailscale by itself, your home
+  network if you want. Anyone with the code asks first and you press "Let in" or "No" (you can switch that off). Five
+  wrong codes block an address for ten minutes, "New code" ends the old one, and you can close the session to new people.
+  Calls straight from the internet are turned away, so forwarding port 8643 on your router no longer works: use Tailscale.
+  Friends with an older VerseLink can still join; they press Join a second time after you let them in.
+
 New in 0.4.208
   Live terrain overlay: the side view of the heights you flew over is back in small windows and in the Light look, where
   it was hidden. Overlays page, Live terrain, "Side view of the heights": small in the corner, large under the 3D view

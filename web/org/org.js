@@ -12,7 +12,7 @@ let history = JSON.parse(localStorage.getItem(HISTORY) ?? "[]");
 async function api(path, body) {
   const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data.error || `Error ${r.status}`), { status: r.status });
   return data;
 }
 
@@ -57,6 +57,80 @@ function setHookState(configured) {
 
 const ago = (t) => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "now" : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago`; };
 
+const NETS = "scdash.squad.nets.v1";
+const NET_NAMES = { tailscale: ["Tailscale", "encrypted, also over the internet"], home: ["Home network", "not encrypted, only people on your own network"], internet: ["Open internet", "not offered, because anyone could try to connect"] };
+let netsShown = null;
+
+/** The networks to host on. Only Tailscale is ticked until the player picks others. */
+function renderNets(nets = []) {
+  const key = JSON.stringify(nets);
+  if (key === netsShown) return;
+  netsShown = key;
+  const saved = JSON.parse(localStorage.getItem(NETS) ?? "null");
+  $("nets").replaceChildren(...nets.map((n) => {
+    const l = document.createElement("label");
+    l.className = "check";
+    const c = Object.assign(document.createElement("input"), { type: "checkbox", value: n.ip, disabled: n.kind === "internet" });
+    c.checked = !c.disabled && (saved ? saved.includes(n.ip) : n.kind === "tailscale");
+    const [name, about] = NET_NAMES[n.kind];
+    const small = Object.assign(document.createElement("small"), { textContent: `${n.ip}, ${about}` });
+    l.append(c, ` ${name} `, small);
+    return l;
+  }));
+  if (!nets.some((n) => n.kind === "tailscale")) {
+    const p = document.createElement("p");
+    p.className = "sub";
+    p.textContent = "To play with friends over the internet, start Tailscale on this PC first.";
+    $("nets").append(p);
+  }
+}
+
+function renderDoor(d) {
+  $("host-door").hidden = !d;
+  if (!d) return;
+  $("door-ask").checked = d.ask;
+  $("door-lock").checked = d.locked;
+  $("door-note").textContent = d.guessers ? `Blocked for 10 minutes after wrong codes: ${d.guessers} address${d.guessers > 1 ? "es" : ""}.` : "";
+  const key = d.waiting.map((w) => w.id).join();
+  if ($("knocks").dataset.key === key) return;
+  $("knocks").dataset.key = key;
+  $("knocks").replaceChildren(...d.waiting.map((w) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<div class="m-name"></div><div class="m-side"></div><div class="m-act"></div>`;
+    li.querySelector(".m-name").textContent = w.handle;
+    li.querySelector(".m-act").textContent = `wants to join, from ${w.from}`;
+    for (const [text, yes] of [["Let in", true], ["No", false]]) {
+      const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: text });
+      b.onclick = () => squadCall("admit", { id: w.id, yes }).catch(() => {});
+      li.querySelector(".m-side").append(b);
+    }
+    return li;
+  }));
+}
+
+let joining = false;
+/** Asks again until the host has said yes or no. */
+async function join(body) {
+  joining = true;
+  $("join-go").disabled = true;
+  try {
+    for (let i = 0; joining && i < 90; i++) {
+      try { return renderSquad(await api("/api/squad/join", body)); }
+      catch (err) {
+        $("squad-msg").textContent = err.status === 425 ? "Waiting for the host to let you in…" : err.message;
+        if (err.status !== 425) return;
+      }
+      $("join-stop").hidden = false;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    $("squad-msg").textContent = joining ? "The host didn't answer. Try again later." : "";
+  } finally {
+    joining = false;
+    $("join-go").disabled = false;
+    $("join-stop").hidden = true;
+  }
+}
+
 function renderSquad(v) {
   const wasOn = squad.role !== "none";
   squad = v;
@@ -64,6 +138,9 @@ function renderSquad(v) {
   if (on && !wasOn) $("to-squad").checked = true;
   $("squad-none").hidden = on;
   $("squad-on").hidden = !on;
+  if (!on) renderNets(v.networks);
+  renderDoor(v.role === "host" ? v.door : null);
+  if (on && joining === false && $("squad-msg").textContent.startsWith("Waiting for the host")) $("squad-msg").textContent = "";
   $("squad-role").textContent = v.role === "host" ? "Hosting" : v.role === "member" ? "Joined" : "Not connected";
   $("squad-role").className = `chip ${on ? "safe" : ""}`;
   $("squad-chip").textContent = on ? "" : "not in a session";
@@ -125,13 +202,20 @@ async function main() {
   $("host-form").addEventListener("submit", (e) => {
     e.preventDefault();
     if (!$("name").value.trim()) { $("squad-msg").textContent = "Enter your handle in the status form first."; return; }
-    squadCall("host", { name: $("squad-name").value, handle: $("name").value }).catch(() => {});
+    const listen = [...$("nets").querySelectorAll("input:checked")].map((c) => c.value);
+    localStorage.setItem(NETS, JSON.stringify(listen));
+    squadCall("host", { name: $("squad-name").value, handle: $("name").value, listen }).catch(() => {});
   });
   $("join-form").addEventListener("submit", (e) => {
     e.preventDefault();
     if (!$("name").value.trim()) { $("squad-msg").textContent = "Enter your handle in the status form first."; return; }
-    squadCall("join", { address: $("join-address").value, code: $("join-code").value, handle: $("name").value }).catch(() => {});
+    $("squad-msg").textContent = "";
+    join({ address: $("join-address").value, code: $("join-code").value, handle: $("name").value });
   });
+  $("join-stop").onclick = () => { joining = false; };
+  $("door-ask").onchange = (e) => squadCall("door", { ask: e.target.checked }).catch(() => {});
+  $("door-lock").onchange = (e) => squadCall("door", { locked: e.target.checked }).catch(() => {});
+  $("door-code").onclick = () => squadCall("code").catch(() => {});
   $("squad-leave").onclick = () => squadCall("leave").catch(() => {});
   const pills = $("activities");
   for (const a of cfg.activities) {
