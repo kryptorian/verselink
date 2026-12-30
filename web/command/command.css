@@ -127,19 +127,19 @@ body:not(.in-room) .cmd-note { position: static; transform: none; margin: 0 auto
 .k-tabs { display: none; }
 
 /* ---------------------------------------------------------------- A, the hologram deck */
-[data-look="table"] :is(.k-rad, .k-scene > img) { display: none; }
-[data-look="table"] .stage { grid-template: "top top top" auto "call . near" minmax(0, max-content) "call . log" minmax(0, 1fr) "call say log" auto / minmax(16rem, 23rem) minmax(0, 1fr) minmax(16rem, 23rem); }
-[data-look="table"] .k-p { padding: 1rem 1.15rem; }
-[data-look="table"] .k-p::before, [data-look="table"] .k-p::after { content: ""; position: absolute; inset: 0; z-index: -1; --q: 1.1rem; clip-path: polygon(var(--q) 0, 100% 0, 100% calc(100% - var(--q)), calc(100% - var(--q)) 100%, 0 100%, 0 var(--q)); background: linear-gradient(160deg, #6fdcffcc, #1c5676 22%, #123a50 70%, #4fb6e0aa); }
-[data-look="table"] .k-p::after { inset: 1px; background: linear-gradient(180deg, #07202ef2, #03101af0 60%, #04141ff2); }
-[data-look="table"] .k-call:not(.calm)::before { background: linear-gradient(160deg, #ffc56aee, #8a5a1c 16%, #123a50 55%, #4fb6e0aa); }
-[data-look="table"] :is(.k-call, .k-log) { align-self: start; max-height: 100%; }
-[data-look="table"] .k-near { max-height: calc(var(--win-h, 100vh) * .42); }
-[data-look="table"] .k-av { clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); }
-[data-look="table"] .k-say button { padding-inline: 1.4rem; clip-path: polygon(.7rem 0, 100% 0, calc(100% - .7rem) 100%, 0 100%); background: linear-gradient(#0e3b52, #08212f); box-shadow: inset 0 1px #6fdcff88; }
-[data-look="table"] .k-say .warn { background: linear-gradient(#5a2320, #2c100f); box-shadow: inset 0 1px #ff9a9088; }
-[data-look="table"] .k-say .on { background: linear-gradient(#7dffbd, #2fc77d); color: #03170c; }
-[data-look="table"] .k-say .hot { background: linear-gradient(#ffcf7d, #f09a2a); color: #1d0f00; }
+:is([data-look="table"], [data-look="voices"]) :is(.k-rad, .k-scene > img) { display: none; }
+:is([data-look="table"], [data-look="voices"]) .stage { grid-template: "top top top" auto "call . near" minmax(0, max-content) "call . log" minmax(0, 1fr) "call say log" auto / minmax(16rem, 23rem) minmax(0, 1fr) minmax(16rem, 23rem); }
+:is([data-look="table"], [data-look="voices"]) .k-p { padding: 1rem 1.15rem; }
+:is([data-look="table"], [data-look="voices"]) .k-p::before, :is([data-look="table"], [data-look="voices"]) .k-p::after { content: ""; position: absolute; inset: 0; z-index: -1; --q: 1.1rem; clip-path: polygon(var(--q) 0, 100% 0, 100% calc(100% - var(--q)), calc(100% - var(--q)) 100%, 0 100%, 0 var(--q)); background: linear-gradient(160deg, #6fdcffcc, #1c5676 22%, #123a50 70%, #4fb6e0aa); }
+:is([data-look="table"], [data-look="voices"]) .k-p::after { inset: 1px; background: linear-gradient(180deg, #07202ef2, #03101af0 60%, #04141ff2); }
+:is([data-look="table"], [data-look="voices"]) .k-call:not(.calm)::before { background: linear-gradient(160deg, #ffc56aee, #8a5a1c 16%, #123a50 55%, #4fb6e0aa); }
+:is([data-look="table"], [data-look="voices"]) :is(.k-call, .k-log) { align-self: start; max-height: 100%; }
+:is([data-look="table"], [data-look="voices"]) .k-near { max-height: calc(var(--win-h, 100vh) * .42); }
+:is([data-look="table"], [data-look="voices"]) .k-av { clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); }
+:is([data-look="table"], [data-look="voices"]) .k-say button { padding-inline: 1.4rem; clip-path: polygon(.7rem 0, 100% 0, calc(100% - .7rem) 100%, 0 100%); background: linear-gradient(#0e3b52, #08212f); box-shadow: inset 0 1px #6fdcff88; }
+:is([data-look="table"], [data-look="voices"]) .k-say .warn { background: linear-gradient(#5a2320, #2c100f); box-shadow: inset 0 1px #ff9a9088; }
+:is([data-look="table"], [data-look="voices"]) .k-say .on { background: linear-gradient(#7dffbd, #2fc77d); color: #03170c; }
+:is([data-look="table"], [data-look="voices"]) .k-say .hot { background: linear-gradient(#ffcf7d, #f09a2a); color: #1d0f00; }
 
 /* ---------------------------------------------------------------- B, the ship's bridge */
 [data-look="bridge"] .k-scene > canvas { display: none; }
@@ -164,15 +164,25 @@ body:not(.in-room) .cmd-note { position: static; transform: none; margin: 0 auto
 [data-look="bridge"] .k-say .on { --led: var(--s-coming); color: var(--s-coming); }
 [data-look="bridge"] .k-say .hot { --led: #7a3f05; background: linear-gradient(#ffbf70, #d97f22); color: #1c0e00; }
 
+/* ---------------------------------------------------------------- the third look, Roleplay */
+[data-look="voices"] .k-scene { background: radial-gradient(70% 60% at 50% 55%, #06203a, #020a14 60%, #01050a); }
+.v-l { fill: none; stroke-width: 1.2; }
+.words .v-seat { pointer-events: auto; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .1rem; text-align: center; }
+.words div.v-seat { pointer-events: none; }
+.v-seat .k-av { --a: inherit; font-style: normal; }
+.v-seat b { font-size: 1rem; color: #fff; }
+.v-seat span { padding: .05rem .4rem; font-size: .88rem; color: var(--c); background: #01070db8; }
+.k-line { flex: 1; min-width: 0; color: var(--ink); }
+
 /* ---------------------------------------------------------------- upright, low and small windows */
 [data-fit="wide"].low .k-r { padding-block: .22rem !important; }
 [data-fit="wide"].low .k-say button { padding-block: .5rem; }
 [data-fit="wide"].low[data-look="bridge"] .stage { grid-template-rows: auto minmax(0, .5fr) minmax(0, 1.5fr) auto; }
 .low .hint, [data-fit="tall"] .k-top h2, [data-fit="small"] .k-top h2 { display: none; }
 [data-fit="small"] .looks { margin-left: auto; }
-.low[data-fit="wide"][data-look="table"] .stage { grid-template: "top top top" auto "call . near" minmax(0, max-content) "call . log" minmax(0, 1fr) "say say say" auto / minmax(15rem, 21rem) minmax(0, 1fr) minmax(15rem, 21rem); }
-[data-fit="tall"][data-look="table"] .stage { grid-template: "top top" auto ". ." minmax(0, 1fr) "call near" minmax(0, max-content) "call log" minmax(0, .72fr) "say say" auto / 1fr 1fr; }
-[data-fit="tall"][data-look="table"] .k-near { max-height: none; }
+.low[data-fit="wide"]:is([data-look="table"], [data-look="voices"]) .stage { grid-template: "top top top" auto "call . near" minmax(0, max-content) "call . log" minmax(0, 1fr) "say say say" auto / minmax(15rem, 21rem) minmax(0, 1fr) minmax(15rem, 21rem); }
+[data-fit="tall"]:is([data-look="table"], [data-look="voices"]) .stage { grid-template: "top top" auto ". ." minmax(0, 1fr) "call near" minmax(0, max-content) "call log" minmax(0, .72fr) "say say" auto / 1fr 1fr; }
+[data-fit="tall"]:is([data-look="table"], [data-look="voices"]) .k-near { max-height: none; }
 [data-fit="tall"][data-look="bridge"] .stage { grid-template: "top top" auto ". ." minmax(0, .8fr) "call rad" minmax(0, 1.1fr) "near log" minmax(0, .8fr) "say say" auto / 1fr 1fr; }
 [data-fit="tall"] .k-load { display: none; }
 [data-fit="small"] .stage { grid-template: "top" auto "." minmax(0, .8fr) "tabs" auto "pan" minmax(0, 1fr) "say" auto / minmax(0, 1fr) !important; gap: .6rem; padding: .6rem .8rem .8rem; }

@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.219
+  Squad command screen: a third look, Roleplay. It leaves every location out: no map, no radar, no distances and no
+  waypoints. The squad sits around Command, grouped by what they answered, with the last thing each one said. In place of
+  the nearest pilots there are ready lines that Command can say with one press. If you share your position, the button to
+  stop stays in view.
+
 New in 0.4.218
   Your vitals in six new designs: What needs you first, Precision dials, Readout rows, Liquid capsules, Honeycomb and
   Trends (the last 10 minutes of every value). All your earlier styles stay.

@@ -25,7 +25,7 @@
         <div id="calls" class="calls"></div>
         <button type="button" id="load-chip" class="k-load" hidden></button>
         <button type="button" id="share" class="share"></button>
-        <div class="looks" role="group" aria-label="Look"><button type="button" data-look="table">Hologram</button><button type="button" data-look="bridge">Bridge</button></div>
+        <div class="looks" role="group" aria-label="Look"><button type="button" data-look="table">Hologram</button><button type="button" data-look="bridge">Bridge</button><button type="button" data-look="voices" title="Without any locations">Roleplay</button></div>
         <button type="button" id="full">Full screen</button>
       </header>
       <section class="k-p k-call" id="call-box" aria-label="The call and the squad"></section>
@@ -33,7 +33,7 @@
       <section class="k-p k-near" id="near-box"><h3 id="near-title"></h3><div id="near" class="k-rows"></div></section>
       <section class="k-p k-log" id="log-box"><h3 id="log-title"></h3><div id="log" class="k-rows"></div>
         <form id="say" hidden><select id="say-to" aria-label="To whom"></select><input id="say-text" maxlength="160" autocomplete="off" placeholder="Say something short" aria-label="What Command says"><button type="submit">Say it</button></form></section>
-      <nav class="k-tabs" aria-label="Lists"><button type="button" data-tab="call">Call</button><button type="button" data-tab="near">Nearest</button><button type="button" data-tab="log">Said</button></nav>
+      <nav class="k-tabs" aria-label="Lists"><button type="button" data-tab="call">Call</button><button type="button" data-tab="near" id="near-tab">Nearest</button><button type="button" data-tab="log">Said</button></nav>
       <section class="k-say" id="acts" aria-label="What you can do"></section>
     </div>
     <p id="note" class="cmd-note" role="status"></p>

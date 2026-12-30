@@ -37,7 +37,7 @@ export function sample() {
       step(30, "pilot", "Nomad", [], "Hold on."),
       step(29, "station", "", ["Viper"], "Nomad asks you to hold on.", ["Viper"]),
       step(26, "pilot", "Atlas", [], "Can't come."),
-      step(8, "command", "", ["Doc"], "You're nearest. Bring a repair tool.", ["Doc"]),
+      step(8, "command", "", ["Doc"], "Bring a repair tool, please.", ["Doc"]),
     ],
   };
 }

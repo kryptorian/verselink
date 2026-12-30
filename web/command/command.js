@@ -1,9 +1,10 @@
 // The command screen: everybody in the squad, what they answered to a call for support, who said what
-// to whom, and where those are who chose to share it. Two looks, the same content. What it shows comes
+// to whom, and where those are who chose to share it. Three looks: two show where, the third, Roleplay, leaves every location out. What it shows comes
 // from what players typed, picked or said, never from the game.
 import { ask } from "/dialog.js";
 import { sample, sampleLoad } from "./sample.js";
 import { deck, bridge, radar } from "./map.js";
+import { voices } from "./voices.js";
 
 const $ = (id) => document.getElementById(id);
 const LOOK = "scdash.command.look.v1", WHERE = "scdash.command.where.v1";
@@ -51,6 +52,16 @@ const time = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute
 const pilot = (id) => v.pilots.find((p) => p.id === id);
 const open = () => v.calls.filter((c) => !c.done);
 const list = (l) => l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`;
+
+/** The look without locations: no distances, no places, no waypoints. */
+const talk = () => $("cmd").dataset.look === "voices";
+/** The last thing each pilot said to this call, and the station, as far as this PC knows it. */
+function lastSaid(c) {
+  const o = { at: {} }, l = (v.log ?? []).filter((s) => !c || s.call === c.id || !s.call);
+  for (const s of l) { const p = s.by === "pilot" ? v.pilots.find((x) => x.name === s.from) : null; if (p && c) { o[p.id] = s.text; o.at[p.id] = s.atMs; } else if (s.by !== "pilot") o.command = s.text; }
+  if (!v.commands) o.command = v.notes.at(-1)?.text;
+  return o;
+}
 
 /** What this pilot is to the chosen call. */
 function state(p, c) {
@@ -109,7 +120,24 @@ function ranked(c) {
 }
 const nearest = (c, rows) => rows.find((r) => r.d.m != null && !["no", "own"].includes(r.s[0]) && !r.p.away);
 const askToGo = (c, p) => act("say", { call: c.id, to: p.id, text: `You're nearest to ${c.name}. Can you go?` });
+/** Ready lines for the station, instead of who is nearest. */
+function renderLines(c, rows) {
+  const l = [], on = c && !c.done, coming = rows.filter((r) => r.s[0] === "coming").length;
+  if (on) {
+    for (const r of rows.filter((r) => r.s[0] === "none" && !r.p.away && r.p.id !== v.me).slice(0, 2)) l.push([r.p.id, `${r.p.name}, can you support ${c.name}?`]);
+    if (c.who !== v.me && pilot(c.who)) l.push([c.who, coming ? `${c.name}, ${coming === 1 ? "one is" : `${coming} are`} on the way.` : `${c.name}, stand by. I'm looking for somebody.`]);
+  }
+  l.push(["", "All pilots, report your status."], ["", on ? "Stand down, thank you." : "Radio check. Do you hear me?"]);
+  if (!on) l.push(["", "Stand by for orders."], ["", "Good flying, everybody."]);
+  $("near-title").textContent = "Say on the channel";
+  $("near").replaceChildren(...l.map(([to, text]) => h("div", { class: "k-r" }, h("span", { class: "k-line" }, `“${text}”`), h("button", { type: "button", class: "k-do", "aria-label": `Say: ${text}`, onclick: () => act("say", { call: c?.id ?? 0, to, text }) }, "Say"))));
+}
 function renderNear(c, rows) {
+  // Only the station speaks for Command, so the others have no ready lines.
+  $("near-box").hidden = $("near-tab").hidden = talk() && !v.commands;
+  $("near-tab").textContent = talk() ? "Say" : "Nearest";
+  if ($("near-box").hidden && $("cmd").dataset.tab === "near") tab("call");
+  if (talk()) return renderLines(c, rows);
   const who = c ? c.name : "you", from = pilot(c ? c.who : v.me), near = $("near"), open = c && !c.done, far = rows.filter((r) => r.d.m != null);
   $("near-title").textContent = `Nearest to ${who}`;
   near.replaceChildren(...far.map((r) => {
@@ -130,12 +158,13 @@ function renderCall(c, rows) {
   const box = $("call-box"), was = box.querySelector(".k-rows")?.scrollTop ?? 0, from = c && pilot(c.who);
   const l = [...(c ? [] : [{ p: pilot(v.me), s: state(pilot(v.me), null), d: distance(pilot(v.me), null) }].filter((r) => r.p)), ...rows].sort((a, b) => ORDER[a.s[0]] - ORDER[b.s[0]] || (a.p.away - b.p.away));
   const told = c && (v.commands ? v.log?.findLast((s) => s.by !== "pilot" && s.call === c.id && (!s.to.length || s.to.includes(c.name))) : null), got = told && (told.got.includes(c.name) || told.voice === "said");
+  const when = talk() ? lastSaid(c).at : {};
   box.classList.toggle("calm", !c || !!c.done);
   box.replaceChildren(
-    c ? h("button", { type: "button", class: "k-head s-ask", onclick: () => showPilot(c.who) }, h("span", { class: "k-av" }, initials(c.name)), h("span", { class: "k-m" }, h("strong", {}, c.name), h("small", {}, `${c.done ? "no longer needs support" : "needs support"}${from?.share?.on || c.on ? ` near ${from?.share?.on || c.on}` : ""}`, c.words ? h("q", {}, c.words) : "")), c.done ? null : h("time", { id: "since" }, since(c)))
+    c ? h("button", { type: "button", class: "k-head s-ask", onclick: () => showPilot(c.who) }, h("span", { class: "k-av" }, initials(c.name)), h("span", { class: "k-m" }, h("strong", {}, c.name), h("small", {}, `${c.done ? "no longer needs support" : "needs support"}${!talk() && (from?.share?.on || c.on) ? ` near ${from?.share?.on || c.on}` : ""}`, c.words ? h("q", {}, c.words) : "")), c.done ? null : h("time", { id: "since" }, since(c)))
       : h("div", { class: "k-head" }, h("span", { class: "k-m" }, h("strong", {}, "All quiet"), h("small", {}, "No open calls for support"))),
     c ? h("div", { class: "k-sum", "aria-hidden": "true" }, ...l.map((r) => h("i", { class: `s-${r.s[0]}` }))) : "",
-    h("div", { class: "k-rows" }, ...l.map((r) => h("button", { type: "button", class: `k-r s-${r.s[0]}`, onclick: () => showPilot(r.p.id) }, h("span", { class: "k-av" }, initials(r.p.name)), h("span", { class: "k-m" }, h("b", {}, r.p.name, r.p.id === v.me ? h("small", {}, " you") : r.p.control ? h("small", {}, " station") : ""), h("em", {}, r.s[1])), icons(r.p), h("span", { class: "k-d" }, r.d.t)))),
+    h("div", { class: "k-rows" }, ...l.map((r) => h("button", { type: "button", class: `k-r s-${r.s[0]}`, onclick: () => showPilot(r.p.id) }, h("span", { class: "k-av" }, initials(r.p.name)), h("span", { class: "k-m" }, h("b", {}, r.p.name, r.p.id === v.me ? h("small", {}, " you") : r.p.control ? h("small", {}, " station") : ""), h("em", {}, r.s[1])), icons(r.p), h("span", { class: "k-d" }, !talk() ? r.d.t : when[r.p.id] ? time(when[r.p.id]).slice(0, 5) : "")))),
     told ? h("p", { class: `k-told${got ? " ok" : ""}` }, `${got ? "✓ " : ""}${c.name} ${got ? "was told" : "is being told"}: ${told.text}`) : "");
   box.querySelector(".k-rows").scrollTop = was;
 }
@@ -146,7 +175,7 @@ const km = (m) => (m / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 
 function renderSay(c, rows) {
   const mine = open().find((x) => x.who === v.me), my = c?.answers.find((a) => a.who === v.me)?.what, b = [];
   const btn = (t, f, cls = "", on) => b.push(h("button", { type: "button", class: cls, onclick: f, "aria-pressed": on === undefined ? null : String(on) }, t));
-  const best = c && !c.done && v.commands ? nearest(c, rows) : null;
+  const best = c && !c.done && v.commands && !talk() ? nearest(c, rows) : null;
   if (best && best.s[0] !== "coming" && best.p.id !== v.me) btn(`Ask ${best.p.name} to go`, () => askToGo(c, best.p), "hot");
   if (c && !c.done && c.who !== v.me) for (const [k, t] of [["coming", "I'm on my way"], ["hold", "Hold on"], ["no", "I can't come"]]) btn(t, () => radio({ do: "answer", id: c.id, answer: k }), my === k ? "on" : "", my === k);
   if (mine) btn("I no longer need support", () => radio({ do: "over" }), "warn");
@@ -179,7 +208,8 @@ function renderLoad() {
 
 function renderShare() {
   const b = $("share"), s = v.sharing;
-  b.hidden = v.role === "none" || !v.ready;
+  // Without locations there is nothing to share, but whoever still shares must see it and can stop it.
+  b.hidden = v.role === "none" || !v.ready || (talk() && !s);
   b.classList.toggle("on", !!s);
   b.title = s ? "Your squad gets the positions you type with /showlocation. Press to stop." : "Your squad doesn't get your position. Press to read what sharing does.";
   b.textContent = s ? `Sharing on (${s.on || s.system})` : "Sharing off";
@@ -245,7 +275,8 @@ function scene(W, H, rem, zoom, size) {
   const top = box(".k-top").b, call = box(".k-call"), log = box(".k-log"), say = box(".k-say"), tabs = box(".k-tabs"), g = .5 * rem;
   const hole = size === "small" ? [0, top, W, tabs.t - top] : size === "tall" || !table ? [0, top, W, call.t - top] : [call.r + g, top, log.l - call.r - 2 * g, say.t - top - g];
   const el = $("scene"), rows = ranked(c);
-  if (table) deck(el, { v, c, state, distance, hole, box: [W, H], rem, zoom });
+  if (talk()) voices(el, { v, c, state, hole, rem, small: size === "small", initials, said: lastSaid(c) });
+  else if (table) deck(el, { v, c, state, distance, hole, box: [W, H], rem, zoom });
   else { bridge(el, { v, c, hole, box: [W, H], rem, small: size === "small" }); $("radar").innerHTML = radar(v, c, rows); }
   for (const e of $("stage").querySelectorAll("[data-pilot]")) {
     e.addEventListener("click", () => showPilot(e.dataset.pilot));
@@ -270,10 +301,10 @@ function showPilot(id) {
   $("pilot-h").textContent = p.name;
   const facts = [["Is", [p.host ? "the host" : p.control ? "at the station" : "a pilot", me ? "you" : null, p.away ? "away" : null].filter(Boolean).join(", ")], ["Reached by", [p.app ? "their screen" : null, p.voice ? "the voice channel" : null].filter(Boolean).join(" and ") || "nothing now"]];
   if (c && !me) facts.push([`To ${c.name}'s call`, state(p, c)[1]]);
-  facts.push(["Position", !s ? "Not shared" : !s.pos ? `Agreed to share, nothing typed in the last 10 minutes (${s.system})` : `${s.on ? `${s.on}, ` : ""}${s.system}, typed ${ago(s.at)}`]);
-  if (s?.pos) facts.push(["Coordinates", `x ${km(s.pos.x)}, y ${km(s.pos.y)}, z ${km(s.pos.z)} km`]);
+  if (!talk()) facts.push(["Position", !s ? "Not shared" : !s.pos ? `Agreed to share, nothing typed in the last 10 minutes (${s.system})` : `${s.on ? `${s.on}, ` : ""}${s.system}, typed ${ago(s.at)}`]);
+  if (s?.pos && !talk()) facts.push(["Coordinates", `x ${km(s.pos.x)}, y ${km(s.pos.y)}, z ${km(s.pos.z)} km`]);
   const b = [], btn = (t, f, cls = "") => b.push(h("button", { class: `btn ${cls}`, type: "button", onclick: () => { d.close(); f(); } }, t));
-  if (s?.pos && !me) btn("Set as my waypoint", () => act("go", { id }), "primary");
+  if (s?.pos && !me && !talk()) btn("Set as my waypoint", () => act("go", { id }), "primary");
   if (v.commands && !me) btn("Say something to them", () => { tab("log"); $("say-to").value = id; $("say-text").focus(); });
   if (v.role === "host" && p.app && !p.host) btn(p.control ? "Take the station back" : "Put at the station", () => act("control", { id, yes: !p.control }));
   b.push(h("button", { class: "btn", type: "button", onclick: () => d.close() }, "Close"));
@@ -350,7 +381,7 @@ async function measure() {
 const es = new EventSource("/api/stream");
 es.addEventListener("command", (e) => { if (!demo) { v = JSON.parse(e.data); render(); } });
 es.addEventListener("nav", () => { if (!demo && !document.hidden && v?.waypoint) start(); });
-look(localStorage.getItem(LOOK) === "bridge" ? "bridge" : "table");
+look(["bridge", "voices"].find((l) => l === localStorage.getItem(LOOK)) ?? "table");
 start().then(() => { measure(); setTimeout(measure, 1500); });
 setInterval(measure, 5000);
 // "2 min ago" goes on by itself.
