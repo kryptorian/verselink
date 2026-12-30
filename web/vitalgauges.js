@@ -10,7 +10,7 @@
 // The two "Body scan" styles are another picture (bodyscan.js) in the Vitals panel; the small gauges of
 // Pilot vitals are then the flat ones, standing still with the still one.
 const TAU = Math.PI * 2;
-export const STYLES = [["canister", "Life-support canisters"], ["organ", "Organ holograms"], ["micro", "Under the microscope"], ["light", "Neon rings (light, for low-end PCs)"], ["scanlive", "Body scan, animated"], ["scan", "Body scan, still (for low-end PCs)"]];
+export const STYLES = [["canister", "Life-support canisters"], ["organ", "Organ holograms"], ["micro", "Under the microscope"], ["light", "Neon rings (light, for low-end PCs)"], ["scanlive", "Body scan, moving heartbeat"], ["scan", "Body scan, still (for low-end PCs)"]];
 export const FPS = 30;
 const MAX_PX = 420; // longest side of one gauge in real pixels
 

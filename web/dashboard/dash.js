@@ -1623,7 +1623,7 @@ const FACE_NAMES = { 1: ["Bubble"], 2: ["Front", "Back"], 4: ["Front", "Back", "
 
 // Vitals as moving gauges (vitalgauges.js); the Pilot vitals panel has a small set of the same.
 let gauges = null;
-// Or, as "Body scan", one still picture of everything about your body and the air around you (bodyscan.js).
+// Or, as "Body scan", cards with everything about your body and the air around you (bodyscan.js).
 let scan = null;
 function showScan() {
   const on = gauges.style.startsWith("scan");
@@ -2172,9 +2172,9 @@ $("vital-motion").addEventListener("change", (e) => { gauges.setMotion(e.target.
 setInterval(() => {
   const el = $("vital-cost");
   if (!el.offsetParent) return;
-  const of = scan?.live && scan.cost.fps ? scan : gauges, { ms } = of.cost;
+  const { fps, ms } = gauges.cost;
   gauges.trim();
-  el.textContent = scan?.live && scan.failed ? "3D isn't available on this PC, so the still picture shows" : gauges.failed ? "3D isn't available on this PC, so Neon rings show" : of.cost.fps < 2 ? "Drawn only when a value changes" : `${of.cost.fps} pictures a second${ms == null ? "" : `, ${ms.toFixed(2)} ms of graphics-card time each`}`;
+  el.textContent = gauges.style.startsWith("scan") && scan?.live ? "Very little: one small dot moves" : gauges.failed ? "3D isn't available on this PC, so Neon rings show" : fps < 2 ? "Drawn only when a value changes" : `${fps} pictures a second${ms == null ? "" : `, ${ms.toFixed(2)} ms of graphics-card time each`}`;
 }, 1000);
 setupCommand();
 mountVoiceBar($("d-vbar"), { input: $("d-cmd") });

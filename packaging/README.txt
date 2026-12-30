@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.217
+  Body scan: the pilot figure is gone. It showed nothing that the readings beside it don't already show, and the game
+  doesn't report damage to legs, torso or arms. The twelve readings now use the whole panel and are bigger. The two
+  versions are now a still one and one with a moving heartbeat (Settings > Vitals > Style), and the Body scan overlay
+  comes 4 across, 3 across or 6 across.
+
 New in 0.4.216
   The squad command screen is new. It always fits the window, from ultra-wide to phone, and follows when you change its size;
   only the lists scroll. Two looks: Hologram, a star system on a round table with everybody who shares a position, and

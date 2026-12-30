@@ -1993,7 +1993,7 @@ html.tablet #look-card { display: none; }
 .d-scan { display: none; --bs-ok: var(--cyan); --bs-good: var(--green); --bs-warn: var(--amber); --bs-bad: var(--red); }
 .panel.scan .panel-body > :not(.d-scan) { display: none; }
 .panel.scan .d-scan { display: block; height: 100%; min-height: 150px; overflow: hidden; }
-@media (max-width: 700px) { .panel.scan .d-scan { height: auto; aspect-ratio: 396 / 562; } }
+@media (max-width: 700px) { .panel.scan .d-scan { height: auto; aspect-ratio: 312 / 443; } }
 
 /* Settings: their own section at the side of the Dashboard */
 .fly.settings { width: min(500px, calc(100vw - 24px)); }
