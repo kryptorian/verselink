@@ -596,7 +596,7 @@ if (W === "stats") {
   const { mountFlyover } = await import("./flyover.js");
   const panel = el("div", "panel fly-ov");
   root.appendChild(panel);
-  const fly = mountFlyover(panel, { preview: q.get("preview") === "1", light: FX === "light", colours: q.get("col") === "ground" });
+  const fly = mountFlyover(panel, { preview: q.get("preview") === "1", light: FX === "light", colours: q.get("col") === "ground", side: q.get("side") ?? "" });
   let going = null;
   stream({ frame: (f) => fly.frame(f), explored: () => fly.changed(), nav: (d) => { if (d.target !== going) { going = d.target; fly.changed(); } } });
 } else if (W === "copilot" || W === "alerts") {

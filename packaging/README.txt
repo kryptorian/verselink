@@ -8,6 +8,11 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.208
+  Live terrain overlay: the side view of the heights you flew over is back in small windows and in the Light look, where
+  it was hidden. Overlays page, Live terrain, "Side view of the heights": small in the corner, large under the 3D view
+  with heights and distances, only the side view without 3D (the least work for your PC), or off.
+
 New in 0.4.207
   Body scan: one still picture with everything the game reports about you on foot. A figure lit up to your health, with
   lungs, heart, stomach and water in the colour of their value, and around it health, heart rate, blood oxygen, food,

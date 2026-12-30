@@ -6,7 +6,9 @@
 // The scan (light curtain, waves, ground that builds itself up) is only a look: it measures nothing more.
 // `colours`: instead of blue, bare ground in the colours of the planet's world and water: where the player said
 // so on the Exploration map, else where it is about as low as the sea.
-// `light` leaves it out and draws fewer, bigger pieces of ground less often, for the least work beside the game.
+// `side`: the heights you flew over, seen from the side: "" small in a corner, "big" under the 3D view, "only" without
+// it (the least work of all), "off".
+// `light` leaves the scan out and draws fewer, bigger pieces of ground less often, for the least work beside the game.
 import { heatColour, soilOf } from "../trip/heights.js";
 import { worldOf } from "../trip/ground.js";
 
@@ -84,11 +86,12 @@ export function waterShare(marks, x, y, h) {
   return wet + (1 - sure) * smooth(7, 2.5, h) * smooth(-25, -14, h);
 }
 
-export function mountFlyover(panel, { preview = false, everywhere = false, light = false, colours = false } = {}) {
+export function mountFlyover(panel, { preview = false, everywhere = false, light = false, colours = false, side = "" } = {}) {
   const CELL = light ? COARSE : FINE, PAUSE = light ? 97 : 30; // ms between two pictures
   panel.innerHTML = `<canvas class="fly-c"></canvas><div class="fly-t"><b>Live terrain</b><i data-fly="state"></i></div>
     <dl class="fly-r"><dt>Above the ground</dt><dd data-fly="up">–</dd><dt>Ground above sea level</dt><dd data-fly="ground">–</dd>${colours ? `<dt>Below you</dt><dd data-fly="kind">–</dd>` : ""}<dt>Speed</dt><dd data-fly="speed">–</dd></dl>
-    ${light ? "" : `<canvas class="fly-p"></canvas>`}<p class="fly-w" data-fly="way"></p><footer class="fly-f"><span data-fly="flown"></span><span data-fly="saved"></span></footer>`;
+    ${side === "off" ? "" : `<canvas class="fly-p" role="img" aria-label="The ground you flew over, from the side"></canvas>`}<p class="fly-w" data-fly="way"></p><footer class="fly-f"><span data-fly="flown"></span><span data-fly="saved"></span></footer>`;
+  if (["big", "only"].includes(side)) panel.classList.add(`side-${side}`);
   const canvas = panel.querySelector("canvas"), c = canvas.getContext("2d");
   const put = (k, t) => { const e = panel.querySelector(`[data-fly="${k}"]`); if (e.textContent !== t) e.textContent = t; };
   const land = makeGround(CELL);
@@ -109,6 +112,7 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
     if (since >= clamp((low.up * 0.5) / 1000, 0.12, 0.6)) {
       since = 0; heights++;
       land.add(x, y, low.ground, now);
+      Object.assign(land.points.at(-1), { d: flown, a: low.ground + low.up });
       if (heights % 40 === 0) land.drop(x, y);
     }
   }
@@ -265,7 +269,6 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
       c.strokeStyle = "#dff8ff"; c.strokeRect(p.x - 3, p.y - 3, 6, 6);
       const word = `▲ ${Math.round(g.h - zero).toLocaleString("en")} m`.slice(0, Math.floor(u * 22)); c.shadowColor = "#000"; c.shadowBlur = 4; c.fillStyle = "#f2fdff"; c.fillText(word, ex - 56, ey - 8); c.shadowBlur = 0; c.globalAlpha = 1;
     }
-    strip(own, now);
   }
   /** The way to the waypoint: an arrow on the ground beside the ship, and a flag on the place itself when it is near. */
   function pointer(px, py, here, Z, P) {
@@ -289,17 +292,56 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
     const m = far >= 100 ? `${Math.round(far).toLocaleString("en")} km` : far >= 1 ? `${far.toFixed(1)} km` : `${Math.round(far * 100) * 10} m`;
     return `◎ ${way.name} · ${m}${far < 0.3 ? " · you're there" : Math.abs(off) < 6 ? " · straight ahead" : ` · turn ${Math.abs(off)}° ${off > 0 ? "right" : "left"}`}`;
   }
-  // The last few kilometres from the side.
-  const pc = panel.querySelector(".fly-p"), g = pc?.getContext("2d");
-  function strip(own, now) {
-    const w = 150, h = 44, D = 2; if (pc.height !== h * D) { pc.width = w * D; pc.height = h * D; }
+  // The last kilometres from the side: the ground, and the ship over it.
+  const pc = panel.querySelector(".fly-p"), g = pc?.getContext("2d"), large = side === "big" || side === "only";
+  let sideAt = 0;
+  function fromSide(now) {
+    if (!pc || !ship || now - sideAt < (light || side === "only" ? 480 : 60)) return;
+    const w = pc.clientWidth, h = pc.clientHeight, D = Math.min(2, devicePixelRatio || 1);
+    if (!w || !h) return;
+    sideAt = now;
+    if (pc.width !== Math.round(w * D) || pc.height !== Math.round(h * D)) { pc.width = Math.round(w * D); pc.height = Math.round(h * D); }
     g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, w, h);
-    const list = own.slice(-52); if (list.length < 2) return;
-    const lo = Math.min(...list.map((m) => m.h)), hi = Math.max(...list.map((m) => m.h)), Y = (v) => h - 6 - ((v - lo) / Math.max(60, hi - lo)) * (h - 16), X = (i) => w - 8 - (list.length - 1 - i) * 2.75;
-    const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, "rgba(90,195,255,.5)"); gr.addColorStop(1, "rgba(60,150,230,.04)");
-    g.fillStyle = gr; g.beginPath(); g.moveTo(X(0), h); list.forEach((m, i) => g.lineTo(X(i), Y(m.h))); g.lineTo(X(list.length - 1), h); g.fill();
-    g.strokeStyle = "#bff0ff"; g.lineWidth = 1.2; g.beginPath(); list.forEach((m, i) => (i ? g.lineTo(X(i), Y(m.h)) : g.moveTo(X(i), Y(m.h)))); g.stroke();
-    const ex = X(list.length - 1), ey = Y(list.at(-1).h); g.fillStyle = "#fff"; g.beginPath(); g.arc(ex, ey, 1.8, 0, 7); g.fill(); g.strokeStyle = `rgba(190,240,255,${(1 - (now % 900) / 900).toFixed(2)})`; g.beginPath(); g.arc(ex, ey, 2 + (now % 900) / 150, 0, 7); g.stroke();
+    const KM = large ? 12 : 8, alt = ship.ground + ship.up, list = land.points.slice(-140).filter((m) => m.own && flown - m.d < KM);
+    // A little ground below the lowest place, so flat land and water have a body too.
+    list.push({ x, y, h: ship.ground, a: alt, d: flown });
+    if (list.length < 3) return;
+    let lo = Infinity, hi = -Infinity, top = list[0];
+    for (const m of list) { lo = Math.min(lo, m.h); hi = Math.max(hi, m.h, large ? m.a : m.h); if (m.h > top.h) top = m; }
+    lo -= Math.max(large ? 120 : 60, hi - lo) * 0.1;
+    const L = large ? 46 : 2, R = large ? 20 : 8, T = large ? 16 : 8, B = large ? 18 : 5, tall = Math.max(large ? 120 : 60, hi - lo) * 1.1, long = Math.max(large ? 3 : 1.5, flown - list[0].d);
+    const X = (m) => w - R - ((flown - m.d) / long) * (w - L - R), Y = (v) => h - B - ((v - lo) / tall) * (h - T - B), line = (f) => { g.beginPath(); list.forEach((m, i) => (i ? g.lineTo(X(m), Y(f(m))) : g.moveTo(X(m), Y(f(m))))); };
+    const n = (v) => Math.round(v).toLocaleString("en"), say = (t, px, py, col, a) => { g.textAlign = a; g.fillStyle = col; g.fillText(t, px, py); };
+    if (large) {
+      g.font = "600 12px 'HUD Sans', 'Segoe UI', sans-serif"; g.textBaseline = "middle"; g.shadowColor = "#000"; g.shadowBlur = 3; g.lineWidth = 1;
+      const step = [20, 50, 100, 200, 500, 1000, 2000].find((q) => (tall / q) * 24 <= h - T - B) ?? 5000;
+      for (let v = Math.ceil((lo - zero) / step) * step; v + zero <= lo + tall; v += step) { const py = Y(v + zero); g.strokeStyle = v ? "rgba(140,205,240,.2)" : "rgba(90,180,255,.9)"; g.beginPath(); g.moveTo(L, py); g.lineTo(w - R, py); g.stroke(); say(v ? `${n(v)} m` : "Sea", L - 6, py, "#c3dbea", "right"); }
+      const far = long > 6 ? 2 : 1;
+      for (let k = far; k < long - 0.2; k += far) say(`${k} km`, X({ d: flown - k }), h - 7, "#c3dbea", "center");
+      say("Now", w - R, h - 7, "#fff", "center");
+      g.shadowBlur = 0;
+    }
+    // The ground, in blue or in its own colours.
+    const under = g.createLinearGradient(0, T, 0, h - B);
+    under.addColorStop(0, "rgba(90,195,255,.6)"); under.addColorStop(1, "rgba(60,150,230,.12)");
+    const high2 = Math.max(400, hi - zero);
+    for (let i = 1; i < list.length; i++) {
+      const p = list[i - 1], q = list[i];
+      if (colours) { const wet = (q.wet = waterShare(marks, q.x, q.y, q.h - zero)), dry = heatColour(0.12 + 0.88 * (Math.max(0, q.h - zero) / high2) ** 0.8, soil); g.fillStyle = `rgb(${dry.map((v, k) => Math.round(mix(v, WATER[1][k], wet))).join()})`; } else g.fillStyle = under;
+      g.beginPath(); g.moveTo(X(p), Y(p.h)); g.lineTo(X(q) + (colours ? 0.6 : 0), Y(q.h)); g.lineTo(X(q) + (colours ? 0.6 : 0), h - B); g.lineTo(X(p), h - B); g.fill();
+    }
+    g.lineJoin = "round"; g.strokeStyle = colours ? "#f4ead8" : "#bff0ff"; g.lineWidth = large ? 2 : 1.2; line((m) => m.h); g.stroke();
+    if (colours) { g.strokeStyle = "#6cc6ff"; for (let i = 1; i < list.length; i++) if (list[i].wet > 0.5) { g.beginPath(); g.moveTo(X(list[i - 1]), Y(list[i - 1].h)); g.lineTo(X(list[i]), Y(list[i].h)); g.stroke(); } }
+    const ex = w - R, ey = Y(ship.ground);
+    if (large) {
+      g.setLineDash([2, 5]); g.strokeStyle = "rgba(255,255,255,.75)"; g.lineWidth = 1.4; line((m) => m.a); g.stroke();
+      g.setLineDash([4, 4]); g.strokeStyle = "#e6fbff"; g.beginPath(); g.moveTo(ex, Y(alt)); g.lineTo(ex, ey); g.stroke(); g.setLineDash([]);
+      const sy = Y(alt); g.fillStyle = "#a5e8ff"; g.strokeStyle = "#04101a"; g.lineWidth = 1; g.beginPath(); g.moveTo(ex + 13, sy); g.lineTo(ex - 8, sy - 7); g.lineTo(ex - 4, sy); g.lineTo(ex - 8, sy + 7); g.closePath(); g.fill(); g.stroke();
+      // The highest ground on the way, unless the ship is right over it.
+      if (ex - X(top) > 60 && top.h - lo > 30) { g.shadowColor = "#000"; g.shadowBlur = 4; say(`▲ ${n(top.h - zero)} m`, clamp(X(top), L + 30, w - R - 30), Math.max(8, Y(top.h) - 10), "#fff", "center"); g.shadowBlur = 0; }
+    }
+    g.fillStyle = "#fff"; g.beginPath(); g.arc(ex, ey, large ? 2.6 : 1.8, 0, 7); g.fill();
+    if (!light && side !== "only") { const k = (now % 900) / 900; g.strokeStyle = `rgba(190,240,255,${(1 - k).toFixed(2)})`; g.lineWidth = 1; g.beginPath(); g.arc(ex, ey, 2 + k * 6, 0, 7); g.stroke(); }
   }
   function words() {
     if (!ship) return;
@@ -317,7 +359,7 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
   const tick = () => {
     const now = performance.now();
     if (shown && !preview && !everywhere && now - lowAt > 6000) { shown = false; panel.hidden = true; }
-    if (shown && now - drawnAt >= PAUSE) { draw(now); words(); }
+    if (shown && now - drawnAt >= (side === "only" ? 240 : PAUSE)) { if (side === "only") drawnAt = now; else draw(now); fromSide(now); words(); }
     timer = shown ? requestAnimationFrame(tick) : 0;
   };
   const api = {

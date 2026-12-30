@@ -5538,7 +5538,7 @@ dependencies = [
 
 [[package]]
 name = "sc-telemetry-dashboard"
-version = "0.4.207"
+version = "0.4.208"
 dependencies = [
  "gtk",
  "scdash-core",
@@ -5583,7 +5583,7 @@ dependencies = [
 
 [[package]]
 name = "scdash"
-version = "0.4.207"
+version = "0.4.208"
 dependencies = [
  "scdash-core",
  "serde_json",
@@ -5592,7 +5592,7 @@ dependencies = [
 
 [[package]]
 name = "scdash-core"
-version = "0.4.207"
+version = "0.4.208"
 dependencies = [
  "aes-gcm",
  "arboard",
@@ -5641,7 +5641,7 @@ dependencies = [
 
 [[package]]
 name = "scdash-tts"
-version = "0.4.207"
+version = "0.4.208"
 dependencies = [
  "misaki-rs",
  "ort",
@@ -5651,7 +5651,7 @@ dependencies = [
 
 [[package]]
 name = "scdash-winvoice"
-version = "0.4.207"
+version = "0.4.208"
 dependencies = [
  "cpal",
  "windows 0.62.2",
@@ -7649,7 +7649,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "versedeck-oldname"
-version = "0.4.207"
+version = "0.4.208"
 dependencies = [
  "tauri-winres",
 ]
