@@ -11,7 +11,8 @@ function seats(v, c, state) {
   const all = v.pilots.map((p) => ({ p, s: state(p, c) })), from = c && all.find((x) => x.p.id === c.who), rest = all.filter((x) => x !== from);
   const groups = ORDER.map((k) => ({ k, l: rest.filter((x) => x.s[0] === k) })).filter((g) => g.l.length), gap = 5;
   if (from) { from.a = 270; from.r = 11.4; }
-  const start = from ? 238 : 270, whole = from ? 296 : 360, each = (whole - gap * (groups.length + (from ? 1 : 0))) / Math.max(1, rest.length), two = rest.length > 9;
+  // Without a call the first group sits in front: behind the station its name would cover them.
+  const start = from ? 238 : 90, whole = from ? 296 : 360, each = (whole - gap * (groups.length + (from ? 1 : 0))) / Math.max(1, rest.length), two = rest.length > 9;
   let a = start - gap / 2, n = 0;
   const arcs = from ? [{ k: "ask", a0: 241, a1: 299 }] : [];
   for (const g of groups) {

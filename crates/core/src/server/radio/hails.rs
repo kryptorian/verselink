@@ -37,7 +37,7 @@ pub(super) struct Hails {
 /// A forgotten test mode would keep a real call from the others.
 const TEST: Duration = Duration::from_secs(15 * 60);
 
-fn testing(app: &App) -> bool {
+pub(super) fn testing(app: &App) -> bool {
     app.radio.hails.test.lock().unwrap().is_some_and(|t| t.elapsed() < TEST)
 }
 
@@ -388,8 +388,13 @@ fn fresh(app: &St, v: Value, aloud: bool) {
                     }
                 });
             } else {
-                for l in l {
+                // The copilot reads it. Whoever watches still sees that the station speaks.
+                let name = asked::called(app);
+                let mut before = 0;
+                for l in &l {
                     app.hub.say(&format!("Radio: {l}"), "voice");
+                    faces::show(app, &name, &Default::default(), json!({ "station": true, "text": l, "ms": l.len() * 65, "after": before, "step": 40, "levels": [] }));
+                    before += l.len() * 65 + 500;
                 }
             }
         }
@@ -504,12 +509,14 @@ pub(super) fn spoken(app: &St, sound: Vec<f32>, after: Duration) {
             return asked::was(&app, "", "deaf");
         }
         let since = std::time::Instant::now();
+        asked::began(&app);
         let listen = app.listen.clone();
         let t = match tokio::task::spawn_blocking(move || listen.words_of(&sound, crate::radiofx::TALK_LONGEST_S)).await {
             Ok(Ok(Some(t))) => t,
             Ok(Ok(None)) => return asked::unclear(&app, after.saturating_sub(since.elapsed())).await,
             _ => return asked::was(&app, "", "deaf"),
         };
+        asked::understood(&app);
         understood(&app, &t, after.saturating_sub(since.elapsed())).await;
     });
 }

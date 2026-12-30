@@ -8,6 +8,15 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.226
+  Squad command screen, Roleplay look: the waves move again whenever the station speaks. While you host and nobody else
+  listens, the station now says its own lines, such as "Nobody can come right now"; before, the copilot read them and the
+  screen didn't notice. In Performance Mode, or with animations off, the waves rest, and the screen now says so.
+  Alone in the squad, you sit in front of the station and not behind its name.
+  Record a test: press the numbers at the top of the command screen, then "Record a test". Use the radio, stop, and you get
+  a text to copy: processor, memory and graphics card for VerseLink and for everything else, on average and at most, and how
+  long the station took to answer. No names, no words, nothing from the game. It stays on your PC unless you send it.
+
 New in 0.4.225
   The station answers your voice inside VerseLink, without Discord. Hold your talk key and start with its name, or just
   with "Command" or "Station": "Command, radio check", "Command, I need support", "Command, tell Viper to hold position".

@@ -20,6 +20,37 @@ pub(super) struct Asked {
     /// Squadmates who said only the name, until when their next words count.
     open: std::sync::Mutex<HashMap<String, Instant>>,
     busy: Arc<AtomicUsize>,
+    /// The message that is being answered: since when, and how long understanding it took.
+    now: std::sync::Mutex<Option<(Instant, Duration)>>,
+    /// For the last answers: how long understanding took, and how long until the station spoke.
+    waits: std::sync::Mutex<VecDeque<(Instant, Duration, Duration)>>,
+}
+
+pub(super) fn began(app: &App) {
+    *app.radio.asked.now.lock().unwrap() = Some((Instant::now(), Duration::ZERO));
+}
+
+pub(super) fn understood(app: &App) {
+    if let Some(n) = app.radio.asked.now.lock().unwrap().as_mut() {
+        n.1 = n.0.elapsed();
+    }
+}
+
+/// The station speaks. If somebody waited for that, it is known now how long.
+pub(super) fn spoke(app: &App) {
+    // Longer ago: that message was for somebody else.
+    if let Some((t, u)) = app.radio.asked.now.lock().unwrap().take().filter(|n| n.0.elapsed() < Duration::from_secs(45) && n.1 > Duration::ZERO) {
+        let mut w = app.radio.asked.waits.lock().unwrap();
+        w.push_back((Instant::now(), u, t.elapsed()));
+        if w.len() > 100 {
+            w.pop_front();
+        }
+    }
+}
+
+/// In seconds, for the answers since then.
+pub(super) fn waits(app: &App, since: Instant) -> Vec<(f64, f64)> {
+    app.radio.asked.waits.lock().unwrap().iter().filter(|w| w.0 >= since).map(|w| (w.1.as_secs_f64(), w.2.as_secs_f64())).collect()
 }
 
 /// This PC can understand speech and speak.
@@ -70,6 +101,9 @@ pub(super) fn for_all(message: &str) -> bool {
 
 /// Shows the player what the station understood of their own words, and whether it was for the station.
 pub(super) fn was(app: &App, said: &str, station: &str) {
+    if station == "no" {
+        app.radio.asked.now.lock().unwrap().take();
+    }
     let mut v = app.radio.talking.lock().unwrap().clone();
     if v["phase"] == "sent" {
         (v["heard"], v["station"]) = (json!(said), json!(station));
@@ -121,6 +155,7 @@ async fn understand(app: &St, (id, name): (String, String), sound: Vec<f32>) -> 
     // Whoever is asked for support may answer without the name.
     let asked = app.radio.hails.board.lock().unwrap().anything_for(&id);
     let (listen, names) = (app.listen.clone(), names(app));
+    began(app);
     let m = tokio::task::spawn_blocking(move || crate::hostcost::work(crate::hostcost::Job::Listen, || -> Result<Option<String>, String> {
         let start = ears::RATE as usize * START_S;
         if !open && !asked && sound.len() > start * 3 / 2 && listen.words_of(&sound[..start], START_S)?.is_none_or(|t| message(&names, &t).is_none()) {
@@ -131,9 +166,13 @@ async fn understand(app: &St, (id, name): (String, String), sound: Vec<f32>) -> 
     }))
     .await
     .map_err(|_| "The recogniser stopped.")??;
+    self::understood(app);
     match m {
         Some(m) => answer_to(app, id, name, &m).await,
-        None => Ok(()),
+        None => {
+            app.radio.asked.now.lock().unwrap().take();
+            Ok(())
+        }
     }
 }
 

@@ -11,6 +11,7 @@ pub(super) mod faces;
 pub(super) mod hails;
 pub(super) mod inapp;
 mod listening;
+pub(super) mod testrun;
 pub(super) mod private;
 
 use super::*;
@@ -83,6 +84,7 @@ pub(super) struct Radio {
     /// Calls for support, and the marks of those the player is on the way to.
     hails: hails::Hails,
     asked: asked::Asked,
+    testrun: testrun::Test,
     private: private::Calls,
     pub(super) marks: hail_place::Marks,
     /// Another address than Discord's, for tests.
@@ -134,6 +136,7 @@ impl Radio {
             squad_voice: Default::default(),
             hails: Default::default(),
             asked: Default::default(),
+            testrun: Default::default(),
             private: Default::default(),
             marks: Default::default(),
             test: Default::default(),
@@ -529,6 +532,7 @@ async fn station_says(app: &St, text: &str, how: &str) -> Result<(), String> {
     if !app.radio.bot.lock().await.as_ref().is_some_and(|b| b.play(sound.clone(), rate)) {
         return Err("The bot isn't in a voice channel.".into());
     }
+    asked::spoke(app);
     let v = face(app, &c, true, &sound, rate, Duration::ZERO, false);
     // Squadmates hear it in the channel. What somebody there said is never written on their screens.
     let mut told = json!({ "station": true, "text": "", "ms": v["ms"], "after": 0, "step": v["step"], "levels": v["levels"] });
@@ -554,6 +558,7 @@ async fn station_to_player(app: &St, text: &str) -> Result<(), String> {
     let c = Sent { callsign: s.station.name.clone(), text: crate::radio::tidy(text, 400), voice: s.station.voice.clone(), speed: 1.0, effect: s.effect, fx: s.places.station(), ..Default::default() };
     let (sound, rate) = sound_of(app, &c).await?;
     play_here(app, &sound, rate, Duration::ZERO);
+    asked::spoke(app);
     face(app, &c, true, &sound, rate, Duration::ZERO, false);
     note(app, &c.callsign, &c.text, "answer");
     changed(app);

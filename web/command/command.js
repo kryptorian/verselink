@@ -232,6 +232,8 @@ function renderSay(c, rows) {
     if (c.who !== v.me) btn("Close call", async () => { if (await ask(`End ${c.name}'s call for support? Everybody hears that they no longer need it.`, { ok: "Close call", danger: true })) act("close", { call: c.id }); });
   }
   if (v.talkKey) b.push(h("span", { class: "hint" }, `Hold ${v.talkKey} to talk`));
+  const calm = document.documentElement.classList;
+  if (talk() && (calm.contains("perf") || calm.contains("hud-off"))) b.push(h("span", { class: "hint" }, calm.contains("perf") ? "The waves rest in Performance Mode" : "The waves rest: animations are off"));
   $("acts").replaceChildren(...b);
   $("say").hidden = !v.commands;
   const to = $("say-to"), was = to.value;
@@ -492,6 +494,31 @@ async function measure() {
     renderLoad();
   } catch { /* the session ended */ }
 }
+// A recorded test: what VerseLink takes while the player uses the radio. The program measures, also when this page is left.
+let test = null;
+function renderTest() {
+  const on = !!test?.on, s = test?.seconds ?? 0;
+  $("lt-go").textContent = on ? "Stop the test" : "Record a test";
+  $("lt-now").textContent = on ? `Recording, ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : "";
+  $("load-chip").classList.toggle("rec", on);
+  $("lt-out").hidden = on || !test?.text;
+  if ($("lt-text").value !== (test?.text ?? "")) $("lt-text").value = test?.text ?? "";
+}
+async function askTest(body) {
+  try {
+    const r = await fetch("/api/command/test", body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (r.ok) test = await r.json();
+  } catch { /* the program closed */ }
+  renderTest();
+}
+$("lt-go").onclick = () => { const c = document.documentElement.classList; askTest({ on: !test?.on, perf: c.contains("perf"), still: c.contains("hud-off"), width: innerWidth, height: innerHeight }); };
+$("lt-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("lt-text").value); } catch { $("lt-text").select(); document.execCommand("copy"); }
+  $("lt-copy").textContent = "Copied";
+  setTimeout(() => { $("lt-copy").textContent = "Copy the text"; }, 2000);
+};
+askTest();
+setInterval(() => { if (test?.on && !document.hidden) askTest(); }, 1000);
 const es = new EventSource("/api/stream");
 es.addEventListener("command", (e) => { if (!demo) { v = JSON.parse(e.data); newCalls(); render(); } });
 // Who is heard now. Only the Roleplay look shows it.

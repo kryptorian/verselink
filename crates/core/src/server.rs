@@ -1024,6 +1024,7 @@ fn router(app: St) -> Router {
         .route("/api/roleplay", get(roleplay::info).post(roleplay::act))
         .route("/api/command", get(radio::command::info))
         .route("/api/command/load", get(radio::command::load))
+        .route("/api/command/test", get(radio::testrun::info).post(radio::testrun::act))
         .route("/api/command/{action}", post(radio::command::act))
         .route("/api/radio", get(radio::info))
         .route("/api/radio/{action}", post(radio::act).layer(DefaultBodyLimit::max(1024 * 1024)))

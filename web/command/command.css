@@ -286,3 +286,7 @@ body.cmd-over header.top { display: none; }
 .k-connect { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 12px; margin: 14px 0; }
 .k-connect label { display: grid; gap: 4px; }
 .k-connect .sub { grid-column: 1 / -1; margin: 0; }
+.lo-test { margin: 0 0 18px; padding: 0 0 14px; border-bottom: 1px solid rgba(111, 230, 255, .14); }
+.lo-test .row { align-items: center; justify-content: flex-start; margin: 0 0 6px; }
+.lo-test textarea { display: block; width: 100%; box-sizing: border-box; margin: 10px 0; padding: 8px 10px; resize: vertical; font-family: inherit; font-size: 14px; line-height: 1.4; }
+.k-load.rec::before { content: ""; display: inline-block; width: .6em; height: .6em; margin-right: .5em; border-radius: 50%; background: var(--red, #ff5a5a); }

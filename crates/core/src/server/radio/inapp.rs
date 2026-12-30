@@ -58,9 +58,10 @@ fn heard_by(app: &App, least: Wants) -> bool {
     app.radio.squad_voice.lock().unwrap().wanted(least)
 }
 
-/// The host's station can speak in VerseLink: no bot does it on Discord, and somebody hears it here.
+/// The host's station can speak in VerseLink: no bot does it on Discord. It does so for the host alone too,
+/// but not while they try a call only on themselves.
 pub(super) async fn open(app: &App) -> bool {
-    voices(app) && app.radio.settings().app.hear && app.radio.bot.lock().await.is_none() && matches!(&*app.squad.lock().await, Squad::Host(_)) && heard_by(app, Wants::App)
+    voices(app) && app.radio.settings().app.hear && app.radio.bot.lock().await.is_none() && matches!(&*app.squad.lock().await, Squad::Host(_)) && (heard_by(app, Wants::App) || !hails::testing(app))
 }
 
 /// This squadmate hears the station here.
@@ -95,6 +96,9 @@ fn play(app: &App, sound: &[f32], rate: u32) {
 
 /// Shows it and plays it here, and sends it to everybody else.
 fn put(app: &App, s: &Say) {
+    if s.station {
+        asked::spoke(app);
+    }
     if s.play {
         play(app, &s.sound, s.rate);
     }
