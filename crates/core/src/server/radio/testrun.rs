@@ -35,6 +35,15 @@ pub(in crate::server) struct Page {
     still: bool,
     width: u32,
     height: u32,
+    waves: Waves,
+}
+
+/// The moving waves of the Roleplay look: how many pictures, over how many milliseconds of speech.
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[serde(default)]
+struct Waves {
+    n: f64,
+    ms: f64,
 }
 
 fn view(app: &App) -> Value {
@@ -54,14 +63,19 @@ pub(in crate::server) async fn act(State(app): State<St>, headers: HeaderMap, bo
         Ok(b) => b,
         Err(r) => return r,
     };
-    if p.on { start(&app, p) } else { stop(&app, None).await }
+    if p.on {
+        start(&app, p);
+    } else {
+        app.radio.testrun.run.lock().unwrap().page.waves = p.waves;
+        stop(&app, None).await;
+    }
     Json(view(&app)).into_response()
 }
 
 fn start(app: &St, page: Page) {
     let n = {
         let mut r = app.radio.testrun.run.lock().unwrap();
-        *r = Run { since: Some(Instant::now()), n: r.n + 1, page, ..Default::default() };
+        *r = Run { since: Some(Instant::now()), n: r.n + 1, page: Page { waves: Waves::default(), ..page }, ..Default::default() };
         r.n
     };
     let weak = Arc::downgrade(app);
@@ -132,6 +146,9 @@ fn report(took: &[Load], seconds: u64, words: &str, page: Page, waits: &[(f64, f
     let _ = writeln!(t, "PC: {} processor threads, {:.0} GB memory", end.hosting["cores"], end.ram_total / 1024.0);
     let _ = writeln!(t, "{words}");
     let _ = writeln!(t, "Page: {} x {}, Performance Mode {}, animations {}", page.width, page.height, if page.perf { "on" } else { "off" }, if page.still { "off" } else { "on" });
+    if page.waves.ms > 500.0 {
+        let _ = writeln!(t, "Waves while somebody spoke: {:.0} pictures a second", page.waves.n * 1000.0 / page.waves.ms);
+    }
     let _ = writeln!(t, "\nAll of VerseLink");
     let _ = writeln!(t, "  Processor: {}", pct(both(took.iter().filter_map(|l| l.cpu.map(|c| c.own)))));
     let _ = writeln!(t, "  Memory: {}", gb(both(took.iter().map(|l| l.ram.own))));
@@ -189,8 +206,8 @@ mod tests {
             hosting: json!({ "cores": 16.0, "parts": [{ "cpu": 0.1 }, {}, { "cpu": own, "times": times, "each": 0.8, "ram": 940 }, {}] }),
             ..Default::default()
         };
-        let t = report(&[l(2.0, 3), l(10.0, 8)], 75, "Squad: none.", Page { perf: true, ..Default::default() }, &[(0.4, 2.25)]);
-        for x in ["1:15 min", "Processor: 6.0 % on average, 10.0 % at most", "Understanding speech: 6.0 % on average, 10.0 % at most, 5 times", "Performance Mode on", "understood after 0.4 s, spoke after 2."] {
+        let t = report(&[l(2.0, 3), l(10.0, 8)], 75, "Squad: none.", Page { perf: true, waves: Waves { n: 40.0, ms: 2000.0 }, ..Default::default() }, &[(0.4, 2.25)]);
+        for x in ["1:15 min", "Processor: 6.0 % on average, 10.0 % at most", "Understanding speech: 6.0 % on average, 10.0 % at most, 5 times", "Performance Mode on", "20 pictures a second", "understood after 0.4 s, spoke after 2."] {
             assert!(t.contains(x), "{x}\n{t}");
         }
         assert!(!t.contains("Graphics card") && report(&[], 1, "", Page::default(), &[]).contains("Nothing was measured"));

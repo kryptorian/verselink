@@ -8,6 +8,13 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.227
+  Squad command screen, Roleplay look: the waves now also move in Performance Mode, in a lighter form that needs little of
+  your PC, and only while somebody speaks. Before, they changed once when somebody started and then stood still.
+  With animations switched off they still rest; "Let the waves move" below the table turns only them on.
+  Where the full waves come too slowly, the screen changes to the lighter ones by itself.
+  Record a test now also says how many pictures a second the waves got.
+
 New in 0.4.226
   Squad command screen, Roleplay look: the waves move again whenever the station speaks. While you host and nobody else
   listens, the station now says its own lines, such as "Nobody can come right now"; before, the copilot read them and the

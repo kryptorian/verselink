@@ -232,8 +232,7 @@ function renderSay(c, rows) {
     if (c.who !== v.me) btn("Close call", async () => { if (await ask(`End ${c.name}'s call for support? Everybody hears that they no longer need it.`, { ok: "Close call", danger: true })) act("close", { call: c.id }); });
   }
   if (v.talkKey) b.push(h("span", { class: "hint" }, `Hold ${v.talkKey} to talk`));
-  const calm = document.documentElement.classList;
-  if (talk() && (calm.contains("perf") || calm.contains("hud-off"))) b.push(h("span", { class: "hint" }, calm.contains("perf") ? "The waves rest in Performance Mode" : "The waves rest: animations are off"));
+  if (talk() && speech.moves() === "still") b.push(h("button", { type: "button", class: "btn", title: "Animations are switched off in the settings. This lets only the waves of speech move.", onclick: () => { speech.letMove(); render(); } }, "Let the waves move"));
   $("acts").replaceChildren(...b);
   $("say").hidden = !v.commands;
   const to = $("say-to"), was = to.value;
@@ -511,7 +510,7 @@ async function askTest(body) {
   } catch { /* the program closed */ }
   renderTest();
 }
-$("lt-go").onclick = () => { const c = document.documentElement.classList; askTest({ on: !test?.on, perf: c.contains("perf"), still: c.contains("hud-off"), width: innerWidth, height: innerHeight }); };
+$("lt-go").onclick = () => { const c = document.documentElement.classList; askTest({ on: !test?.on, perf: c.contains("perf"), still: c.contains("hud-off"), width: innerWidth, height: innerHeight, waves: speech.pictures() }); };
 $("lt-copy").onclick = async () => {
   try { await navigator.clipboard.writeText($("lt-text").value); } catch { $("lt-text").select(); document.execCommand("copy"); }
   $("lt-copy").textContent = "Copied";

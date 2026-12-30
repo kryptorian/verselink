@@ -61,7 +61,21 @@ export function mine(m, who) {
 }
 export function hush() { on.clear(); watch(); }
 
-const still = () => { const c = document.documentElement.classList; return c.contains("perf") || c.contains("hud-off"); };
+const WAVES = "scdash.command.waves.v1", LIGHT = .75;
+let slow = 0;
+/** "full"; "light" in Performance Mode, or where the full picture came too slowly: fewer pictures, only the bars and the
+    wave; "still" with animations off, unless the player let the waves move. */
+export function moves() {
+  const c = document.documentElement.classList;
+  if (c.contains("perf")) return "light";
+  if (c.contains("hud-off")) return localStorage.getItem(WAVES) === "on" ? "light" : "still";
+  return slow > 12 ? "light" : "full";
+}
+export function letMove() { localStorage.setItem(WAVES, "on"); changed(); }
+const still = () => moves() === "still";
+/** For a recorded test: how many pictures the waves got, and how long somebody spoke. */
+const shown = { n: 0, ms: 0 };
+export function pictures() { const r = { ...shown }; shown.n = shown.ms = 0; return r; }
 /** The drawing underneath is new: `g` tells where everything is. null: another look is shown. */
 export function place(scene, g) { el = scene; geo = g; colors = null; if (!g) stop(); else { mark(); run(); } }
 export const onChange = (f) => { changed = f; };
@@ -78,25 +92,32 @@ function stop() {
   cancelAnimationFrame(frame);
   frame = 0;
   if (!el) return;
-  el.classList.remove("talking");
+  el.classList.remove("talking", "light");
+  before = 0;
   const c = el.querySelector(".k-voice");
   c.getContext("2d")?.clearRect(0, 0, c.width, c.height);
 }
-let drawn = 0;
+let drawn = 0, before = 0;
 function run() { if (!frame && geo && on.size && !still()) { drawn = 0; frame = requestAnimationFrame(step); } }
 function step(t) {
   frame = 0;
   if (!geo || !on.size || still()) { stop(); if (geo) mark(); return; }
   frame = requestAnimationFrame(step);
-  // 30 pictures a second are plenty for this.
-  if (t - drawn < 30) return;
+  // 30 pictures a second are plenty for this, and 20 for the light one.
+  const how = moves(), gap = t - before;
+  if (t - drawn < (how === "light" ? 45 : 30)) return;
   drawn = t;
-  paint(now());
+  if (before) {
+    shown.n++; shown.ms += gap;
+    if (how === "full") slow = gap > 110 ? slow + 1 : Math.max(0, slow - .5);
+  }
+  before = t;
+  paint(now(), how === "light");
 }
 
 const noise = (i, n) => { const x = Math.sin(i * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); };
-function paint(t) {
-  const { cam, list, rem, box } = geo, c = el.querySelector(".k-voice"), q = Math.min(2, (devicePixelRatio || 1) * (Number(document.documentElement.style.zoom) || 1));
+function paint(t, light) {
+  const { cam, list, rem, box } = geo, c = el.querySelector(".k-voice"), q = Math.min(light ? LIGHT : 2, (devicePixelRatio || 1) * (Number(document.documentElement.style.zoom) || 1));
   const w = Math.round(box[0] * q), h = Math.round(box[1] * q);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const g = c.getContext("2d");
@@ -106,6 +127,7 @@ function paint(t) {
   g.clearRect(0, 0, box[0], box[1]);
   g.lineCap = "round";
   el.classList.add("talking");
+  el.classList.toggle("light", light);
 
   // How loud each voice is, and was: the wave runs on from there.
   const who = [], now_ = new Map();
@@ -120,7 +142,7 @@ function paint(t) {
     now_.set(id, k.sm);
     who.push({ k, x, c: k.station ? "*" : x.s[0], a: x?.a });
   }
-  mark(now_);
+  if (!light) mark(now_);
   const P = (r, a, y = 0) => cam.at(r * Math.cos(a * RAD), y, -r * Math.sin(a * RAD)), path = (pts) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); };
 
   // The bars: from a pilot the wave runs in and along the rows, from the station outwards all around.
@@ -157,7 +179,7 @@ function paint(t) {
   const st = who.find((x) => x.k.station);
   if (st) {
     const l = st.k.sm;
-    glow(cx, cy, ck * (2.2 + 2.2 * l), colors("*"), .2 + .55 * l);
+    if (!light) glow(cx, cy, ck * (2.2 + 2.2 * l), colors("*"), .2 + .55 * l);
     g.strokeStyle = "#ffe6bd"; g.lineWidth = 1.8;
     for (let i = 0; i < 3; i++) { const p = st.k.past[i * 4] ?? 0; g.globalAlpha = .75 * p; g.beginPath(); g.arc(cx, cy, ck * (1.4 + i * .42 + p * .3), 0, 7); g.stroke(); }
   }
@@ -168,13 +190,13 @@ function paint(t) {
     const color = colors(s), l = k.sm, [sx, sy, sk] = P(x.r, x.a);
     // Rings on the floor around the seat.
     g.strokeStyle = color; g.lineWidth = 2;
-    for (let i = 0; i < 3; i++) {
+    if (!light) for (let i = 0; i < 3; i++) {
       const f = ((t - k.start) / 1300 + i / 3) % 1, r = 1 + f * 1.5, p = k.past[Math.floor(f * 18)] ?? 0;
       g.globalAlpha = Math.min(1, p * 1.5) * (1 - f);
       const o = [x.r * Math.cos(x.a * RAD), -x.r * Math.sin(x.a * RAD)];
       path(Array.from({ length: 7 }, (_, j) => cam.at(o[0] + r * Math.cos(j * 60 * RAD), .05, o[1] + r * Math.sin(j * 60 * RAD)))); g.stroke();
     }
-    glow(sx, sy - sk * .4, sk * (1.6 + l), color, .12 + .4 * l);
+    if (!light) glow(sx, sy - sk * .4, sk * (1.6 + l), color, .12 + .4 * l);
     // The voice on its way from the seat to the station.
     const N = 44, R0 = x.r - 1.2, R1 = 6.2, e0 = P(R0, x.a, .3), e1 = P(R1, x.a, .3), far = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]) || 1, ux = (e0[1] - e1[1]) / far, uy = (e1[0] - e0[0]) / far;
     for (const [m, al, lw] of [[1, .95, 2.4], [-.6, .4, 1.4]]) {
@@ -182,6 +204,7 @@ function paint(t) {
       path(Array.from({ length: N + 1 }, (_, i) => { const f = i / N, p = k.past[Math.floor(f * 12)] ?? 0; const b = P(R0 + (R1 - R0) * f, x.a, .3), d = m * p * .8 * b[2] * Math.sin(Math.PI * f) * Math.sin(f * 26 - t / 55); return [b[0] + ux * d, b[1] + uy * d]; }));
       g.stroke();
     }
+    if (light) continue;
     // Around the badge.
     const e = [...el.querySelectorAll(".v-seat")].find((e) => key(false, e.dataset.name ?? "") === key(false, x.p.name))?.querySelector(".k-av");
     if (e) { const b = e.closest(".v-seat"), z = e.offsetWidth, bx = parseFloat(b.style.left), by = parseFloat(b.style.top) + z / 2; glow(bx, by, z * (.85 + .5 * l), color, .25 + .65 * l); }
