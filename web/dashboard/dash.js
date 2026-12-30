@@ -1649,8 +1649,9 @@ function allCards() { return localStorage.getItem("scdash.bodyMain") === "all"; 
 function showScan() {
   const on = isCards(gauges.style), design = gauges.style === "scanlive" ? "scan" : gauges.style;
   panelEls.vitals.classList.toggle("scan", on);
-  // In Performance Mode the one dot always moves, so the picture isn't dead still.
-  const live = on && (document.documentElement.classList.contains("perf") || (gauges.style !== "scan" && gauges.motion !== "still"));
+  // The one dot on the heart line moves whatever Movement says (that is for the gauges), as in Performance Mode:
+  // only the "always still" cards and Animations Off stop it.
+  const live = on && (document.documentElement.classList.contains("perf") || (gauges.style !== "scan" && localStorage.getItem("scdash.motion") !== "off"));
   if (on && !scan) scan = new BodyCards($("d-scan"), { design, live, main: !allCards(), model: body });
   else scan?.set({ design: on ? design : scan.design, live, main: !allCards() });
 }

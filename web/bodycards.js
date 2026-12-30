@@ -2,7 +2,7 @@
 // when something on it changes, so all of them suit a low-end PC. The one thing that can move is the dot that
 // follows the small heartbeat (minibeat.js).
 import { BODY, BodyModel, cardsOff } from "./bodymodel.js";
-import { MiniBeat } from "./minibeat.js";
+import { MiniBeat, beatLine } from "./minibeat.js";
 
 export const DESIGNS = [["first", "What needs you first"], ["dials", "Precision dials"], ["rows", "Readout rows"], ["tubes", "Liquid capsules"], ["hex", "Honeycomb"], ["trend", "Trends, last 10 minutes"], ["scan", "Cards, compact"]];
 export const isDesign = (v) => DESIGNS.some(([k]) => k === v);
@@ -128,7 +128,7 @@ D.tubes = {
   },
   beatAt: ([, x, y, w, h]) => [x + 16, y + 40, w - 32, h - 54],
   draw(d, w, h, kind, id) {
-    if (kind === "trace") return `<path class="box soft" d="${cut(w, h)}"/>` + (d.live ? "" : icon(d, 24, 24, 0.8, "c")) + text(d.live ? 16 : 42, 29, 15, d.n, "name dim") + value(w - 14, 33, 30, d, "end") + (d.live ? "" : `<path class="wave" d="M16 ${n1(h - 32)}h${n1(w - 32)}"/>`);
+    if (kind === "trace") return `<path class="box soft" d="${cut(w, h)}"/>` + (d.live ? "" : icon(d, 24, 24, 0.8, "c")) + text(d.live ? 16 : 42, 29, 15, d.n, "name dim") + value(w - 14, 33, 30, d, "end") + (d.live ? "" : `<path class="wave" d="${d.bpm ? beatLine(16, 40, w - 32, h - 54) : `M16 ${n1(h - 32)}h${n1(w - 32)}`}"/>`);
     if (kind === "tile") return `<path class="box${d.needs ? "" : " soft"}" d="${cut(w, h)}"/>` + icon(d, 23, h / 2, 0.94, "c") + text(43, h / 2 - 9, 13.5, d.n, "name dim") + value(43, h / 2 + 16, d.word ? 21 : 25, d, "", w - 52);
     const tw = 58, x = 5, th = 250, r = 29, top = 7 + (th - 14) * (1 - (d.p ?? 0));
     const wave = `M${x} ${n1(top)}q${tw / 4} -6 ${tw / 2} 0t${tw / 2} 0`;
@@ -230,7 +230,7 @@ const CSS = `.bc{position:relative;width:100%;height:100%;overflow:hidden}.bc.fl
 .bc .on{fill:var(--c)}.bc .un{fill:color-mix(in srgb,var(--c) 15%,transparent)}
 .bc .glass{fill:rgba(4,14,24,.75);stroke:color-mix(in srgb,var(--c) 62%,transparent);stroke-width:1.5}.bc .top{stroke:var(--c);stroke-width:2.2}.bc .bub{fill:none;stroke:var(--c);opacity:.65}.bc .marks{stroke:rgba(255,255,255,.4)}
 .bc .cell{fill:rgba(4,14,24,.75);stroke:color-mix(in srgb,var(--c) 52%,transparent);stroke-width:1.3}.bc .warn>.cell,.bc .bad>.cell{stroke:var(--c);stroke-width:2.2}.bc .inner{stroke:color-mix(in srgb,var(--c) 25%,transparent)}
-.bc .band{fill:color-mix(in srgb,var(--g) 14%,transparent)}.bc .graph{stroke:var(--c);stroke-width:2;stroke-linejoin:round}.bc .wave{stroke:var(--c);stroke-width:2;opacity:.6}
+.bc .band{fill:color-mix(in srgb,var(--g) 14%,transparent)}.bc .graph{stroke:var(--c);stroke-width:2;stroke-linejoin:round}.bc .wave{stroke:var(--red,#ff6b6b);stroke-width:2;stroke-linejoin:round;opacity:.62}.bc .none>.wave{stroke:var(--c)}
 .bc .beats>.i{visibility:hidden}
 .bc .mb{position:absolute;pointer-events:none;--mb:var(--bs-ok,#45dcff)}.bc .mb[hidden]{display:none}.bc .mb.red{--mb:var(--red,#ff6b6b)}.bc .mb.warn{--mb:var(--bs-warn,#ffb43b)}.bc .mb.bad,.bc .mb.dead{--mb:var(--bs-bad,#ff5d5d)}`;
 

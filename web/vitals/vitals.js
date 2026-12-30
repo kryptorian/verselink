@@ -32,7 +32,7 @@ function showDesign(v) {
   page.classList.toggle("tubes", v === "tubes");
   if (v === "classic") return;
   // The heart rate has its own big line below, so only the capsules, which have one built in, move here.
-  const live = v === "tubes";
+  const live = v === "tubes" && (document.documentElement.classList.contains("perf") || localStorage.getItem("scdash.motion") !== "off");
   if (cards) cards.set({ design: v, live }); else cards = new BodyCards($("cards"), { design: v, live, flow: true, model: new BodyModel({ keep: true }) });
 }
 pick.append(...DESIGNS.map(([v, name]) => new Option(name, v)), new Option("Rings and lists (as before)", "classic"));

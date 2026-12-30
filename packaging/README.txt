@@ -8,6 +8,11 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.221
+  Fixed: the heart line on the Dashboard was flat while you were alive, if Settings > Vitals > Movement was on Still. The
+  cards now always show heartbeats, with one small dot that follows them at your heart rate. A flat line only means that
+  you are dead, or that there is no heart rate. "Cards, compact, always still" and Animations Off keep the dot away.
+
 New in 0.4.220
   Squad command screen: star systems. Buttons over the map switch between Stanton, Pyro and Nyx. A system where somebody
   needs support is amber with their name, and a line tells you when a new call comes from a system you aren't looking at.

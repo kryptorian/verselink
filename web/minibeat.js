@@ -22,6 +22,9 @@ const WAY = (() => {
 })();
 const BEAT = `M${LINE.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}`, FLAT = `M0 ${Y(0)}H100`;
 
+/** The same two beats as a still line in a box of an SVG. */
+export const beatLine = (x, y, w, h) => `M${LINE.map(([a, b]) => `${(x + (a * w) / 100).toFixed(1)} ${(y + (b * h) / 100).toFixed(1)}`).join("L")}`;
+
 const CSS = `.mb{position:relative;display:block;color:var(--mb,#ff6b6b)}
 .mb.framed{padding:0 14px}.mb.framed::before,.mb.framed::after{content:"";position:absolute;top:0;bottom:0;width:8px;border:2px solid color-mix(in srgb,var(--text,#eef4fb) 70%,transparent)}
 .mb.framed::before{left:0;border-right:0}.mb.framed::after{right:0;border-left:0}
@@ -30,7 +33,7 @@ const CSS = `.mb{position:relative;display:block;color:var(--mb,#ff6b6b)}
 .mb path{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke;opacity:.62}
 .mb.dead path{opacity:1}.mb.none path{stroke:var(--dim,#7d97b0);opacity:.5}
 .mb-dot{position:absolute;inset:0;will-change:transform,opacity;pointer-events:none}
-.mb-dot::after{content:"";position:absolute;left:0;top:0;height:4%;min-height:3px;aspect-ratio:1;border-radius:50%;translate:-50% -50%;background:#fff;box-shadow:0 0 0 1px currentColor}
+.mb-dot::after{content:"";position:absolute;left:0;top:0;height:4%;min-height:3px;max-height:5px;aspect-ratio:1;border-radius:50%;translate:-50% -50%;background:#fff;box-shadow:0 0 0 1px currentColor}
 .mb.dead .mb-dot,.mb.none .mb-dot,.mb.still .mb-dot{display:none}`;
 
 export class MiniBeat {
