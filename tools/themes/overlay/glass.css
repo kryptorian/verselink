@@ -1,0 +1,13 @@
+/* Holo Glass overlays: frosted dark violet glass, soft round corners, cyan to violet light. A page
+   can't blur the game behind it, so the glass is a tint dark enough to read over bright scenes. */
+:root { --accent: #7fe9ff; --text: #f2f5ff; --muted: #b9c2e2; --bad: #ff6f91; --warn: #ffc46b; --good: #7dffc4; }
+body.box #root > .panel { clip-path: none; border-radius: 16px; border-color: rgba(200, 215, 255, .34);
+  background: linear-gradient(160deg, rgba(255, 255, 255, .14), rgba(255, 255, 255, .03) 45%, rgba(120, 100, 255, .14)), rgba(16, 14, 40, .74); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28); }
+body.box #root > .panel::before, body.box #root > .panel::after { display: none; }
+.title, .bubble .who { color: #c9d4ff; }
+.bubble { clip-path: none; border-radius: 16px; border-color: rgba(200, 215, 255, .4); background: linear-gradient(160deg, rgba(255, 255, 255, .12), rgba(120, 100, 255, .12)), rgba(16, 14, 40, .82); }
+.trip-rail, .trip-rail i { border-radius: 4px; }
+.trip-rail i { background: linear-gradient(90deg, #b18cff, #7fe9ff, #fff); }
+.drone .shell { fill: rgba(24, 20, 56, .88); }
+.drone .inner, .drone .orbit { stroke: #b18cff; fill: none; }
+.drone .orbit { fill: #b18cff; stroke: none; }

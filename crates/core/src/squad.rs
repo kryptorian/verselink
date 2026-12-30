@@ -1,0 +1,882 @@
+//! Squad session: one player hosts, others join, and everyone sees each other's TYPED status.
+//! Only what a player types or picks (handle, activity, condition, note, looking for, meet at) is
+//! ever sent, and the picture they chose for the radio, if they share it. Telemetry never leaves the player's PC (SDK licence §5), so nothing here reads it.
+//!
+//! The host runs a separate HTTP server (default port 8643) that serves only the squad endpoints.
+//! The dashboard itself, telemetry and game controls stay on the local-only port.
+
+use std::{
+    collections::{HashMap, VecDeque},
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+use axum::{
+    extract::{DefaultBodyLimit, Path, Query, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use rand::Rng;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::{sync::oneshot, task::JoinHandle};
+
+use crate::{
+    org::{clip, Status, StatusInput},
+    portraits,
+    radio::{Look, Sent},
+};
+
+/// What the host does with a squadmate's radio call (server/radio.rs).
+pub type OnRadio = Arc<dyn Fn(String, Sent) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>> + Send + Sync>;
+
+/// The same for their own voice (one channel at radiofx::TALK_RATE).
+pub type OnTalk = Arc<dyn Fn(String, Sent, Vec<f32>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>> + Send + Sync>;
+/// What the host does when a squadmate (their id and handle) asks for support, answers such a call, or looks at them (hail.rs).
+pub type OnHail = Arc<dyn Fn(String, String, Value) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send>> + Send + Sync>;
+/// The longest own-voice call, and what goes with it.
+const TALK_MAX: usize = crate::radiofx::TALK_LONGEST_S * crate::radiofx::TALK_RATE as usize * 2 + 4096;
+
+pub const SQUAD_PORT: u16 = 8643;
+const MAX_MEMBERS: usize = 32;
+const AWAY: Duration = Duration::from_secs(180);
+const STATUS_GAP: Duration = Duration::from_secs(2);
+const RADIO_GAP: Duration = Duration::from_secs(2);
+/// How long the host holds a squadmate's question for who speaks next.
+const HOLD: Duration = Duration::from_secs(20);
+/// Speakers remembered for squadmates whose next question is on its way.
+const HEARD: usize = 16;
+const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+fn random_hex(bytes: usize) -> String {
+    let mut rng = rand::rng();
+    (0..bytes).map(|_| format!("{:02x}", rng.random::<u8>())).collect()
+}
+
+pub fn new_code() -> String {
+    let mut rng = rand::rng();
+    (0..8).map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char).collect()
+}
+
+struct Member {
+    id: String,
+    handle: String,
+    is_host: bool,
+    status: Status,
+    updated_at: i64,
+    last_seen: Instant,
+    last_post: Option<Instant>,
+    last_call: Option<Instant>,
+    look: Option<Look>,
+    last_look: Option<Instant>,
+}
+
+/// A member as others see it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicMember {
+    pub id: String,
+    pub handle: String,
+    pub is_host: bool,
+    #[serde(flatten)]
+    pub status: Status,
+    pub updated_at: i64,
+    pub away: bool,
+    /// Their picture on the radio, as far as they share it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Look>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SquadState {
+    pub name: String,
+    pub version: u64,
+    pub members: Vec<PublicMember>,
+    /// The host's Discord bot takes the squad's radio calls now.
+    #[serde(default)]
+    pub radio: bool,
+    /// The bot also answers calls that a squadmate said over their own microphone.
+    #[serde(default)]
+    pub station: bool,
+}
+
+struct HostInner {
+    radio: bool,
+    station: bool,
+    on_radio: Option<OnRadio>,
+    on_talk: Option<OnTalk>,
+    on_hail: Option<OnHail>,
+    name: String,
+    code: String,
+    members: HashMap<String, Member>, // token -> member
+    self_token: String,
+    version: u64,
+    /// Shared pictures by name, as they came. Only in memory.
+    pictures: HashMap<String, Arc<Vec<u8>>>,
+    /// Who spoke on the radio lately, numbered.
+    heard: VecDeque<(u64, Value)>,
+    heard_n: u64,
+    news: Arc<tokio::sync::Notify>,
+}
+
+impl HostInner {
+    fn add(&mut self, handle: &str, is_host: bool) -> Result<(String, String), String> {
+        let handle = clip(handle, 40);
+        if handle.is_empty() {
+            return Err("Enter your handle first.".into());
+        }
+        if self.members.len() >= MAX_MEMBERS {
+            return Err("The session is full.".into());
+        }
+        let token = random_hex(24);
+        let id = random_hex(6);
+        self.members.insert(
+            token.clone(),
+            Member {
+                id: id.clone(),
+                handle,
+                is_host,
+                status: Status { activity: "Available / LFG".into(), ..Default::default() },
+                updated_at: now_ms(),
+                last_seen: Instant::now(),
+                last_post: None,
+                last_call: None,
+                look: None,
+                last_look: None,
+            },
+        );
+        self.version += 1;
+        Ok((token, id))
+    }
+
+    fn set_status(&mut self, token: &str, input: &StatusInput) -> Result<(), String> {
+        let status = input.clean()?;
+        let m = self.members.get_mut(token).ok_or("Not in the session.")?;
+        if m.last_post.is_some_and(|t| t.elapsed() < STATUS_GAP) {
+            return Err("Wait a moment between updates.".into());
+        }
+        m.status = status;
+        m.updated_at = now_ms();
+        m.last_seen = Instant::now();
+        m.last_post = Some(Instant::now());
+        self.version += 1;
+        Ok(())
+    }
+
+    /// Which pictures are in use now.
+    fn uses(&self, image: &str) -> bool {
+        !image.is_empty() && self.members.values().filter_map(|m| m.look.as_ref()).any(|l| l.image == image)
+    }
+
+    fn drop_pictures(&mut self) {
+        let gone: Vec<String> = self.pictures.keys().filter(|k| !self.uses(k)).cloned().collect();
+        for k in gone {
+            self.pictures.remove(&k);
+        }
+    }
+
+    fn state(&mut self) -> SquadState {
+        if let Some(me) = self.members.get_mut(&self.self_token) {
+            me.last_seen = Instant::now();
+        }
+        let mut members: Vec<PublicMember> = self
+            .members
+            .values()
+            .map(|m| PublicMember {
+                id: m.id.clone(),
+                handle: m.handle.clone(),
+                is_host: m.is_host,
+                status: m.status.clone(),
+                updated_at: m.updated_at,
+                away: m.last_seen.elapsed() > AWAY,
+                look: m.look.clone(),
+            })
+            .collect();
+        members.sort_by(|a, b| b.is_host.cmp(&a.is_host).then(a.handle.to_lowercase().cmp(&b.handle.to_lowercase())));
+        SquadState { name: self.name.clone(), version: self.version, members, radio: self.radio, station: self.station }
+    }
+}
+
+/// A hosted session. Dropping it stops the server.
+pub struct SquadHost {
+    inner: Arc<Mutex<HostInner>>,
+    pub port: u16,
+    pub self_id: String,
+    shutdown: Option<oneshot::Sender<()>>,
+    task: JoinHandle<()>,
+}
+
+#[derive(Deserialize)]
+struct JoinBody {
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    handle: String,
+}
+
+fn err(code: StatusCode, msg: impl Into<String>) -> Response {
+    (code, Json(json!({ "error": msg.into() }))).into_response()
+}
+
+fn bearer(headers: &HeaderMap) -> String {
+    headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("").to_owned()
+}
+
+type Shared = Arc<Mutex<HostInner>>;
+
+async fn h_join(State(s): State<Shared>, body: Option<Json<JoinBody>>) -> Response {
+    let Some(Json(body)) = body else { return err(StatusCode::BAD_REQUEST, "Bad request") };
+    let mut h = s.lock().unwrap();
+    if body.code.trim().to_uppercase() != h.code {
+        return err(StatusCode::FORBIDDEN, "Wrong join code.");
+    }
+    match h.add(&body.handle, false) {
+        Ok((token, id)) => Json(json!({ "token": token, "id": id, "name": h.name })).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+fn authed(s: &Shared, headers: &HeaderMap) -> Result<String, Response> {
+    let token = bearer(headers);
+    let mut h = s.lock().unwrap();
+    match h.members.get_mut(&token) {
+        Some(m) => {
+            m.last_seen = Instant::now();
+            Ok(token)
+        }
+        None => Err(err(StatusCode::UNAUTHORIZED, "You're not in this session (removed, or the host restarted it).")),
+    }
+}
+
+async fn h_state(State(s): State<Shared>, headers: HeaderMap) -> Response {
+    if let Err(r) = authed(&s, &headers) {
+        return r;
+    }
+    let state = s.lock().unwrap().state();
+    Json(state).into_response()
+}
+
+async fn h_status(State(s): State<Shared>, headers: HeaderMap, body: Option<Json<StatusInput>>) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let Some(Json(body)) = body else { return err(StatusCode::BAD_REQUEST, "Bad request") };
+    match s.lock().unwrap().set_status(&token, &body) {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+/// A squadmate pressed one of their radio keys: the words they typed or picked, for the host's bot.
+async fn h_radio(State(s): State<Shared>, headers: HeaderMap, body: Option<Json<Sent>>) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let Some(Json(call)) = body else { return err(StatusCode::BAD_REQUEST, "Bad request") };
+    let (on_radio, handle) = {
+        let mut h = s.lock().unwrap();
+        let on_radio = h.on_radio.clone().filter(|_| h.radio);
+        let Some(m) = h.members.get_mut(&token) else { return err(StatusCode::UNAUTHORIZED, "You're not in this session.") };
+        if m.last_call.is_some_and(|t| t.elapsed() < RADIO_GAP) {
+            return err(StatusCode::TOO_MANY_REQUESTS, "Wait a moment between calls.");
+        }
+        m.last_call = Some(Instant::now());
+        (on_radio, m.handle.clone())
+    };
+    let Some(f) = on_radio else { return err(StatusCode::BAD_REQUEST, "The host's radio bot isn't open for the squad now.") };
+    match f(handle, call).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+/// A squadmate spoke while they held their key: a line of JSON (a Sent without words), then their
+/// voice (radiofx::TALK_RATE, 16 bits). It is played once and kept nowhere.
+async fn h_talk(State(s): State<Shared>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let Some((head, sound)) = body.iter().take(2000).position(|b| *b == b'\n').and_then(|n| Some((serde_json::from_slice::<Sent>(&body[..n]).ok()?, &body[n + 1..]))) else {
+        return err(StatusCode::BAD_REQUEST, "Bad request");
+    };
+    let (f, handle) = {
+        let mut h = s.lock().unwrap();
+        let f = h.on_talk.clone().filter(|_| h.radio);
+        let Some(m) = h.members.get_mut(&token) else { return err(StatusCode::UNAUTHORIZED, "You're not in this session.") };
+        if m.last_call.is_some_and(|t| t.elapsed() < RADIO_GAP) {
+            return err(StatusCode::TOO_MANY_REQUESTS, "Wait a moment between calls.");
+        }
+        m.last_call = Some(Instant::now());
+        (f, m.handle.clone())
+    };
+    let Some(f) = f else { return err(StatusCode::BAD_REQUEST, "The host's radio bot isn't open for the squad now.") };
+    let sound = sound.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+    match f(handle, head, sound).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+/// Calls for support: asking, answering, the position for those who come, and what is open now.
+async fn h_hail(State(s): State<Shared>, headers: HeaderMap, body: Option<Json<Value>>) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let Some(Json(v)) = body else { return err(StatusCode::BAD_REQUEST, "Bad request") };
+    let (f, id, handle) = {
+        let h = s.lock().unwrap();
+        let Some(m) = h.members.get(&token) else { return err(StatusCode::UNAUTHORIZED, "You're not in this session.") };
+        (h.on_hail.clone(), m.id.clone(), m.handle.clone())
+    };
+    let Some(f) = f else { return err(StatusCode::BAD_REQUEST, "The host takes no calls for support now.") };
+    match f(id, handle, v).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+/// A squadmate says how they look on the radio. Answers whether their picture is still needed.
+async fn h_look(State(s): State<Shared>, headers: HeaderMap, body: Option<Json<Look>>) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let Some(Json(look)) = body else { return err(StatusCode::BAD_REQUEST, "Bad request") };
+    let look = look.for_others(true);
+    let mut h = s.lock().unwrap();
+    let need = !look.image.is_empty() && !h.pictures.contains_key(&look.image);
+    let Some(m) = h.members.get_mut(&token) else { return err(StatusCode::UNAUTHORIZED, "You're not in this session.") };
+    if m.look.as_ref() != Some(&look) {
+        if m.last_look.is_some_and(|t| t.elapsed() < STATUS_GAP) {
+            return err(StatusCode::TOO_MANY_REQUESTS, "Wait a moment between updates.");
+        }
+        (m.look, m.last_look) = (Some(look), Some(Instant::now()));
+        h.version += 1;
+        h.drop_pictures();
+    }
+    Json(json!({ "need": need })).into_response()
+}
+
+/// The picture they announced, and no other.
+async fn h_picture_in(State(s): State<Shared>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let name = portraits::name_of(&body);
+    if !s.lock().unwrap().members.get(&token).and_then(|m| m.look.as_ref()).is_some_and(|l| l.image == name) {
+        return err(StatusCode::BAD_REQUEST, "That isn't the picture you announced.");
+    }
+    // Really a picture? Nothing else is passed on.
+    let bytes = body.to_vec();
+    let Ok(Some(bytes)) = tokio::task::spawn_blocking(move || portraits::small(&bytes).is_ok().then_some(bytes)).await else {
+        return err(StatusCode::BAD_REQUEST, "That isn't a picture.");
+    };
+    let mut h = s.lock().unwrap();
+    if h.uses(&name) {
+        h.pictures.insert(name, Arc::new(bytes));
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+async fn h_picture_out(State(s): State<Shared>, headers: HeaderMap, Path(name): Path<String>) -> Response {
+    if let Err(r) = authed(&s, &headers) {
+        return r;
+    }
+    let p = s.lock().unwrap().pictures.get(&name).cloned();
+    match p {
+        Some(p) => ([(axum::http::header::CONTENT_TYPE, "image/jpeg")], p.as_ref().clone()).into_response(),
+        None => err(StatusCode::NOT_FOUND, "That picture isn't here."),
+    }
+}
+
+#[derive(Deserialize)]
+struct After {
+    /// None: from now on.
+    after: Option<u64>,
+}
+
+/// Who speaks on the host's radio after number `after`, for squadmates' overlays. Held until somebody does.
+async fn h_heard(State(s): State<Shared>, headers: HeaderMap, Query(q): Query<After>) -> Response {
+    if let Err(r) = authed(&s, &headers) {
+        return r;
+    }
+    let news = s.lock().unwrap().news.clone();
+    let end = tokio::time::Instant::now() + HOLD;
+    loop {
+        let wait = news.notified();
+        tokio::pin!(wait);
+        wait.as_mut().enable();
+        {
+            let h = s.lock().unwrap();
+            // A number from before the host started again counts as none.
+            let after = q.after.filter(|a| *a <= h.heard_n);
+            let new: Vec<&Value> = h.heard.iter().filter(|(n, _)| after.is_some_and(|a| *n > a)).map(|(_, v)| v).collect();
+            if after.is_none() || !new.is_empty() {
+                return Json(json!({ "n": h.heard_n, "heard": new })).into_response();
+            }
+        }
+        if tokio::time::timeout_at(end, wait).await.is_err() {
+            return Json(json!({ "n": q.after, "heard": [] })).into_response();
+        }
+    }
+}
+
+async fn h_leave(State(s): State<Shared>, headers: HeaderMap) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let mut h = s.lock().unwrap();
+    if token != h.self_token {
+        h.members.remove(&token);
+        h.version += 1;
+        h.drop_pictures();
+    }
+    Json(json!({ "ok": true })).into_response()
+}
+
+impl SquadHost {
+    /// Starts hosting on `bind:port` (port 0 picks a free one).
+    pub async fn start(name: &str, handle: &str, bind: IpAddr, port: u16) -> Result<Self, String> {
+        let name = clip(name, 60);
+        let mut inner = HostInner { radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
+        let (token, self_id) = inner.add(handle, true)?;
+        inner.self_token = token;
+        let inner = Arc::new(Mutex::new(inner));
+        let app = Router::new()
+            .route("/squad/join", post(h_join))
+            .route("/squad/state", get(h_state))
+            .route("/squad/status", post(h_status))
+            .route("/squad/radio", post(h_radio))
+            .route("/squad/leave", post(h_leave))
+            .route("/squad/look", post(h_look))
+            .route("/squad/picture/{name}", get(h_picture_out))
+            .route("/squad/heard", get(h_heard))
+            .route("/squad/hail", post(h_hail))
+            .layer(DefaultBodyLimit::max(4096))
+            .merge(Router::new().route("/squad/talk", post(h_talk)).layer(DefaultBodyLimit::max(TALK_MAX)))
+            .merge(Router::new().route("/squad/picture", post(h_picture_in)).layer(DefaultBodyLimit::max(portraits::MAX)))
+            .with_state(inner.clone());
+        let listener = tokio::net::TcpListener::bind(SocketAddr::new(bind, port)).await.map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AddrInUse { format!("Port {port} is already in use.") } else { format!("Couldn't open port {port}: {e}") }
+        })?;
+        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+        let (tx, rx) = oneshot::channel();
+        let task = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).with_graceful_shutdown(async { let _ = rx.await; }).await;
+        });
+        Ok(Self { inner, port, self_id, shutdown: Some(tx), task })
+    }
+
+    pub fn code(&self) -> String {
+        self.inner.lock().unwrap().code.clone()
+    }
+
+    pub fn state(&self) -> SquadState {
+        self.inner.lock().unwrap().state()
+    }
+
+    pub fn on_radio(&self, f: OnRadio) {
+        self.inner.lock().unwrap().on_radio = Some(f);
+    }
+
+    pub fn on_talk(&self, f: OnTalk) {
+        self.inner.lock().unwrap().on_talk = Some(f);
+    }
+
+    pub fn on_hail(&self, f: OnHail) {
+        self.inner.lock().unwrap().on_hail = Some(f);
+    }
+
+    /// Shown to everyone: whether the host's bot takes radio calls.
+    pub fn set_radio(&self, on: bool, station: bool) {
+        let mut h = self.inner.lock().unwrap();
+        if (h.radio, h.station) != (on, station) {
+            (h.radio, h.station) = (on, station);
+            h.version += 1;
+        }
+    }
+
+    /// How the host looks on the radio, as far as they share it. `read` finds their picture.
+    pub fn set_look(&self, look: Look, read: impl Fn(&str) -> Option<Vec<u8>>) {
+        let mut h = self.inner.lock().unwrap();
+        let token = h.self_token.clone();
+        if h.members.get(&token).is_some_and(|m| m.look.as_ref() == Some(&look)) {
+            return;
+        }
+        if let Some(p) = Some(&look.image).filter(|i| !i.is_empty()).and_then(|i| read(i)) {
+            h.pictures.insert(look.image.clone(), Arc::new(p));
+        }
+        if let Some(m) = h.members.get_mut(&token) {
+            m.look = Some(look);
+        }
+        h.version += 1;
+        h.drop_pictures();
+    }
+
+    pub fn picture(&self, image: &str) -> Option<Vec<u8>> {
+        self.inner.lock().unwrap().pictures.get(image).map(|p| p.as_ref().clone())
+    }
+
+    /// For telling squadmates who speaks, without holding on to the session.
+    pub fn voice(&self) -> HostVoice {
+        HostVoice(Arc::downgrade(&self.inner))
+    }
+
+    pub fn set_own_status(&self, input: &StatusInput) -> Result<(), String> {
+        let mut h = self.inner.lock().unwrap();
+        let token = h.self_token.clone();
+        h.set_status(&token, input)
+    }
+
+    pub fn kick(&self, id: &str) -> bool {
+        let mut h = self.inner.lock().unwrap();
+        let token = h.members.iter().find(|(_, m)| m.id == id && !m.is_host).map(|(t, _)| t.clone());
+        match token {
+            Some(t) => {
+                h.members.remove(&t);
+                h.version += 1;
+                h.drop_pictures();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Addresses friends could use: LAN and Tailscale (100.x) IPv4 addresses of this PC.
+    pub fn addresses(&self) -> Vec<Value> {
+        let mut out = Vec::new();
+        for iface in if_addrs::get_if_addrs().unwrap_or_default() {
+            if iface.is_loopback() {
+                continue;
+            }
+            if let IpAddr::V4(ip) = iface.ip() {
+                out.push(json!({ "address": format!("{ip}:{}", self.port), "tailscale": ip.octets()[0] == 100 }));
+            }
+        }
+        out
+    }
+
+    pub fn stop(mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        self.task.abort();
+    }
+}
+
+impl Drop for SquadHost {
+    fn drop(&mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        self.task.abort();
+    }
+}
+
+// ------------------------------------------------------------------ member
+
+/// `host`, `host:port` or a full URL to `http://host:port`. The squad port is the default.
+pub fn normalize_address(address: &str) -> Result<String, String> {
+    let a = address.trim();
+    if a.is_empty() {
+        return Err("Enter the host's address.".into());
+    }
+    let with_scheme = if a.to_ascii_lowercase().starts_with("http://") || a.to_ascii_lowercase().starts_with("https://") { a.to_owned() } else { format!("http://{a}") };
+    let mut u = reqwest::Url::parse(&with_scheme).map_err(|_| "That address doesn't look right. Use the host's IP, like 100.64.1.2:8643.".to_owned())?;
+    if u.host_str().is_none() {
+        return Err("That address doesn't look right.".into());
+    }
+    if u.port().is_none() && u.scheme() == "http" {
+        let _ = u.set_port(Some(SQUAD_PORT));
+    }
+    Ok(u.origin().ascii_serialization())
+}
+
+#[derive(Default)]
+struct MemberInner {
+    state: Option<SquadState>,
+    error: String,
+}
+
+/// A joined session: polls the host every three seconds.
+pub struct SquadMember {
+    pub base: String,
+    pub id: String,
+    token: String,
+    client: reqwest::Client,
+    inner: Arc<Mutex<MemberInner>>,
+    poller: JoinHandle<()>,
+}
+
+struct CallError {
+    status: Option<u16>,
+    message: String,
+}
+
+async fn call(client: &reqwest::Client, base: &str, path: &str, token: Option<&str>, body: Option<Value>) -> Result<Value, CallError> {
+    let url = format!("{base}{path}");
+    let mut req = match &body {
+        Some(b) => client.post(&url).json(b),
+        None => client.get(&url),
+    };
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let res = req.send().await.map_err(|_| CallError { status: None, message: format!("Can't reach the host at {base}.") })?;
+    let status = res.status();
+    let data: Value = res.json().await.unwrap_or(Value::Null);
+    if !status.is_success() {
+        let message = data.get("error").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| format!("Host answered {}", status.as_u16()));
+        return Err(CallError { status: Some(status.as_u16()), message });
+    }
+    Ok(data)
+}
+
+async fn poll_once(client: &reqwest::Client, base: &str, token: &str, inner: &Mutex<MemberInner>) -> bool {
+    match call(client, base, "/squad/state", Some(token), None).await {
+        Ok(v) => {
+            let mut i = inner.lock().unwrap();
+            match serde_json::from_value(v) {
+                Ok(state) => {
+                    i.state = Some(state);
+                    i.error.clear();
+                }
+                Err(_) => i.error = "The host sent something unexpected.".into(),
+            }
+            true
+        }
+        Err(e) => {
+            inner.lock().unwrap().error = e.message;
+            e.status != Some(401)
+        }
+    }
+}
+
+impl SquadMember {
+    pub async fn join(address: &str, code: &str, handle: &str) -> Result<Self, String> {
+        let base = normalize_address(address)?;
+        let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
+        let r = call(&client, &base, "/squad/join", None, Some(json!({ "code": code.trim().to_uppercase(), "handle": handle })))
+            .await
+            .map_err(|e| e.message)?;
+        let token = r["token"].as_str().ok_or("The host sent something unexpected.")?.to_owned();
+        let id = r["id"].as_str().unwrap_or_default().to_owned();
+        let inner = Arc::new(Mutex::new(MemberInner::default()));
+        poll_once(&client, &base, &token, &inner).await;
+        let poller = tokio::spawn({
+            let (client, base, token, inner) = (client.clone(), base.clone(), token.clone(), inner.clone());
+            async move {
+                let mut tick = tokio::time::interval(Duration::from_secs(3));
+                tick.tick().await;
+                loop {
+                    tick.tick().await;
+                    if !poll_once(&client, &base, &token, &inner).await {
+                        break; // removed by the host, or the host restarted
+                    }
+                }
+            }
+        });
+        Ok(Self { base, id, token, client, inner, poller })
+    }
+
+    pub fn view(&self) -> (Option<SquadState>, String) {
+        let i = self.inner.lock().unwrap();
+        (i.state.clone(), i.error.clone())
+    }
+
+    pub async fn set_status(&self, input: &StatusInput) -> Result<(), String> {
+        let status = input.clean()?;
+        call(&self.client, &self.base, "/squad/status", Some(&self.token), Some(serde_json::to_value(&status).unwrap())).await.map_err(|e| e.message)?;
+        poll_once(&self.client, &self.base, &self.token, &self.inner).await;
+        Ok(())
+    }
+
+    /// For sending a radio call without holding on to the session.
+    pub fn radio_link(&self) -> RadioLink {
+        RadioLink { client: self.client.clone(), base: self.base.clone(), token: self.token.clone() }
+    }
+
+    pub async fn leave(self) {
+        self.poller.abort();
+        let _ = call(&self.client, &self.base, "/squad/leave", Some(&self.token), Some(json!({}))).await; // host gone: nothing to tell it
+    }
+}
+
+/// The way from the host's radio to squadmates' overlays. Does nothing once the session is over.
+#[derive(Clone, Default)]
+pub struct HostVoice(std::sync::Weak<Mutex<HostInner>>);
+
+impl HostVoice {
+    /// Somebody speaks in the voice channel now: their name, look, words and how loud, never anything from the game.
+    pub fn tell(&self, v: Value) {
+        let Some(s) = self.0.upgrade() else { return };
+        let mut h = s.lock().unwrap();
+        h.heard_n += 1;
+        let n = h.heard_n;
+        h.heard.push_back((n, v));
+        while h.heard.len() > HEARD {
+            h.heard.pop_front();
+        }
+        h.news.notify_waiters();
+    }
+}
+
+#[derive(Clone)]
+pub struct RadioLink {
+    client: reqwest::Client,
+    base: String,
+    token: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum LookError {
+    /// The host's VerseLink doesn't know pictures yet, or this player isn't in the session any more.
+    Never,
+    Later,
+}
+
+impl LookError {
+    fn of(e: CallError) -> Self {
+        if matches!(e.status, Some(401 | 404)) { Self::Never } else { Self::Later }
+    }
+}
+
+impl RadioLink {
+    /// The player's own voice, for the host's bot to say. 20 seconds of it are 640 KB.
+    pub async fn talk(&self, head: &Sent, sound: &[f32]) -> Result<(), String> {
+        let mut body = serde_json::to_vec(head).map_err(|e| e.to_string())?;
+        body.push(b'\n');
+        body.extend(sound.iter().flat_map(|x| ((x.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()));
+        let r = self.client.post(format!("{}/squad/talk", self.base)).bearer_auth(&self.token).timeout(Duration::from_secs(25)).body(body).send().await.map_err(|_| format!("Can't reach the host at {}.", self.base))?;
+        if r.status().is_success() {
+            return Ok(());
+        }
+        if r.status() == 404 {
+            return Err("The host's VerseLink is too old for your own voice.".into());
+        }
+        let v: Value = r.json().await.unwrap_or_default();
+        Err(v["error"].as_str().unwrap_or("The host didn't take it.").to_owned())
+    }
+
+    /// How the player looks on the radio, with their picture if the host needs it.
+    pub async fn look(&self, look: &Look, picture: Option<Vec<u8>>) -> Result<(), LookError> {
+        let r = call(&self.client, &self.base, "/squad/look", Some(&self.token), Some(json!(look))).await.map_err(LookError::of)?;
+        if let (true, Some(p)) = (r["need"] == true, picture) {
+            let r = self.client.post(format!("{}/squad/picture", self.base)).bearer_auth(&self.token).timeout(Duration::from_secs(20)).body(p).send().await.map_err(|_| LookError::Later)?;
+            if !r.status().is_success() {
+                return Err(LookError::Later);
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn picture(&self, image: &str) -> Option<Vec<u8>> {
+        let mut r = self.client.get(format!("{}/squad/picture/{image}", self.base)).bearer_auth(&self.token).timeout(Duration::from_secs(20)).send().await.ok()?.error_for_status().ok()?;
+        let mut all = Vec::new();
+        while let Some(c) = r.chunk().await.ok()? {
+            all.extend_from_slice(&c);
+            if all.len() > portraits::MAX {
+                return None;
+            }
+        }
+        Some(all)
+    }
+
+    /// Waits for the next speakers on the host's radio.
+    pub async fn heard(&self, after: Option<u64>) -> Result<(Option<u64>, Vec<Value>), LookError> {
+        let q = after.map(|a| format!("?after={a}")).unwrap_or_default();
+        let r = self.client.get(format!("{}/squad/heard{q}", self.base)).bearer_auth(&self.token).timeout(HOLD + Duration::from_secs(10)).send().await.map_err(|_| LookError::Later)?;
+        match r.status().as_u16() {
+            200 => {}
+            401 | 404 => return Err(LookError::Never),
+            _ => return Err(LookError::Later),
+        }
+        let v: Value = r.json().await.map_err(|_| LookError::Later)?;
+        Ok((v["n"].as_u64(), v["heard"].as_array().cloned().unwrap_or_default()))
+    }
+
+    /// Calls for support on the host's PC. `LookError::Never` in the error: nothing will come from there.
+    pub async fn hail(&self, v: Value) -> Result<Value, (LookError, String)> {
+        call(&self.client, &self.base, "/squad/hail", Some(&self.token), Some(v)).await.map_err(|e| {
+            let text = if e.status == Some(404) { "The host's VerseLink is too old for support hails. They need 0.4.201 or newer.".into() } else { e.message.clone() };
+            (LookError::of(e), text)
+        })
+    }
+
+    pub async fn send(&self, call_: &Sent) -> Result<(), String> {
+        call(&self.client, &self.base, "/squad/radio", Some(&self.token), Some(json!(call_))).await.map(|_| ()).map_err(|e| {
+            if e.status == Some(404) { "The host's VerseLink is too old for squad radio.".into() } else { e.message }
+        })
+    }
+}
+
+impl Drop for SquadMember {
+    fn drop(&mut self) {
+        self.poller.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    #[test]
+    fn addresses_are_normalised() {
+        assert_eq!(normalize_address("100.64.1.2").unwrap(), "http://100.64.1.2:8643");
+        assert_eq!(normalize_address(" 192.168.1.5:9000 ").unwrap(), "http://192.168.1.5:9000");
+        assert_eq!(normalize_address("https://squad.example").unwrap(), "https://squad.example");
+        assert!(normalize_address("").is_err());
+    }
+
+    #[test]
+    fn codes_use_the_unambiguous_alphabet() {
+        let c = new_code();
+        assert_eq!(c.len(), 8);
+        assert!(c.bytes().all(|b| CODE_ALPHABET.contains(&b)));
+    }
+
+    #[tokio::test]
+    async fn host_and_member_share_typed_status() {
+        let host = SquadHost::start("Test wing", "Hosty", IpAddr::V4(Ipv4Addr::LOCALHOST), 0).await.unwrap();
+        let addr = format!("127.0.0.1:{}", host.port);
+        assert!(SquadMember::join(&addr, "WRONGCOD", "Mallory").await.is_err());
+        let member = SquadMember::join(&addr, &host.code().to_lowercase(), "Wingman").await.unwrap();
+        let status = StatusInput { activity: "Mining".into(), condition: "Need medic".into(), meet_at: "Kudre Ore".into(), note: "low on  water".into(), ..Default::default() };
+        member.set_status(&status).await.unwrap();
+        // Too soon for a second update.
+        assert!(member.set_status(&status).await.is_err());
+        let state = host.state();
+        assert_eq!(state.members.len(), 2);
+        let w = state.members.iter().find(|m| m.handle == "Wingman").unwrap();
+        assert_eq!(w.status.condition, "Need medic");
+        assert_eq!(w.status.meet_at, "Kudre Ore");
+        assert_eq!(w.status.note, "low on water");
+        // A status that isn't from the fixed lists is refused by the host too.
+        let raw = reqwest::Client::new()
+            .post(format!("http://{addr}/squad/status"))
+            .bearer_auth("nope")
+            .json(&json!({ "activity": "Mining" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(raw.status(), 401);
+        assert!(host.kick(&w.id));
+        assert_eq!(host.state().members.len(), 1);
+        member.leave().await;
+        host.stop();
+    }
+}

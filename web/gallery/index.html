@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gallery · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <link rel="stylesheet" href="/map.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Gallery</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/" class="on">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+  </header>
+
+  <main class="gal">
+    <section class="card" id="blackbox">
+      <div class="card-head"><span class="eyebrow">Black box</span><span class="chip info" id="bb-count"></span><span class="bb-acts"><a class="btn small" href="/gallery/montage/">Make a montage…</a><button class="btn small" type="button" id="bb-example">Show an example</button><button class="btn small primary" type="button" id="bb-save">Save the last minute</button></span></div>
+      <p class="sub">When you die, go down, crash or lose your ship, the last minute is saved here as a replay: your own game footage from your video recorder, with your speed, height, G-force, warnings, hull, shields, health and oxygen on top. Without a video you still see the readings.</p>
+      <div class="bb-list" id="bb-list"></div>
+      <p class="sub" id="bb-empty" hidden>Nothing saved yet. Press “Show an example” to see what a replay looks like.</p>
+      <div class="bb-where">
+        <h3>Where it's kept</h3>
+        <dl>
+          <dt>Replays</dt><dd><code id="bb-dir"></code><button class="btn small" type="button" id="bb-dir-open">Open folder</button></dd>
+          <dt>Your videos</dt><dd><div id="bb-folders"></div>
+            <div class="bb-acts2"><button class="btn small" type="button" id="bb-choose">Change folder…</button><button class="btn small" type="button" id="bb-auto">Use my recorder's folder</button></div>
+            <form id="bb-folder-form" class="inline-form" hidden><label>Video folder<input id="bb-folder" maxlength="400" autocomplete="off" placeholder="D:\Videos\Star Citizen"></label><button class="btn" type="submit">Save folder</button></form>
+            <p class="sub warn" id="bb-amd-warn" hidden></p>
+            <p class="sub" id="bb-folder-tip"></p></dd>
+          <dt>Newest video</dt><dd id="bb-newest"></dd>
+        </dl>
+      </div>
+      <details class="bb-set" open><summary>Black box settings</summary>
+        <div class="bb-grid">
+          <label class="check"><input type="checkbox" id="bb-on"> Record the last minute</label>
+          <label class="check"><input type="checkbox" id="bb-damage"> Also save after heavy damage and hard crashes</label>
+          <label class="bb-f">When something is saved <select id="bb-after"><option value="open">Open the replay by itself after a death, offer it after the rest</option><option value="card">Always offer it on a small card</option><option value="off">Only save it here</option></select></label>
+          <label class="bb-f">My video recorder <select id="bb-recorder"><option value="nvidia">NVIDIA Instant Replay (ShadowPlay)</option><option value="amd">AMD Instant Replay (Radeon ReLive)</option><option value="gamebar">Xbox Game Bar</option><option value="auto">Any of them</option><option value="off">No video</option></select></label>
+          <p class="sub" id="bb-help"></p>
+          <div id="bb-key-row" class="bb-key-row">
+            <label class="bb-f">My recorder's “save replay” shortcut <select id="bb-key-pick"></select></label>
+            <label class="bb-f" id="bb-key-own" hidden>Press your own keys <input id="bb-key" readonly title="Click, then press the keys"></label>
+            <p class="sub warn" id="bb-key-warn" hidden></p>
+            <p class="sub">Set the same shortcut in your recorder<span id="bb-key-where"></span>. When you press it in the game, your recorder saves the video and VerseLink saves the replay of the same minute.</p>
+            <div class="win-only" id="bb-f13"><p class="sub">F13 to F24 exist on no normal keyboard and the game doesn't use them. With one of them set here and in your recorder, VerseLink can press it for you while you play: say “save clip” after a kill. To set it in AMD Software, press this button, then click the hotkey's box there within 5 seconds.</p><button class="btn small" type="button" id="bb-f13-press">Press it for me in 5 seconds</button></div>
+            <label class="check win-only"><input type="checkbox" id="bb-press"> “Save the last minute” here also presses this shortcut once</label>
+          </div>
+          <label class="check" id="bb-remind-row"><input type="checkbox" id="bb-remind"> The copilot reminds me to press my replay key</label>
+        </div>
+      </details>
+      <p class="sub" id="bb-msg" role="status"></p>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><span class="eyebrow">Your screenshots</span><span class="chip info" id="count"></span></div>
+      <p class="sub">Screenshots you take in Star Citizen (Print Screen) appear here, newest first, together with the copies you save from the editor. They stay on this PC. The game's own files are only read, never changed.</p>
+      <form id="folder-form" class="inline-form"><label>Game screenshots folder<input id="folder" maxlength="400" autocomplete="off" placeholder="…\StarCitizen\LIVE\ScreenShots"></label><button class="btn" type="submit">Save folder</button><button class="btn" type="button" id="refresh">Refresh</button></form>
+      <p class="sub" id="folder-note"></p>
+      <div class="gal-tabs" id="tabs"><button class="chip info on" data-src="all" type="button">All</button><button class="chip" data-src="shots" type="button">Game screenshots</button><button class="chip" data-src="saved" type="button">Edited copies</button></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><span class="eyebrow">Dashboard background</span><button class="btn small" type="button" id="bg-clear">No background</button></div>
+      <div class="bg-row">
+        <div class="bg-preview" id="bg-preview"><span class="sub">None. Open an image and press “Use as Dashboard background”.</span></div>
+        <div class="bg-controls">
+          <label>Dim <input type="range" id="bg-dim" min="0" max="0.9" step="0.05"></label>
+          <label class="check"><input type="checkbox" id="bg-auto"> Auto dim (darkens a bright picture until text is easy to read)</label>
+          <label>Blur <input type="range" id="bg-blur" min="0" max="20" step="1"></label>
+        </div>
+      </div>
+    </section>
+
+    <div class="gal-grid" id="grid"></div>
+  </main>
+
+  <div class="editor" id="editor" hidden>
+    <div class="ed-stage" id="stage"><canvas id="canvas"></canvas><div class="crop-box" id="crop-box" hidden></div></div>
+    <aside class="ed-side">
+      <div class="card-head"><span class="eyebrow" id="ed-title">Edit</span><button class="btn small" type="button" id="ed-close">Close</button></div>
+      <div class="ed-group">
+        <span class="ed-label">Turn and flip</span>
+        <div class="ed-btns"><button class="btn small" type="button" data-do="rotl">⟲ Left</button><button class="btn small" type="button" data-do="rotr">⟳ Right</button><button class="btn small" type="button" data-do="fliph">⇋ Flip</button><button class="btn small" type="button" data-do="flipv">⇵ Flip</button></div>
+      </div>
+      <div class="ed-group">
+        <span class="ed-label">Crop</span>
+        <div class="ed-btns"><button class="btn small" type="button" id="crop-start">Crop</button>
+          <select id="crop-ratio"><option value="0">Free</option><option value="1.7778">16:9</option><option value="1.3333">4:3</option><option value="1">1:1</option><option value="0.5625">9:16</option></select>
+          <button class="btn small" type="button" id="crop-apply" hidden>Apply crop</button><button class="btn small" type="button" id="crop-clear">Uncrop</button></div>
+        <p class="sub" id="crop-hint" hidden>Drag on the picture to choose the area.</p>
+      </div>
+      <div class="ed-group" id="sliders"></div>
+      <div class="ed-group">
+        <span class="ed-label">Style</span>
+        <label class="check"><input type="checkbox" id="vignette"> Vignette</label>
+        <label class="check"><input type="checkbox" id="frame"> HUD frame</label>
+      </div>
+      <div class="ed-group">
+        <span class="ed-label">Text</span>
+        <input id="stamp" maxlength="80" placeholder="Callsign, place or date" autocomplete="off">
+        <div class="ed-btns"><select id="stamp-pos"><option value="bl">Bottom left</option><option value="br">Bottom right</option><option value="tl">Top left</option><option value="tr">Top right</option><option value="c">Centre</option></select><button class="btn small" type="button" id="stamp-auto">Date + place</button></div>
+      </div>
+      <div class="ed-actions">
+        <button class="btn" type="button" id="ed-reset">Reset edits</button>
+        <button class="btn primary" type="button" id="ed-save">Save copy</button>
+        <button class="btn" type="button" id="ed-download">Download</button>
+        <button class="btn" type="button" id="ed-bg">Use as Dashboard background</button>
+        <button class="btn danger" type="button" id="ed-delete" hidden>Delete this copy</button>
+      </div>
+      <p class="sub" id="ed-msg"></p>
+    </aside>
+  </div>
+  <script type="module" src="gallery.js"></script>
+  <script type="module" src="boxes.js"></script>
+</body>
+</html>

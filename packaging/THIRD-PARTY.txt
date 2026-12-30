@@ -1,0 +1,206 @@
+Third-party parts of VerseLink
+===========================================
+
+ONNX Runtime 1.29.0 (onnxruntime and onnxruntime_providers_shared: .dll on Windows, .so on Linux)
+  Copyright (c) Microsoft Corporation. MIT License: see onnxruntime-LICENSE.txt
+  and onnxruntime-ThirdPartyNotices.txt. The app turns ONNX Runtime's telemetry off.
+
+Kokoro-82M neural voice (downloaded once from the Copilot page, not included in this zip)
+  https://huggingface.co/hexgrad/Kokoro-82M  Apache License 2.0
+  ONNX export and voice pack: https://github.com/thewh1teagle/kokoro-onnx (MIT)
+
+Moonshine tiny speech recogniser (downloaded once from the Copilot page, not included)
+  Copyright (c) 2024 Useful Sensors, MIT License. ONNX export by k2-fsa/sherpa-onnx (Apache-2.0).
+
+Parakeet TDT 0.6B v2 speech recogniser by NVIDIA (optional, downloaded only when you ask for it, not included)
+  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2  Creative Commons Attribution 4.0 International
+  (https://creativecommons.org/licenses/by/4.0/). Changed: converted to ONNX and made smaller (int8) by
+  k2-fsa/sherpa-onnx (Apache-2.0). NVIDIA does not endorse this app.
+
+Nemotron Speech Streaming EN 0.6B speech recogniser by NVIDIA (optional, downloaded only when you ask, not included)
+  https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b
+  Licensed by NVIDIA Corporation under the NVIDIA Open Model License. Converted to ONNX and made smaller
+  (int8) by k2-fsa/sherpa-onnx (Apache-2.0).
+
+llama.cpp b13644 (runs the optional local AI; downloaded from GitHub only when you ask for it)
+  https://github.com/ggml-org/llama.cpp  MIT License, Copyright (c) 2023-2026 The ggml authors
+  Its Windows build includes LLVM's OpenMP runtime (Apache License 2.0 with LLVM Exceptions); that
+  licence is kept beside it. It runs as its own program and is not part of this zip.
+
+Qwen3.5 0.8B by Alibaba (Qwen) and Gemma 4 E2B by Google (optional local AI models, not included)
+  Apache License 2.0. Unmodified GGUF files (quantised by Unsloth) from https://hub.docker.com/r/ai/qwen3.5
+  and https://hub.docker.com/r/ai/gemma4, each checked against a fixed SHA-256.
+
+cpal (microphone input, sound on Linux)  Apache License 2.0
+
+Linux only
+  x11rb (push-to-talk key)  MIT OR Apache-2.0
+  Used as separate shared libraries: WebKitGTK (LGPL-2.1 and BSD), GTK 3, GLib and GStreamer (LGPL-2.1),
+  gtk-layer-shell (LGPL-3.0 and MIT), libayatana-appindicator (LGPL-2.1 or 3, GPL-3 tools not used).
+  The Arch package uses your system's copies. The AppImage carries copies; their licences and where
+  to get their source are in it, in usr/share/licenses/bundled (--appimage-extract shows them).
+  You may replace any of them with your own build.
+  AppImage runtime  MIT License, https://github.com/AppImage/type2-runtime
+
+arboard (clipboard, read only when you press a location button)  MIT OR Apache-2.0
+
+misaki-rs (English text to phonemes, built into the app)  MIT License
+  Port of hexgrad/misaki (Apache License 2.0). No espeak-ng is used.
+
+Rajdhani and Share Tech Mono fonts: SIL Open Font License, see OFL-*.txt.
+
+UEX (https://uexcorp.space) - trade and ore data on the Trade and Mining pages
+  Powered by the UEX API (https://uexcorp.space/api). Data reported by the UEX community.
+  Fetched only for what the player picks or types; no game telemetry is sent.
+  The ship sizes on the Engineering page (length, width, height) also come from UEX, with gaps
+  filled from the Star Citizen Wiki (https://starcitizen.tools). They are built into the app.
+
+Star Citizen Wiki API (https://api.star-citizen.wiki) - standard weapons per ship,
+  and the quantum height of each planet and moon
+  How many guns, turrets, racks and tools each ship has as standard, and on which area of the
+  ship. Only these counts and areas are built into the app; it never contacts the site.
+
+three.js 0.187.0 (https://threejs.org) - draws the hologram head on the copilot overlay
+  MIT License, Copyright 2010-2026 three.js authors. Full text in web/vendor/three-LICENSE.txt
+  (served by the app at /vendor/three-LICENSE.txt). The head itself is our own design.
+
+"Infinite, 3D Head Scan" by Lee Perry-Smith - the shape of the copilot's hologram head
+  Licensed under Creative Commons Attribution 3.0 Unported
+  (https://creativecommons.org/licenses/by/3.0/). Based on a work at www.triplegangers.com;
+  more at http://www.ir-ltd.net/. Taken from the copy shipped with the three.js examples.
+  Changed: shoulders and the inside of the mouth removed, turned into points with our own
+  detail, jaw and lip values (web/vendor/head-points.bin, made by tools/make_head_points.py).
+  Full notice in web/vendor/head-LICENSE.txt.
+
+rqrr 0.10.1 (https://github.com/WanzenBug/rqrr) - reads QR codes from pictures of shared spots
+  MIT or Apache License 2.0. Based on quirc by Daniel Beer (ISC License). Runs on this PC only.
+
+  rqrr, MIT License:
+  Copyright 2019 Moritz Wanzenböck <moritz@wanzenbug.xyz>
+  
+  Permission is hereby granted, free of charge, to any person obtaining
+  a copy of this software and associated documentation files (the
+  "Software"), to deal in the Software without restriction, including
+  without limitation the rights to use, copy, modify, merge, publish,
+  distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject
+  to the following conditions:
+  
+  The above copyright notice and this permission notice shall be included
+  in all copies or substantial portions of the Software.
+  
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+  OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+  quirc, ISC License:
+  quirc -- QR-code recognition library
+  Copyright (C) 2010-2012 Daniel Beer <dlbeer@gmail.com>
+  
+  ISC License
+  ===========
+  
+  Permission to use, copy, modify, and/or distribute this software for
+  any purpose with or without fee is hereby granted, provided that the
+  above copyright notice and this permission notice appear in all
+  copies.
+  
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL
+  WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED
+  WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+  AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+  DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+  PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+  TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+  PERFORMANCE OF THIS SOFTWARE.
+
+lru 0.16.4 (used by rqrr), MIT License:
+  MIT License
+  
+  Copyright (c) 2016 Jerome Froelich
+  
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+  
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+  
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
+songbird 0.6.1 (https://github.com/serenity-rs/songbird) - the Discord bot's voice connection (Squad radio)
+  With small changes for VerseLink.
+  ISC License, Copyright (c) the songbird contributors
+
+  Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is
+  hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE
+  INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+  DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+  CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+  It uses davey (MIT) and OpenMLS (MIT) for Discord's end-to-end encryption, serenity-voice-model and discortp
+  (ISC), tokio-tungstenite (MIT), and, unmodified, Symphonia (https://github.com/pdeljanov/Symphonia) and hpke-rs
+  (https://github.com/cryspen/hpke-rs), both Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/): their
+  source code is at those addresses.
+
+Opus audio codec (libopus, https://opus-codec.org) - sound sent to Discord
+  Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,
+                      Jean-Marc Valin, Timothy B. Terriberry,
+                      CSIRO, Gregory Maxwell, Mark Borgerding,
+                      Erik de Castro Lopo, Mozilla, Amazon
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions
+  are met:
+
+  - Redistributions of source code must retain the above copyright
+  notice, this list of conditions and the following disclaimer.
+
+  - Redistributions in binary form must reproduce the above copyright
+  notice, this list of conditions and the following disclaimer in the
+  documentation and/or other materials provided with the distribution.
+
+  - Neither the name of Internet Society, IETF or IETF Trust, nor the
+  names of specific contributors, may be used to endorse or promote
+  products derived from this software without specific prior written
+  permission.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+  A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+  OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+  LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+  Opus is subject to the royalty-free patent licenses which are
+  specified at:
+
+  Xiph.Org Foundation:
+  https://datatracker.ietf.org/ipr/1524/
+
+  Microsoft Corporation:
+  https://datatracker.ietf.org/ipr/1914/
+
+  Broadcom Corporation:
+  https://datatracker.ietf.org/ipr/1526/

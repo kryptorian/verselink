@@ -1,0 +1,543 @@
+# Radio lines for the roleplay cards (roleplay.rs). All written by us.
+# A section is "@part id"; each line starts with the character it belongs to:
+#   S soldier, M smuggler, R rescue pilot, H hauler, E explorer,
+#   O how to act a character the player made up (they get the soldier's lines).
+# {words in brackets} are filled in; a line whose value isn't known is left out, so every section
+# needs one line per character without {place}, {dest}, {good}, {side}, {tail}, {hull} or {oxygen}.
+# A line that starts with ~ is only used when no other fits.
+# *stars* are shown in colour, and so are the filled-in values.
+
+@open lead
+S {lead}, {me}.
+M {led}, it's {two}.
+R {lead}, this is {two}.
+H {lead}, {me} here.
+E {lead}, {me} calling.
+
+@open all
+S {all}, this is {me}.
+M {all}, {two} here.
+R {all}, this is {me}.
+H {all}, {me} on the radio.
+E {all}, {me} calling.
+
+@fact shield_gone
+S {Side} shield is *gone*, hull {hull}.
+S {Side} shield is *down*.
+S ~Lost a shield, one side is *open*.
+M Somebody just took my {side} shield *clean off*. Hull's at {hull#}.
+M My {side} shield has *left the party*.
+M ~One of my shields has *left the party*.
+R I'm hit but still with you. No {side} shield, hull {hull}.
+R ~I'm hit but still with you. One shield is *gone*.
+H They've *stripped* my {side} shield. Hull {hull}.
+H ~They've *stripped* one of my shields, and I'm no fighter.
+E My {side} shield just *dropped*, hull reads {hull}.
+E ~One of my shields just *dropped*.
+
+@fact shields_down
+S All shields *down*, hull {hull}.
+S All shields are *down*.
+M Shields are *gone*, all of them. Hull's at {hull#} and I liked this ship.
+M Shields are *gone*. It's just me and the paint now.
+R I've lost *all my shields*. Hull is holding at {hull}.
+R I've lost *all my shields*, but I'm still flying.
+H Shields are *flat*. Hull {hull}, and the hold is wide open to them.
+H Shields are *flat*. Next hit goes straight into the hold.
+E No shields left, *none*. Hull reads {hull}.
+E No shields left, *none*. Something out here really dislikes me.
+
+@fact hull_low
+S Hull is at {hull} and falling.
+S I'm taking hull damage, {hull} left.
+M Hull's at {hull#}. She's starting to rattle.
+M I'm down to {hull#} on the hull, and that's the cheap half.
+R My hull is down to {hull}. I'm all right for now.
+R Hull {hull}. We're bruised, not broken.
+H Hull's down to {hull}. This is coming out of my pay.
+H I'm at {hull} hull, and she's heavy to turn.
+E Hull reads {hull}. That's more damage than I like this far out.
+E Hull is down to {hull}. My instruments are complaining.
+
+@fact hull_critical
+S Hull *critical*, {hull}.
+S I'm at {hull} hull. One more hit and I'm out.
+M Hull's at {hull#}. I'm mostly holes.
+M I've got {hull#} left on the hull and one good idea, which is leaving.
+R Hull is *critical*, {hull}. I'm staying calm, please do the same.
+R I'm down to {hull} hull. I may have to eject.
+H Hull {hull}. She's *coming apart* on me.
+H We're at {hull}. Forget the cargo, I want to live.
+E Hull reads {hull}. This could be the end of the survey.
+E I'm at {hull} hull and *losing her*.
+
+@fact missile
+S *Missile* inbound, going defensive.
+S *Missile* on me. Breaking hard.
+M There's a *missile* with my name on it.
+M *Missile!* And I didn't even order anything.
+R *Missile* on me. I'm breaking away from the group.
+R *Missile* inbound. Everyone keep clear of me.
+H *Missile!* This thing doesn't dodge.
+H *Missile* on me, and I turn like a warehouse.
+E I have a *missile* tracking me.
+E That's a *missile*. I came here to look at rocks.
+
+@fact fire
+S *Taking fire*, engaging.
+S Contact. I'm *taking fire*.
+M Someone's *shooting at me*, and I haven't even cheated them yet.
+M I'm *being shot at*. Could be anyone, really.
+R I'm *under fire*. No injuries yet.
+R We're *taking fire*. Stay with me.
+H I'm *under fire* with a job on the clock.
+H Somebody is *shooting* at an honest hauler.
+E I'm *being fired on*. They don't want visitors.
+E Shots *incoming*. So this area is taken.
+
+@fact shields_back
+S Shields are *back up*, hull {hull}. Still in this.
+S Shields *restored*. Back in the fight.
+M Shields are *back*. Who wants another go?
+M She's got her *shields back*, and her good mood.
+R My shields are *back up*. I can cover you again.
+R Shields have *recovered*. I'm with you.
+H Shields are *back up*. Still on schedule, just about.
+H Shields *recovered*. The hold is safe again.
+E Shields are *back up*. Carrying on.
+E Shields have *recovered*. I'd still like to move on.
+
+@fact fuel_low
+S Hydrogen at {fuel} near {place}.
+S Hydrogen is at {fuel}.
+M I'm down to {fuel#} percent hydrogen, which is mostly hope.
+M Hydrogen's at {fuel}. Somebody forgot to fill up. It was me.
+R Hydrogen is down to {fuel}. I can wait, but not for long.
+R I'm at {fuel} hydrogen near {place}.
+H Hydrogen's at {fuel}, and I'm still loaded.
+H I'm on {fuel} hydrogen near {place}. Should have topped up.
+E Hydrogen reads {fuel}. I went one ridge too far.
+E I'm at {fuel} hydrogen near {place}, a long way from a pump.
+
+@fact qfuel_low
+S Quantum fuel at {qfuel}. I can't make a long jump.
+S Quantum fuel is down to {qfuel}.
+M Quantum tank's at {qfuel#} percent. I'm not running away from anyone today.
+M Quantum fuel's at {qfuel}. The getaway will be a short one.
+R Quantum fuel is at {qfuel}. I may not reach the next call.
+R I'm down to {qfuel} quantum fuel.
+H Quantum fuel's at {qfuel}. That won't get this load home.
+H I'm on {qfuel} quantum fuel. Delivery may slip.
+E Quantum fuel reads {qfuel}. The next system will have to wait.
+E I'm at {qfuel} quantum fuel, so no more detours.
+
+@fact jump
+S Quantum to {dest}, on my way.
+S Going to quantum now.
+M Off to {dest}. If anyone asks, I was never here.
+M Jumping now. Try to keep up.
+R I'm jumping to {dest}. Hold on, help is moving.
+R Going to quantum now. See you on the other side.
+H Rolling out for {dest}.
+H Spooled and gone. See you at the other end.
+E Jumping to {dest}. Let's see what's there.
+E Going to quantum. New sky in a moment.
+
+@fact arrived
+S Out of quantum at {dest}, {good}.
+S Out of quantum, on station.
+M I'm at {dest}, early and innocent.
+M Out of quantum. Nobody followed me, probably.
+R I've arrived at {dest}, {good}.
+R Out of quantum and on scene.
+H Made it to {dest}, load and all.
+H Out of quantum. That's the long part done.
+E I'm at {dest}. What a view.
+E Out of quantum. Starting to look around.
+
+@fact landed
+S Touchdown at {place}.
+S I'm down and secure.
+M Wheels down at {place}. Keep the engine warm.
+M I'm down. Let's make this quick.
+R I've landed at {place}. Doors opening.
+R I'm on the ground and ready to help.
+H Parked at {place}.
+H I'm down. Time to move some boxes.
+E I've set down at {place}. Going for a walk.
+E I'm on the ground. Boots next.
+
+@fact takeoff
+S Lifting off from {place}.
+S I'm airborne.
+M Leaving {place} before anyone counts the crates.
+M I'm up. We were never here.
+R I'm off the ground, heading out.
+R Airborne from {place}. Next call, please.
+H Rolling out of {place}.
+H I'm up, and she's heavy.
+E Leaving {place}. Notes taken.
+E I'm airborne again. On to the next one.
+
+@fact done
+S Job is done, *all {done}* objectives.
+S Contract *complete*.
+M That's the job *finished*, and nobody's chasing me.
+M *All done*. Now for the part where we get paid.
+R We're *done* here. Everyone did well.
+R That's the job *complete*. Thank you, all of you.
+H Contract's *closed*, *all {done}* objectives.
+H *Delivered and done*. Signed for and everything.
+E That's the job *done*. One more for the logbook.
+E Contract *complete*. On to somewhere new.
+
+@fact down
+S I'm *down* near {place}.
+S I'm *down*, can't move.
+M I'm on the floor near {place}. It's not as comfy as it looks.
+M I'm *down*. Tell my creditors nothing.
+R I'm *hurt* and I can't get up. Near {place}.
+R I'm *down*. For once the medic needs a medic.
+H I'm *down* near {place}. Leave the cargo.
+H I'm *down*. Didn't sign up for this.
+E I'm *down* near {place}. The ground here is not friendly.
+E I've *fallen* and I can't get up.
+
+@fact hurt
+S I'm wounded, health {health}.
+S I'm hit. Health is at {health}.
+M I'm leaking a bit. Health's at {health#}.
+M I'm at {health}, and it's my good side too.
+R I'm injured, {health}. I've treated worse.
+R I need treatment. I'm at {health}.
+H I'm hurt, {health} left in me.
+H Took a bad one. I'm at {health}.
+E I'm injured, my suit reads {health}.
+E I'm hurt, {health}. The trail got rough.
+
+@fact oxygen_low
+S Oxygen at {oxygen}.
+S I'm running *out of air*.
+M I'm down to {oxygen#} percent oxygen. Talking less from now on.
+M I'm nearly *out of air*. That's new, for me.
+R My oxygen is at {oxygen}. I'm breathing slowly.
+R I'm *low on oxygen*. I'm staying calm.
+H Oxygen's at {oxygen} and I'm a long walk from the ship.
+H I'm *short on air* out here.
+E My suit reads {oxygen} oxygen. I stayed out too long.
+E I'm *low on oxygen*. One more photo was one too many.
+
+@fact back
+S I'm *back*. Fit for duty.
+M I'm *back*. New suit, same debts.
+R I'm *back* on my feet. Who needs me?
+H I'm *back*. What did I miss?
+E I'm *back*. Let's try that again, slower.
+
+@fact status
+S Hull {hull}, shields {shield}, hydrogen {fuel}.
+S Hull {hull}, hydrogen {fuel}. Near {place}.
+S On foot, health {health}.
+S ~Nothing to report.
+M Hull's {hull#}, shields {shield#}, and I've got {fuel#} percent in the tank. I've had worse Mondays.
+M Hull's at {hull#}, fuel's at {fuel#}. She'll do.
+M I'm on foot at {health}, and I need a drink.
+M ~All quiet, which worries me.
+R Hull {hull}, shields {shield}, fuel {fuel}. Ready when you need me.
+R I'm at {hull} hull with {fuel} hydrogen. Standing by.
+R I'm on foot and doing fine, {health}.
+R ~I'm here and ready.
+H Hull {hull}, shields {shield}, hydrogen {fuel}. Still rolling.
+H Hull {hull}, fuel {fuel}. Nothing broken I didn't break.
+H Out of the cab, {health} healthy.
+H ~Still here, still working.
+E Hull {hull}, shields {shield}, hydrogen {fuel}. Good for a few more stops.
+E I'm near {place}, hull {hull}, hydrogen {fuel}.
+E On foot, suit reads {health}. Lovely out here.
+E ~All fine here. Still looking around.
+
+@ask cover
+S I need cover {tail}.
+S Request cover, now.
+M Fancy watching my back?
+M I could really use a friend right now.
+R Please stay close to me.
+R I need someone to cover me, please.
+H I need an escort in here.
+H Somebody cover me, I'll owe you.
+E I need cover to get out of here.
+E Could someone come and help me?
+
+@ask fuel
+S Request a refuel.
+S I need a tanker at my position.
+M Anyone selling fuel? Or giving it away?
+M I'll trade a favour for a tank of fuel.
+R Could someone bring fuel, please?
+R I need a refuel so I can keep flying.
+H Can I get a refuel? I'll pay fair.
+H I need fuel, or this load stays here.
+E Can someone bring me fuel?
+E I need a refuel to get home.
+
+@ask medic
+S Send a medic.
+S Request medic at my position.
+M A medic would be lovely. Discreet, if possible.
+M Got a medic who takes promises?
+R Please send a medic to me.
+R I need a medic here.
+H Get me a medic, will you?
+H I need a medic more than I need this job.
+E I need a medic. I'll describe the way.
+E Please send a medic.
+
+@ask air
+S I need a pickup, fast.
+S Request pickup at my position.
+M Somebody come and get me, quickly.
+M A ride would be nice, before I turn blue.
+R Please come and pick me up.
+R I need a pickup soon.
+H Can someone pick me up, quick?
+H I need a lift back, right now.
+E I need a pickup. Follow my marker.
+E Could someone come and collect me?
+
+@ask company
+S Request a wingman.
+S I could use a second ship here.
+M I could use some company. The trustworthy kind.
+M Anyone bored enough to join me?
+R Could someone fly with me for this one?
+R I'd feel better with a second ship here.
+H I'd like an escort for the next leg.
+H Could use some company on this run.
+E Anyone want to come and see this?
+E I'd like a second pair of eyes here.
+
+@order breakoff
+S Break off and form up on me.
+S Disengage. Regroup on me.
+M Everybody out, we're done here. Follow me.
+M Time to leave, people. On me.
+R Break off, all of you. Come back to me.
+R Please disengage. Nobody gets left behind.
+H Drop it and run. Form up on me.
+H Break off. No cargo is worth this.
+E Break off and follow me out.
+E Everyone turn around. Form up on me.
+
+@order fight
+S Form up and cover {tail}.
+S Weapons hot. Form up on me.
+M On me. Let's show them some manners.
+M Pick one and make them regret it.
+R Stay together and cover each other.
+R Close up. Watch the one next to you.
+H Get between me and them.
+H Stay tight on me, and keep them off.
+E Stay close and cover each other.
+E Close in on me. We leave together.
+
+@order spread
+S Spread out. Watch for the next one.
+S Scatter, and give it room.
+M Spread out. No sense in sharing it.
+M Give me room, lots of room.
+R Everyone keep your distance from me.
+R Spread out and stay safe.
+H Get clear of me, now.
+H Spread out, give me room to turn.
+E Spread out, and keep moving.
+E Open up the formation, quickly.
+
+@order hold
+S Hold position and stand by.
+S Slow down and hold on me.
+M Nobody wander off. Wait for me.
+M Hold here, and look innocent.
+R Hold here, please, and wait for me.
+R Everyone wait here with me.
+H Hold up. We go when I go.
+H Hold here till I'm sorted.
+E Hold here a moment.
+E Let's stop here and wait.
+
+@order onme
+S Form up on me.
+S Form up and stand by for the next leg.
+M On me, and act natural.
+M Follow me. I know a way, probably.
+R Form up with me, please.
+R Stay with me, everyone.
+H Fall in behind me.
+H Line up, we've got a schedule.
+E Follow me, and keep your eyes open.
+E Form up. Let's go and look.
+
+@order tome
+S Secure my position.
+S On my position, now.
+M Come and get me, and bring everyone.
+M Everybody to me. Quietly.
+R Come to me, and watch yourselves.
+R Come to my position, carefully.
+H Get over to me, all of you.
+H Forget the job. Come to me.
+E Come to my position. Watch your step.
+E Everyone to me, please.
+
+@close fight
+S Still in it.
+S Holding.
+M Never a dull day.
+M This is why I charge extra.
+R I'm still with you.
+R Keep an eye on each other.
+H I'll live, I think.
+H Somebody remember this on payday.
+E Staying on course for now.
+E Still flying.
+
+@close trouble
+S Will advise.
+S I'll manage for now.
+M I'll think of something. I usually do.
+M Nobody panic. That's my job.
+R I'll keep you posted.
+R I'm all right for now.
+H I'll limp on for now.
+H Just so you know.
+E Noted in the log.
+E I'll keep you posted.
+
+@close calm
+S Ready for tasking.
+S Standing by.
+M What's next, and what does it pay?
+M Your move.
+R Who needs help?
+R Ready when you are.
+H Where do you want me?
+H Ready for the next load.
+E Anything you want me to look at?
+E I'll report what I find.
+
+@close win
+S Heading home.
+S Good work, everyone.
+M First round's on somebody else.
+M Pleasure doing business.
+R Let's all get home safe.
+R I'm proud of this crew.
+H Same again tomorrow?
+H Let's go and get paid.
+E I'll write this one down.
+E Where to next?
+
+@chat any
+S {lead}, {me}. Radio check. Say something, anything.
+S {led}, {two}. How long have you been flying these things?
+S {lead}, {me}. Sector's quiet. I don't trust quiet.
+S {led}, {two}. When this is over I'm sleeping for a week.
+M {led}, it's {two}. Too quiet out here. Who owes me a drink from the last run?
+M {led}, it's {two}. If you could rob one place and get away with it, which one?
+M {led}, {two}. I once lost a ship at cards. Remind me to tell you.
+M {led}, {two}. Do you ever name your ship after someone you owe money?
+R {lead}, this is {two}. Just checking on you. Have you eaten?
+R {led}, {two}. Best rescue you ever saw, go.
+R {lead}, this is {two}. It's quiet, and quiet is good. How is everyone?
+R {led}, {two}. Tell me something nice about where you grew up.
+H {lead}, {me} here. Long haul today. Anyone know a good story?
+H {led}, {two}. What's the strangest thing you ever carried?
+H {lead}, {me} here. Station food or ration bars? Think carefully.
+H {led}, {two}. My back hurts and we're in zero g. Explain that.
+E {lead}, {me} calling. Look out your window for a second. Worth it, right?
+E {led}, {two}. If you could name a moon, what would you call it?
+E {lead}, {me} calling. How far out have you ever been?
+E {led}, {two}. I keep a list of the best sunsets. This is top five.
+
+@tip fight
+O Play it big. The bad moment is theirs too.
+O Their first thought first, the facts after it.
+S Clipped and quick. Breathe out before the last sentence.
+S Keep it flat. Speed says it's bad, not volume.
+M Amused, as if it happens every week.
+M Talk over the noise, then laugh once.
+R Warm and steady. Keep everyone else calm.
+R Speak slower than you want to.
+H Annoyed more than scared.
+H Sound like you're wrestling the stick.
+E Surprised first, then focused.
+E Quick and a little out of breath.
+
+@tip trouble
+O How would they take bad news? Start there.
+O Say their line slowly, the number clearly.
+S Matter of fact. Read the number clearly.
+S Dry and even, like a form being filled in.
+M A little embarrassed, then charming.
+M Say it like it was the plan all along.
+R Honest and calm. You trust them to help.
+R Soft voice, clear number.
+H Tired sigh first, then the news.
+H Grumble the first half, ask nicely after.
+E A bit guilty. You did stay too long.
+E Thoughtful, like reading from an instrument.
+
+@tip calm
+O Settle into their voice. Nothing hurries you.
+O Make the last words sound like only they would say them.
+S Calm and level. You have done this a hundred times.
+S Short pause after the callsign.
+M Relaxed, one hand on the stick.
+M Say it with a grin.
+R Friendly, like walking into a room.
+R Gentle and clear.
+H Easy pace, no hurry in your voice.
+H Like a driver at a truck stop.
+E Quiet wonder. Leave a pause after the place.
+E Curious, already looking at something else.
+
+@tip win
+O Let them enjoy it, in their own way.
+O End on their words, then stop.
+S Let the relief show, just a little.
+S One breath, then say it.
+M Smug. You earned it.
+M Rub your hands together while you talk.
+R Smile while you say it.
+R Thank them by name if you can.
+H Big sigh, then cheerful.
+H Sound like the engine just went off.
+E Pleased and a little tired.
+E Say it like the last line of a diary.
+
+@tip hurt
+O Weak voice, same character.
+O Fewer breaths, more pauses.
+S Short breaths. Leave a gap before the last sentence.
+S Force the words out, one at a time.
+M Joke first, then let the pain through.
+M Laugh, then cough.
+R Very calm. You know exactly how bad it is.
+R Whisper the last words.
+H Grunt, then speak.
+H Slow and heavy, like lifting something.
+E Shaky, but describe it carefully.
+E Look around between the sentences.
+
+@tip chat
+O Stay in character, even when nothing happens.
+O Talk like they would to an old friend.
+S Drop the callsign voice. You're just bored.
+S Lean back and take your time.
+M Lean back. Let them guess if it's true.
+M Low voice, like a secret.
+R Mean it. Wait for the answer.
+R Soft and friendly.
+H Slow talk for a slow road.
+H Yawn first if you like.
+E Dreamy, half to yourself.
+E Look out of the window while you talk.

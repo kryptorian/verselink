@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tablet · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Tablet</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/" class="on">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+  <main class="cop">
+      <div class="cop-col">
+        <section class="card">
+          <div class="card-head"><span class="eyebrow">Tablet access</span><span class="chip" id="state-chip">Off</span></div>
+          <p class="sub">Use a tablet or phone on your home Wi-Fi as a touch panel: it opens the Dashboard, Trip, Engineering and Vitals pages in its browser, and each tap on a control presses that one control in the game.</p>
+          <label class="check"><input type="checkbox" id="enabled"> Let paired devices on my home network open the dashboard</label>
+          <p class="sub">Off by default. Only devices with a home-network address can connect (Wi-Fi, cable, or your own Tailscale network), and each one must be paired once with the code below. Nothing is sent to the internet.</p>
+          <p id="msg" class="reply"></p>
+        </section>
+
+        <section class="card" id="connect-card" hidden>
+          <div class="card-head"><span class="eyebrow">Connect a tablet</span></div>
+          <ol class="sub">
+            <li>Put the tablet on the same Wi-Fi as this PC.</li>
+            <li>Scan the QR code with the tablet's camera, or open this address in its browser:</li>
+          </ol>
+          <div id="urls"></div>
+          <p class="sub">Then type this pairing code on the tablet (the QR code fills it in for you):</p>
+          <div class="tablet-code" id="code">––––––</div>
+          <div class="inline-form"><button class="btn small" type="button" id="new-code">New code</button></div>
+          <p class="sub">A code works once; the next device gets a new one. After 5 wrong codes pairing pauses for a minute.</p>
+          <details class="sub">
+            <summary>The tablet can't open the page?</summary>
+            <ul>
+              <li class="linux-only">If you use a firewall (ufw, firewalld), allow the port shown above from your home network.</li>
+              <li class="win-only">The first time tablet access turns on, Windows may ask whether to let "VerseLink" use the network: tick <b>Private networks</b> and press Allow.</li>
+              <li class="win-only">If you missed it: Windows Security › Firewall &amp; network protection › Allow an app through firewall, and tick Private for VerseLink.</li>
+              <li class="win-only">Your Wi-Fi in Windows should be set to <b>Private network</b> (Settings › Network &amp; internet › Wi-Fi › your network).</li>
+              <li>Guest Wi-Fi networks often keep devices apart; use your main network.</li>
+            </ul>
+          </details>
+          <label class="field-inline">Port <input type="number" id="port" min="1024" max="65535" style="width:110px"></label>
+          <button class="btn small" type="button" id="port-save">Use this port</button>
+        </section>
+      </div>
+
+      <div class="cop-col">
+        <section class="card" id="qr-card" hidden>
+          <div class="card-head"><span class="eyebrow">Scan with the tablet</span></div>
+          <div class="tablet-qr" id="qr"></div>
+          <p class="sub" id="qr-url"></p>
+        </section>
+        <section class="card">
+          <div class="card-head"><span class="eyebrow">Paired devices</span></div>
+          <ul class="tablet-devices" id="devices"></ul>
+          <p class="sub" id="no-devices">No devices paired yet.</p>
+          <div class="inline-form"><button class="btn small ghost-plain" type="button" id="remove-all" hidden>Remove all</button></div>
+          <p class="sub">A removed device must be paired again with a new code.</p>
+        </section>
+      </div>
+  </main>
+  <script type="module" src="tablet.js"></script>
+</body>
+</html>

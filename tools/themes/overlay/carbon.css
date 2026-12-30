@@ -1,0 +1,12 @@
+/* Tactical Carbon overlays: graphite weave, chevron cuts, white text, signal red bars. */
+:root { --accent: #9cc7ff; --text: #ffffff; --muted: #a9b2be; --bad: #ff4d5e; --warn: #ffb02e; --good: #56e39f; }
+body.box #root > .panel { border-color: rgba(220, 230, 240, .26); clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 18px 100%, 0 calc(100% - 18px));
+  background: repeating-linear-gradient(45deg, rgba(255, 255, 255, .035) 0 3px, transparent 3px 6px), rgba(17, 19, 23, .86); }
+body.box #root > .panel::before { top: 0; left: 0; right: auto; width: 60px; height: 3px; border: 0; background: #ff3b4e; }
+body.box #root > .panel::after { bottom: 0; right: 0; left: auto; width: 34px; height: 3px; border: 0; background: #ff3b4e; }
+.title, .bubble .who { color: #ffffff; }
+.bubble { border-color: rgba(220, 230, 240, .3); border-left: 4px solid #ff3b4e; background: rgba(17, 19, 23, .92); clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%); }
+.trip-rail i { background: #eef1f5; }
+.trip-ship { filter: drop-shadow(0 0 5px #ff3b4e); }
+.drone .shell { fill: rgba(17, 19, 23, .94); stroke: #eef1f5; }
+.drone .orbit { fill: #ff3b4e; }

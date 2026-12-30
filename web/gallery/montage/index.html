@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Montage · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="montage.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Montage</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/" class="on">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+  </header>
+  <main class="mo">
+    <section class="card mo-pick">
+      <div class="card-head"><span class="eyebrow">Your clips</span><span class="chip info" id="count"></span><a class="btn small" href="/gallery/">Back to the Gallery</a></div>
+      <p class="sub">Videos your recorder saved, newest first. The kills you called out are marked in them. Tick the clips you want.</p>
+      <p class="sub" id="empty" hidden>No videos found. Save one with your recorder in the game, and check the video folder in the <a href="/gallery/">Gallery</a>.</p>
+      <div id="clips" class="mo-clips"></div>
+    </section>
+
+    <div class="mo-side">
+      <section class="card" id="edit" hidden>
+        <div class="card-head"><span class="eyebrow" id="edit-name"></span></div>
+        <video id="look" controls playsinline preload="metadata"></video>
+        <div class="mo-line" id="line" aria-hidden="true"></div>
+        <div class="mo-row"><button class="btn small primary" type="button" id="mark">Mark a kill here</button><span class="sub">No kill marked: the last 10 seconds are used.</span></div>
+        <div class="mo-marks" id="marks"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Your montage</span><span class="chip" id="sum"></span></div>
+        <div class="mo-form">
+          <label>Title at the start <input id="title" maxlength="60" autocomplete="off" placeholder="Leave empty for none"></label>
+          <label>Seconds before a kill <input id="before" type="number" min="1" max="30" step="1"></label>
+          <label>Seconds after <input id="after" type="number" min="0.5" max="15" step="0.5"></label>
+          <label>Order <select id="order"><option value="old">Oldest first</option><option value="new">Newest first</option><option value="best">Best streak last</option></select></label>
+          <label>Picture <select id="size"><option value="1080">1080p</option><option value="720">720p, smaller file</option></select></label>
+          <label>Your music <input id="music" type="file" accept="audio/*"></label>
+          <label>Game sound <input id="vol" type="range" min="0" max="1" step="0.05"></label>
+          <label>Music volume <input id="mvol" type="range" min="0" max="1" step="0.05"></label>
+        </div>
+        <div class="mo-checks"><label class="check"><input type="checkbox" id="words"> Streak words at each kill</label><label class="check"><input type="checkbox" id="counter"> Kill counter in the corner</label><label class="check"><input type="checkbox" id="end"> Totals at the end</label></div>
+        <canvas id="stage" width="1920" height="1080" hidden></canvas>
+        <progress id="bar" max="1" value="0" hidden></progress>
+        <div class="mo-row"><button class="btn primary" type="button" id="make" disabled>Make the montage</button><button class="btn ghost" type="button" id="stop" hidden>Stop</button></div>
+        <p class="sub" id="msg" role="status">It plays once from start to end while it's being made. Keep this window open and in view. Use only music you may share.</p>
+      </section>
+
+      <section class="card" id="made-box" hidden>
+        <div class="card-head"><span class="eyebrow">Finished</span><button class="btn small" type="button" id="folder">Open folder</button></div>
+        <video id="result" controls playsinline preload="metadata"></video>
+        <div id="made" class="mo-made"></div>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="montage.js"></script>
+</body>
+</html>

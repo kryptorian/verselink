@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Squad &amp; org status · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Squad &amp; org status</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/" class="on">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+  </header>
+
+  <main class="org">
+    <section class="card">
+      <div class="card-head"><span class="eyebrow">Your status</span></div>
+      <form id="status-form" class="org-form">
+        <label>Your handle<input id="name" maxlength="40" autocomplete="off" required></label>
+        <label>Org or squad name (shown as the poster)<input id="org" maxlength="60" autocomplete="off" placeholder="Org status"></label>
+        <div class="field"><span>What are you doing?</span><div id="activities" class="pills"></div></div>
+        <label>Note (optional)<textarea id="note" maxlength="300" rows="3" placeholder="e.g. Mining near Daymar, room for one more Prospector"></textarea></label>
+        <div class="row2">
+          <label>Your condition<select id="condition"></select></label>
+          <label>Looking for<select id="looking"></select></label>
+        </div>
+        <label>Meet at (optional)<input id="meet" maxlength="80" autocomplete="off" placeholder="e.g. Lorville Teasa Spaceport, hangar 04"></label>
+        <div class="field"><span>Share to</span>
+          <div class="share-to">
+            <label class="check"><input type="checkbox" id="to-squad" checked> Squad session <em id="squad-chip" class="chip"></em></label>
+            <label class="check"><input type="checkbox" id="to-discord"> Discord <em id="hook-chip" class="chip"></em></label>
+          </div>
+        </div>
+        <div class="row"><button class="btn primary" type="submit" id="post">Share status</button><span id="post-msg" class="sub"></span></div>
+      </form>
+      <p class="note">Everything is local until you share. You type or pick everything here, including your condition; the app never fills it in from the game. The Star Citizen developer licence keeps game telemetry on your PC, so location, ship and combat data are never sent to a squad or to Discord.</p>
+    </section>
+
+    <div class="org-side">
+      <section class="card" id="squad-card">
+        <div class="card-head"><span class="eyebrow">Squad session</span><span id="squad-role" class="chip"></span></div>
+
+        <div id="squad-none">
+          <p class="sub">Host a session and give friends the address and join code, or join someone else's. Only the status you share is visible to them.</p>
+          <form id="host-form" class="org-form">
+            <label>Session name<input id="squad-name" maxlength="60" placeholder="e.g. Friday mining op"></label>
+            <div class="row"><button class="btn" type="submit">Host session</button></div>
+          </form>
+          <form id="join-form" class="org-form">
+            <label>Host address<input id="join-address" autocomplete="off" placeholder="100.101.102.103:8643 or 192.168.1.20"></label>
+            <label>Join code<input id="join-code" autocomplete="off" maxlength="8" placeholder="8 letters"></label>
+            <div class="row"><button class="btn" type="submit">Join</button></div>
+          </form>
+        </div>
+
+        <div id="squad-on" hidden>
+          <div id="squad-title" class="ship-name"></div>
+          <div id="host-info" class="host-info" hidden>
+            <div><span class="tag">Join code</span><div id="squad-code" class="code"></div></div>
+            <div><span class="tag">Friends connect to</span><ul id="squad-addrs" class="addrs"></ul></div>
+          </div>
+          <div id="member-info" class="sub"></div>
+          <ul id="members" class="members"></ul>
+          <div class="row"><button class="btn" id="squad-leave" type="button">Leave</button></div>
+        </div>
+        <p id="squad-msg" class="pass-msg"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Squad radio</span><span class="chip info">Experimental</span></div>
+        <p class="sub">Say radio calls on Discord, one key press at a time, as yourself or by your bot. A command post can answer.</p>
+        <a class="btn small" href="/radio/">Open squad radio</a>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Discord preview</span></div>
+        <div class="preview">
+          <div id="pv-user" class="pv-user">Org status</div>
+          <div class="pv-embed" id="pv-embed">
+            <div id="pv-title" class="pv-title"></div>
+            <div id="pv-note" class="pv-note"></div>
+            <div id="pv-fields" class="pv-fields"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Discord webhook</span></div>
+        <p class="sub">In Discord: channel settings › Integrations › Webhooks › New Webhook › Copy Webhook URL. It's saved only in this app's config.json on your PC. Anyone with the URL can post to that channel, so keep it private.</p>
+        <form id="hook-form" class="org-form">
+          <input id="hook" type="password" autocomplete="off" placeholder="https://discord.com/api/webhooks/…">
+          <div class="row"><button class="btn" type="submit">Save</button><button class="btn" type="button" id="hook-clear">Remove</button><span id="hook-msg" class="sub"></span></div>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Your recent posts</span></div>
+        <ol id="history" class="jumps"><li class="empty">Nothing posted yet.</li></ol>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="org.js"></script>
+</body>
+</html>

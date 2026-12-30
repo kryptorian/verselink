@@ -1,0 +1,10 @@
+[package]
+name = "versedeck-oldname"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Opens VerseLink for shortcuts and updates that still use the app's old program names."
+
+[build-dependencies]
+tauri-winres = "0.3"

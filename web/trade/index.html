@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trade · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Trade</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/" class="on">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+  <main class="stats-page">
+    <section class="card">
+      <div class="card-head"><span class="eyebrow">Commodity prices</span><span class="chip" id="price-chip"></span></div>
+      <div class="inline-form tr-form">
+        <label class="field-inline">Commodity <input id="commodity" list="commodity-list" placeholder="Type a name, e.g. Laranite" autocomplete="off"></label>
+        <datalist id="commodity-list"></datalist>
+        <label class="field-inline">System <select id="system"><option value="">All systems</option></select></label>
+        <button class="btn small" type="button" id="price-go">Show prices</button>
+      </div>
+      <p class="sub" id="price-sum"></p>
+      <div class="st-two">
+        <div><div class="eyebrow">Where to buy (cheapest first)</div><div class="st-table-wrap"><table class="st-table" id="buy"></table></div></div>
+        <div><div class="eyebrow">Where to sell (best price first)</div><div class="st-table-wrap"><table class="st-table" id="sell"></table></div></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><span class="eyebrow">Sell my cargo</span><span class="chip" id="cargo-total"></span></div>
+      <p class="sub">The game doesn't tell the app what's in your hold, so list it here: commodity and SCU, one line each. You get the best places to sell, and the single stops that take most of it.</p>
+      <div id="cargo-lines"></div>
+      <div class="inline-form tr-form">
+        <button class="btn small" type="button" id="cargo-add">+ Add a line</button>
+        <label class="field-inline">System <select id="cargo-system"><option value="">All systems</option></select></label>
+        <button class="btn small primary" type="button" id="cargo-go">Where to sell</button>
+        <button class="btn small ghost-plain" type="button" id="cargo-clear">Clear</button>
+      </div>
+      <p class="sub" id="cargo-sum"></p>
+      <div class="eyebrow">Best single stops (sells the most of your cargo in one place)</div>
+      <div class="st-table-wrap"><table class="st-table" id="cargo-stops"></table></div>
+      <div class="eyebrow" style="margin-top:12px">Best place for each line</div>
+      <div class="st-table-wrap"><table class="st-table" id="cargo-each"></table></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><span class="eyebrow">Trade routes</span></div>
+      <p class="sub">Pick where you start, or a commodity, and how much your ship carries. Routes are sorted by profit for your load.</p>
+      <div class="inline-form tr-form">
+        <label class="field-inline">Start at <input id="origin" list="terminal-list" placeholder="Terminal, e.g. Port Tressler" autocomplete="off"></label>
+        <datalist id="terminal-list"></datalist>
+        <label class="field-inline">or commodity <input id="route-commodity" list="commodity-list" placeholder="Any" autocomplete="off"></label>
+        <label class="field-inline">Cargo (SCU) <input id="scu" type="number" min="1" max="100000" step="1" style="width:100px"></label>
+        <label class="field-inline">Budget (aUEC) <input id="budget" type="number" min="0" step="1000" style="width:130px" placeholder="no limit"></label>
+        <label class="check small-check"><input type="checkbox" id="same-system" checked> Stay in the same system (no jump-point trips)</label>
+        <button class="btn small primary" type="button" id="route-go">Find routes</button>
+      </div>
+      <p class="sub" id="route-sum"></p>
+      <div class="st-table-wrap"><table class="st-table" id="routes"></table></div>
+    </section>
+
+    <p class="note">Prices and routes come from <a href="https://uexcorp.space" target="_blank" rel="noopener noreferrer">UEX</a> (uexcorp.space), reported by players and updated about every hour, so they can be out of date or wrong. Only what you pick or type here is asked for; nothing from the game (your location, ship or cargo) is sent. UEX and this app are not affiliated with Cloud Imperium Games.</p>
+  </main>
+  <script type="module" src="trade.js"></script>
+</body>
+</html>

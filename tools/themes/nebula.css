@@ -1,0 +1,24 @@
+/* Theme: Deep Nebula — violet and teal gradient light, glowing neon edges that fade along the panel, thin rounded frames, a starfield behind. */
+:root { --bg: #07031a; --card: rgba(18, 10, 44, .78); --panel: rgba(18, 10, 44, .78); --line: rgba(160, 120, 255, .25);
+  --text: #f1e9ff; --muted: #a596cc; --dim: #7d6fab; --cyan: #3ff2d8; --amber: #ffb86b; --green: #6bffb8; --red: #ff5c8a;
+  --glow: 0 0 14px rgba(63, 242, 216, .5); --cut: 0px; }
+body { background:
+  radial-gradient(1px 1px at 10% 20%, #fff, transparent), radial-gradient(1px 1px at 30% 70%, #fff, transparent), radial-gradient(1px 1px at 55% 35%, #cfc, transparent),
+  radial-gradient(1px 1px at 75% 80%, #fff, transparent), radial-gradient(1.5px 1.5px at 88% 15%, #fff, transparent), radial-gradient(1px 1px at 45% 90%, #fff, transparent),
+  radial-gradient(ellipse 70% 50% at 20% 90%, rgba(63, 242, 216, .18), transparent 60%),
+  radial-gradient(ellipse 70% 60% at 85% 10%, rgba(170, 60, 255, .32), transparent 60%), #07031a !important; }
+body::after { display: none !important; }
+.card { clip-path: none !important; border-radius: 6px !important; border: 1px solid transparent !important;
+  background: linear-gradient(rgba(18, 10, 44, .85), rgba(18, 10, 44, .85)) padding-box, linear-gradient(135deg, rgba(63, 242, 216, .8), rgba(160, 90, 255, .5) 40%, rgba(255, 92, 138, .2) 80%, transparent) border-box !important;
+  box-shadow: 0 0 30px rgba(120, 60, 255, .15) !important; }
+.card::before, .card::after { display: none !important; }
+.eyebrow, .tag { background: linear-gradient(90deg, #3ff2d8, #b18cff); -webkit-background-clip: text; background-clip: text; color: transparent !important; text-shadow: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .7)); }
+.card-head .eyebrow::before, .panel-head .eyebrow::before { display: none !important; }
+.side-rail { background: rgba(14, 6, 36, .9) !important; border-left: 1px solid rgba(160, 120, 255, .25) !important; }
+.side-rail a.on { color: #3ff2d8 !important; border-right-color: #3ff2d8 !important; background: rgba(63, 242, 216, .08) !important; }
+.mode-seg .seg-btn.on { background: linear-gradient(90deg, #3ff2d8, #b18cff) !important; color: #120828 !important; }
+.ctl { border-radius: 6px; background: rgba(40, 24, 90, .35) !important; border-color: rgba(160, 120, 255, .2) !important; }
+.ctl.on { border-color: #3ff2d8 !important; box-shadow: 0 0 10px rgba(63, 242, 216, .25), inset 0 0 10px rgba(63, 242, 216, .1); }
+.pb i { background: linear-gradient(90deg, #b18cff, #3ff2d8) !important; border-radius: 3px; }
+.more-btn { border-radius: 6px; background: rgba(40, 24, 90, .3) !important; border-color: rgba(160, 120, 255, .2) !important; border-left-color: #3ff2d8 !important; }
+.tape-box, .hdg-tape, .bm-ecg, .d-heart canvas { border-radius: 6px; border-color: rgba(160, 120, 255, .3) !important; background: rgba(10, 4, 30, .6) !important; }

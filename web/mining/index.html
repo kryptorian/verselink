@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mining · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Mining</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/" class="on">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+  <main class="stats-page">
+    <div class="mn-tabs" role="tablist">
+      <button class="btn small" role="tab" data-tab="sig">Signature lookup</button>
+      <button class="btn small" role="tab" data-tab="break">Break calculator</button>
+      <button class="btn small" role="tab" data-tab="ores">Where ores are</button>
+      <button class="btn small" role="tab" data-tab="refinery">Refinery timers <span class="chip" id="ref-count"></span></button>
+      <button class="btn small" role="tab" data-tab="blueprints">Blueprints <span class="chip" id="bp-count"></span></button>
+    </div>
+
+    <section class="card mn-panel" data-panel="sig">
+      <div class="card-head"><span class="eyebrow">What's that signal?</span></div>
+      <p class="sub">Type the number your scan or radar shows. A signal is one rock's signature times how many rocks there are, so 9,510 is 3 Quantainium rocks.</p>
+      <div class="inline-form tr-form"><label class="field-inline">Signal <input id="rs" type="number" min="1" step="1" placeholder="e.g. 9510" style="width:160px"></label></div>
+      <ul class="st-records" id="rs-out"></ul>
+      <details class="sub" style="margin-top:12px"><summary>Signature table (edit if a patch changes it)</summary>
+        <p class="sub">Values for game patch 4.10. Each line: name, signature.</p>
+        <textarea id="rs-table" rows="12" style="width:100%;max-width:520px;font:13px var(--mono);background:#070a10;color:var(--text);border:1px solid var(--line)"></textarea>
+        <div class="inline-form"><button class="btn small" type="button" id="rs-save">Save table</button><button class="btn small ghost-plain" type="button" id="rs-default">Back to patch 4.10 values</button><span class="sub" id="rs-msg"></span></div>
+      </details>
+    </section>
+
+    <section class="card mn-panel" data-panel="break" hidden>
+      <div class="card-head"><span class="eyebrow">Can I break it?</span></div>
+      <p class="sub">Fill in the rock from your scan and your lasers. This is an estimate from a simple model: power left after the rock's resistance, against what its mass needs. Watch the green zone in game; if the result is often off for you, adjust "Power needed per kg".</p>
+      <div class="mn-grid">
+        <label class="field-inline">Rock mass (kg) <input id="b-mass" type="number" min="0" step="100"></label>
+        <label class="field-inline">Rock resistance (%) <input id="b-res" type="number" min="0" max="100" step="1"></label>
+        <label class="field-inline">Resistance change from modules and gadgets (%) <input id="b-resmod" type="number" step="1" placeholder="e.g. -30"></label>
+        <label class="field-inline">Laser power change from modules (%) <input id="b-powmod" type="number" step="1" placeholder="e.g. 25"></label>
+      </div>
+      <div class="eyebrow" style="margin-top:12px">Lasers on the rock</div>
+      <div id="b-lasers"></div>
+      <div class="inline-form"><button class="btn small" type="button" id="b-add">+ Add a laser (another ship)</button>
+        <label class="field-inline">Power needed per kg <input id="b-k" type="number" min="0.01" step="0.01" style="width:90px"></label></div>
+      <div class="mn-verdict" id="b-out"></div>
+    </section>
+
+    <section class="card mn-panel" data-panel="ores" hidden>
+      <div class="card-head"><span class="eyebrow">Where each ore is found</span></div>
+      <div class="inline-form tr-form"><label class="field-inline">Search <input id="ore-q" placeholder="Ore or place" autocomplete="off"></label><span class="sub" id="ore-msg"></span></div>
+      <div class="st-table-wrap" style="max-height:560px"><table class="st-table mn-ores" id="ores"></table></div>
+      <p class="note">Locations come from <a href="https://uexcorp.space" target="_blank" rel="noopener noreferrer">UEX</a> (uexcorp.space), reported by players; they can be incomplete after a patch.</p>
+    </section>
+
+    <section class="card mn-panel" data-panel="refinery" hidden>
+      <div class="card-head"><span class="eyebrow">Refinery jobs</span></div>
+      <p class="sub">Add a job when you start it at the refinery terminal. The copilot tells you when it's done, also while this page is closed (the app must be running).</p>
+      <form class="inline-form tr-form" id="ref-form">
+        <label class="field-inline">Station <input id="ref-station" list="ref-stations" placeholder="e.g. ARC-L1" autocomplete="off" required></label>
+        <datalist id="ref-stations"></datalist>
+        <label class="field-inline">Method <input id="ref-method" list="ref-methods" placeholder="optional" autocomplete="off"></label>
+        <datalist id="ref-methods"><option>Cormack</option><option>Dinyx Solventation</option><option>Electrostarolysis</option><option>Ferron Exchange</option><option>Gaskin Process</option><option>Kazen Winnowing</option><option>Pyrometric Chromalysis</option><option>Thermonatic Deposition</option><option>XCR Reaction</option></datalist>
+        <label class="field-inline">What <input id="ref-ores" placeholder="e.g. Quantainium 14 SCU" autocomplete="off"></label>
+        <span class="field-inline" style="white-space:nowrap">Ready in <input id="ref-h" type="number" min="0" max="500" placeholder="h" style="width:70px" aria-label="Hours"> h <input id="ref-m" type="number" min="0" max="59" placeholder="min" style="width:70px" aria-label="Minutes"> min</span>
+        <button class="btn small primary">Add job</button>
+      </form>
+      <ul class="mn-jobs" id="ref-list"></ul>
+    </section>
+
+    <section class="card mn-panel" data-panel="blueprints" hidden>
+      <div class="card-head"><span class="eyebrow">Blueprints you're hunting</span><span class="chip" id="bp-progress"></span></div>
+      <form class="inline-form tr-form" id="bp-form">
+        <label class="field-inline">Blueprint <input id="bp-name" placeholder="Name" autocomplete="off" required></label>
+        <label class="field-inline">Kind <select id="bp-kind"><option>Weapon</option><option>Armor</option><option>Ship component</option><option>Ship weapon</option><option>Tool or gadget</option><option>Other</option></select></label>
+        <label class="field-inline">Where to get it <input id="bp-where" placeholder="mission, place, vendor…" autocomplete="off"></label>
+        <label class="field-inline">Needs <input id="bp-needs" placeholder="materials, notes" autocomplete="off"></label>
+        <button class="btn small primary">Add</button>
+      </form>
+      <div class="inline-form tr-form"><label class="field-inline">Search <input id="bp-q" autocomplete="off"></label><label class="check small-check"><input type="checkbox" id="bp-hide"> Hide the ones I have</label></div>
+      <ul class="mn-bps" id="bp-list"></ul>
+      <p class="sub">Your own list, saved on this PC. Tick a blueprint when you have it.</p>
+    </section>
+  </main>
+  <script type="module" src="mining.js"></script>
+</body>
+</html>

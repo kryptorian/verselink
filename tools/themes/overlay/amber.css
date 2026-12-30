@@ -1,0 +1,15 @@
+/* Amber Cockpit overlays: a warm phosphor display with a bezel, corner bolts and scanlines.
+   Warnings are bright yellow, so they don't look like the normal amber. */
+:root { --accent: #ffb347; --text: #ffd9a0; --muted: #c99a5e; --bad: #ff5a3c; --warn: #fff04d; --good: #c6ff7a; }
+body.box #root > .panel { clip-path: none; border: 2px solid #4a3318; border-radius: 6px;
+  background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, .22) 2px 3px), radial-gradient(ellipse at 50% 40%, rgba(255, 150, 40, .10), transparent 75%), rgba(11, 8, 5, .84); box-shadow: inset 0 0 0 1px rgba(255, 170, 60, .28); }
+body.box #root > .panel::before, body.box #root > .panel::after { width: 6px; height: 6px; border: 0; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #8a6a3e, #2a1d10); }
+body.box #root > .panel::before { top: 5px; right: 5px; }
+body.box #root > .panel::after { bottom: 5px; left: 5px; }
+.title, .stat b, .trip-dest { text-shadow: 0 1px 3px #000, 0 0 8px rgba(255, 170, 60, .5); }
+.bubble { clip-path: none; border: 2px solid #6b4a20; border-radius: 6px; background: repeating-linear-gradient(transparent 0 2px, rgba(0, 0, 0, .22) 2px 3px), rgba(11, 8, 5, .9); }
+.trip-rail { height: 8px; }
+.trip-rail i { background: repeating-linear-gradient(90deg, #ffb347 0 6px, transparent 6px 8px); }
+.trip-ship { color: #ffde7a; }
+.drone .shell { fill: rgba(20, 13, 6, .92); }
+.navv-turn .nv-was { color: var(--warn); }

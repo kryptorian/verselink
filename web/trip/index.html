@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quantum trip · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <link rel="stylesheet" href="/map.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Quantum trip</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/" class="on">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+
+  <main>
+    <section class="card hero" id="hero" data-phase="idle">
+      <div class="hero-head">
+        <span id="qt-state" class="qt-state">Waiting for telemetry</span>
+        <span id="qt-hint" class="hint"></span>
+      </div>
+      <div class="qt-warp" aria-hidden="true"></div>
+
+      <div class="route">
+        <div class="end a">
+          <div class="tag">A · From</div>
+          <div id="from-name" class="place">—</div>
+          <div id="from-sub" class="sub"></div>
+        </div>
+        <div class="track">
+          <div class="rail"><i id="rail-fill"></i></div>
+          <div id="ship" class="ship" style="left:0%"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12 L21 12 M15 6 L21 12 L15 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+          <div id="pct" class="pct"></div>
+        </div>
+        <div class="end b">
+          <div class="tag">B · To</div>
+          <div id="to-name" class="place">—</div>
+          <div id="to-sub" class="sub"></div>
+        </div>
+      </div>
+
+      <div class="eta-row">
+        <div class="eta"><div class="tag">ETA</div><div id="eta" class="big">—</div><div id="arrive-at" class="sub"></div></div>
+        <dl class="stats">
+          <div><dt>Remaining</dt><dd id="remaining">—</dd></div>
+          <div><dt>Trip distance</dt><dd id="total">—</dd></div>
+          <div><dt>Speed</dt><dd id="speed">—</dd></div>
+        </dl>
+      </div>
+
+      <div id="qt-raw" class="qt-raw"></div>
+      <div class="prep" id="prep">
+        <div><span class="tag">Spool</span><div class="bar"><i id="spool"></i></div></div>
+        <div><span class="tag">Calibration</span><div class="bar"><i id="calib"></i></div></div>
+      </div>
+    </section>
+
+    <div class="cols">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Ship status</span><span id="ship-mode" class="chip"></span></div>
+        <div id="ship-name" class="ship-name">No ship</div>
+        <div id="ship-maker" class="sub"></div>
+        <div class="meters" id="meters">
+          <div class="meter" data-k="hull"><span>Hull</span><div class="bar"><i></i></div><b>—</b></div>
+          <div class="meter" data-k="shield"><span>Shields</span><div class="bar"><i></i></div><b>—</b></div>
+          <div class="meter" data-k="h2"><span>Hydrogen fuel</span><div class="bar"><i></i></div><b>—</b></div>
+          <div class="meter" data-k="qf"><span>Quantum fuel</span><div class="bar"><i></i></div><b>—</b></div>
+        </div>
+        <div class="tag gap">Systems</div>
+        <div id="annun" class="annun"></div>
+        <div id="ship-flags" class="chips"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Contract &amp; cargo</span><span id="contract-time" class="chip"></span></div>
+        <div id="contract-title" class="contract-title">No tracked contract</div>
+        <div id="contract-giver" class="sub"></div>
+        <div id="objective" class="objective"></div>
+        <div class="bar thin"><i id="obj-bar"></i></div>
+        <div id="obj-count" class="sub"></div>
+        <p class="note">The game's telemetry has no cargo or inventory data. For hauling, the tracked contract's objective (for example "Deliver 12/32 SCU") is the closest thing it gives.</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Location</span></div>
+        <div id="here" class="ship-name">—</div>
+        <div id="here-path" class="sub"></div>
+        <div id="here-chips" class="chips"></div>
+        <div class="tag gap">Last jumps</div>
+        <ol id="jumps" class="jumps"><li class="empty">Finished quantum jumps appear here.</li></ol>
+      </section>
+    </div>
+
+    <h2 class="trip-sub" id="locations">Waypoint &amp; stops</h2>
+    <div class="nav-page trip-loc">
+    <section class="card nv-guide">
+      <div class="card-head"><span class="eyebrow">Waypoint</span><span class="chip" id="fix-age">No fix yet</span><button class="btn small" type="button" id="nv-clear" hidden>Clear waypoint</button></div>
+      <div id="nv-compass" class="nv-compass"></div>
+      <div id="nv-guide-body"><p class="sub">Pick a place in <a href="/explore/#spots">Exploration</a> and press <b>Set waypoint</b>.</p></div>
+      <div class="nv-actions"><button class="btn" type="button" id="nv-fix">⟳ Update position</button><a class="btn" href="/explore/">Pick a place in Exploration</a><a class="btn" href="/dashboard/#waypoint">Show on the Dashboard</a></div>
+      <p class="nv-msg" id="nv-msg" role="status"></p>
+    </section>
+    <section class="card" id="tp">
+      <div class="card-head"><span class="eyebrow">Multi-stop trip</span><span class="chip" id="tp-chip"></span></div>
+      <p class="sub" id="tp-empty">Press <b>＋ Trip</b> on the spots in <a href="/explore/#spots">Exploration</a> that you want to visit. The app puts them in a short order from where you are, and moves your waypoint to the next one when you arrive.</p>
+      <ol class="nv-list tp-list" id="tp-list"></ol>
+      <p class="sub" id="tp-sum"></p>
+      <div class="tp-opts" id="tp-opts">
+        <span class="tp-go" id="tp-go"></span>
+        <label class="check"><input type="checkbox" id="tp-loop"> <span>Go round again after the last stop</span></label>
+        <label class="field-inline">Arrived within <select id="tp-radius"></select></label>
+        <button class="btn small" type="button" id="tp-order">Short order again</button>
+        <button class="btn small ghost" type="button" id="tp-clear">Clear stops</button>
+      </div>
+      <p class="note">Arriving counts at your next <code>/showlocation</code>, because the game gives no position by itself. Or press Next stop, or say <b>"next stop"</b>, <b>"previous stop"</b>, <b>"start trip"</b> or <b>"end trip"</b>.</p>
+    </section>
+    <section class="card nv-wide">
+      <div class="card-head"><span class="eyebrow">Trip history</span><span class="chip" id="th-count"></span><button class="btn small ghost" type="button" id="th-forget" hidden>Forget all positions</button></div>
+      <ul class="nv-list th-list" id="th-list"></ul>
+      <button class="btn small" type="button" id="th-more" hidden>Show older sessions</button>
+      <p class="note">From your session recaps and the positions you took, kept only on this PC. Positions are kept from version 0.4.109 on.</p>
+    </section>
+    </div>
+  </main>
+
+  <div id="pass-overlay" class="overlay" hidden>
+    <form id="pass-form" class="pass-card">
+      <h2>Connect to Star Citizen</h2>
+      <p>In the game, open <b>Options › Comms, FOIP, VR &amp; Head Tracking</b>, set <b>Game Telemetry</b> to Yes, then click <b>Game Telemetry Passphrase</b> to copy it.</p>
+      <input id="pass-input" type="password" autocomplete="off" placeholder="Paste passphrase" required>
+      <label class="check remember" id="pass-remember-row" hidden><input id="pass-remember" type="checkbox"> Remember on this PC (encrypted for your account)</label>
+      <p id="pass-msg" class="pass-msg"></p>
+      <button class="btn primary" type="submit">Connect</button>
+    </form>
+  </div>
+  <script type="module" src="trip.js"></script>
+</body>
+</html>

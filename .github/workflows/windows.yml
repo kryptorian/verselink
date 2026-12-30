@@ -1,0 +1,35 @@
+# Builds the Windows installers (.exe setup and .msi) and runs the tests.
+# Push to GitHub, open the Actions tab, run "Windows build", then download the
+# "sc-telemetry-dashboard-windows" artifact from the finished run.
+name: Windows build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: arduino/setup-protoc@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests
+        run: cargo test --workspace
+      - name: Install the Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+      - name: Build installers
+        run: cargo tauri build
+      - name: Build the command-line version
+        run: cargo build --release -p scdash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sc-telemetry-dashboard-windows
+          path: |
+            target/release/bundle/nsis/*.exe
+            target/release/bundle/msi/*.msi
+            target/release/scdash.exe

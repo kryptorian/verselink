@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Black box replay · VerseLink</title>
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="replay.css">
+</head>
+<body class="rp">
+  <header class="rp-head">
+    <span class="rp-kind" id="kind">Black box</span>
+    <div class="rp-title"><b id="title">Loading…</b><span id="meta"></span></div>
+    <button class="rb" type="button" id="keep" aria-pressed="false" title="Kept replays are never cleared to make room" hidden><svg data-i="pin"></svg><span>Keep</span></button>
+    <button class="rb icon danger" type="button" id="del" title="Delete this replay" aria-label="Delete this replay" hidden><svg data-i="bin"></svg></button>
+    <button class="rb icon" type="button" id="close" title="Close (Esc)" aria-label="Close"><svg data-i="x"></svg></button>
+  </header>
+
+  <main class="rp-main" id="main" hidden>
+    <div class="rp-stage" id="stage" tabindex="0" aria-label="Replay. Space plays and pauses.">
+      <video id="video" playsinline preload="auto" hidden></video>
+      <div class="rp-empty" id="empty"><i></i><b id="empty-title"></b><p id="empty-text"></p><button class="rb" type="button" id="empty-open" hidden>Open in your player</button><div class="rp-row"><button class="rb" type="button" id="empty-use" hidden>Use the newest video</button><button class="rb" type="button" id="empty-dir" hidden>Change video folder…</button></div></div>
+      <div class="rp-hud" id="hud">
+        <div class="rp-lights" id="lights"></div>
+        <div class="rp-cap" id="cap"></div>
+        <div class="rp-stats" id="stats"></div>
+      </div>
+      <div class="rp-note" id="note" hidden><span></span><button class="rb" type="button" id="jump">Go to the video</button></div>
+      <button class="rp-big" id="big" type="button" aria-label="Play"><svg data-i="play"></svg></button>
+    </div>
+
+    <aside class="rp-side" id="side">
+      <section><h2>What happened</h2>
+        <p class="rp-cause" id="cause"></p>
+        <p class="sub" id="cause-guess">A guess from your own readings. The game doesn't say who or what did it.</p>
+        <ol class="rp-marks" id="marks"></ol>
+      </section>
+      <section id="slow-box" hidden><h2>Food and water, up to 30 minutes before</h2><div id="slow"></div></section>
+      <section id="clip-box" hidden><h2>Your video</h2>
+        <p class="sub" id="clip-text"></p>
+        <div id="clip-tools" hidden>
+          <div class="rp-sync"><span>Stats and picture don't match?</span>
+            <button class="rb" type="button" id="sync-back" title="The video is ahead: show it half a second later">−0.5 s</button>
+            <output id="sync-now">0 s</output>
+            <button class="rb" type="button" id="sync-on" title="The video is behind: show it half a second sooner">+0.5 s</button></div>
+          <div class="rp-row"><button class="rb" type="button" id="clip-open">Open in your player</button><button class="rb" type="button" id="clip-folder">Show in folder</button></div>
+        </div>
+        <label class="rp-pick">Use another video <select id="clip-pick"></select></label>
+        <button class="rb" type="button" id="clip-dir" title="The folder your recorder saves in. Used for all replays">Change video folder…</button>
+      </section>
+    </aside>
+
+    <footer class="rp-bottom" id="bottom">
+      <div class="rp-tracks" id="tracks" role="slider" tabindex="0" aria-label="Time in the replay"></div>
+      <div class="rp-ctl">
+        <button class="rb icon play" type="button" id="play" aria-label="Play" title="Play or pause (Space)"><svg data-i="play"></svg></button>
+        <button class="rb icon" type="button" data-skip="-5000" title="Back 5 seconds (Shift+←)" aria-label="Back 5 seconds"><svg data-i="back"></svg></button>
+        <button class="rb icon" type="button" data-skip="5000" title="Forward 5 seconds (Shift+→)" aria-label="Forward 5 seconds"><svg data-i="fwd"></svg></button>
+        <button class="rb" type="button" id="last" title="Play the last 15 seconds before the moment">Last 15 s</button>
+        <span class="rp-time"><b id="time">0:00</b><small id="time-of"></small></span>
+        <span class="rp-gap"></span>
+        <span class="rp-vol" id="vol-box" hidden><button class="rb icon" type="button" id="mute" title="Sound on or off (M)" aria-label="Sound on or off"><svg data-i="vol"></svg></button><input type="range" id="vol" min="0" max="1" step="0.05" aria-label="Volume"></span>
+        <select id="rate" title="Playing speed" aria-label="Playing speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <span class="rp-menu"><button class="rb" type="button" aria-expanded="false" id="hud-btn"><svg data-i="gauge"></svg><span>Stats</span></button>
+          <div class="rp-pop" id="hud-pop" hidden><h3>Where on the video</h3><div class="rp-seg" id="hud-place"></div><h3>What to show</h3><div class="rp-checks" id="hud-what"></div></div></span>
+        <span class="rp-menu"><button class="rb" type="button" aria-expanded="false" id="gr-btn"><svg data-i="graph"></svg><span>Graphs</span></button>
+          <div class="rp-pop" id="gr-pop" hidden><h3>Graphs under the video</h3><div class="rp-checks one" id="gr-what"></div></div></span>
+        <button class="rb" type="button" id="side-btn" aria-pressed="true" title="Show or hide what happened"><svg data-i="list"></svg><span>Details</span></button>
+        <button class="rb icon" type="button" id="full" title="Full screen (F)" aria-label="Full screen"><svg data-i="full"></svg></button>
+      </div>
+    </footer>
+  </main>
+  <p class="rp-none" id="none" hidden></p>
+  <script type="module" src="replay.js"></script>
+</body>
+</html>

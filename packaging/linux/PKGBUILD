@@ -1,0 +1,25 @@
+# VerseLink for Arch Linux: installs the ready-built program from the tarball next to
+# this file. Put both files in one folder and run:  makepkg -si
+pkgname=sc-telemetry-dashboard-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc="Local dashboard and in-game overlays for Star Citizen telemetry (fan-made, non-commercial)"
+arch=('x86_64')
+license=('LicenseRef-StarCitizen-Developer-Terms')
+depends=('webkit2gtk-4.1' 'gtk3' 'gtk-layer-shell' 'libayatana-appindicator' 'alsa-lib' 'gcc-libs' 'glibc' 'hicolor-icon-theme')
+optdepends=('pipewire-alsa: sound with PipeWire'
+            'xorg-xwayland: push-to-talk and overlay keys on Wayland'
+            'vulkan-icd-loader: optional local AI on the graphics card'
+            'noto-fonts-emoji: the small pictures on some buttons'
+            'gst-plugins-good: voice preview and your own music in the pages'
+            'gst-libav: M4A music, and videos beside black box replays'
+            'speech-dispatcher: spoken lines before the neural voice is downloaded')
+provides=('sc-telemetry-dashboard')
+conflicts=('sc-telemetry-dashboard')
+options=('!strip' '!debug')
+source=("VerseLink-$pkgver-linux-x86_64.tar.gz")
+sha256sums=('@SHA256@')
+
+package() {
+  cp -a --no-preserve=ownership "$srcdir/VerseLink-$pkgver/usr" "$pkgdir/usr"
+}

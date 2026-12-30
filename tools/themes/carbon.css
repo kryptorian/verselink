@@ -1,0 +1,30 @@
+/* Theme: Tactical Carbon — graphite carbon-weave panels, hard chevron cuts, white text with a signal-red and steel-blue accent, thick header bars like a combat console. */
+:root { --bg: #08090b; --card: #121418; --panel: #121418; --line: rgba(220, 230, 240, .12);
+  --text: #eef1f5; --muted: #8d96a3; --dim: #6f7987; --cyan: #9cc7ff; --amber: #ffb02e; --green: #56e39f; --red: #ff3b4e;
+  --glow: 0 0 10px rgba(255, 59, 78, .4); --cut: 22px; }
+body { background:
+  repeating-linear-gradient(45deg, rgba(255, 255, 255, .018) 0 2px, transparent 2px 6px),
+  repeating-linear-gradient(-45deg, rgba(255, 255, 255, .018) 0 2px, transparent 2px 6px), #08090b !important; }
+body::after { display: none !important; }
+.card { background:
+  linear-gradient(180deg, #1a1d22 0, #1a1d22 40px, transparent 40px),
+  repeating-linear-gradient(45deg, rgba(255, 255, 255, .02) 0 3px, transparent 3px 6px), #111317 !important;
+  border: 1px solid rgba(220, 230, 240, .14) !important; box-shadow: 0 6px 24px rgba(0, 0, 0, .55) !important;
+  clip-path: polygon(0 0, calc(100% - 22px) 0, 100% 22px, 100% 100%, 22px 100%, 0 calc(100% - 22px)) !important; }
+.card::before { border: 0 !important; width: 60px !important; height: 3px !important; top: 0 !important; left: 0 !important; right: auto !important; background: #ff3b4e; opacity: 1 !important; }
+.card::after { border: 0 !important; width: 22px !important; height: 3px !important; bottom: 0 !important; right: 0 !important; left: auto !important; background: #ff3b4e; opacity: 1 !important; }
+.eyebrow, .tag { color: #ffffff !important; letter-spacing: .26em; }
+.card-head .eyebrow::before, .panel-head .eyebrow::before { background: #ff3b4e !important; clip-path: polygon(0 0, 60% 0, 100% 50%, 60% 100%, 0 100%, 40% 50%) !important; box-shadow: none !important; width: 12px !important; }
+.panel-head { border-bottom: 1px solid rgba(220, 230, 240, .1); padding-bottom: 6px; }
+.side-rail { background: #0d0f12 !important; border-left: 1px solid rgba(220, 230, 240, .1) !important; }
+.side-rail a.on { color: #fff !important; border-right-color: #ff3b4e !important; background: linear-gradient(90deg, transparent, rgba(255, 59, 78, .16)) !important; box-shadow: none !important; }
+.mode-seg .seg-btn.on { background: #ff3b4e !important; color: #fff !important; box-shadow: none !important; }
+.ctl { background: #181b20 !important; border-color: rgba(220, 230, 240, .12) !important; clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 0 100%) !important; }
+.ctl.on { border-color: #9cc7ff !important; background: linear-gradient(180deg, rgba(156, 199, 255, .14), #181b20) !important; }
+.ctl.on .ctl-state { color: #9cc7ff !important; }
+.pb i { background: #eef1f5 !important; box-shadow: none !important; height: 4px !important; }
+.tape-box, .hdg-tape { background: #0b0c0f !important; border-color: rgba(220, 230, 240, .16) !important; }
+.tape-ptr { border-color: #ff3b4e !important; color: #fff !important; background: #0b0c0f !important; box-shadow: none !important; }
+.hdg-tape::after { background: #ff3b4e !important; box-shadow: none !important; }
+.more-btn { background: #181b20 !important; border-color: rgba(220, 230, 240, .12) !important; border-left-color: #ff3b4e !important; }
+.more-btn::after { color: #ff3b4e !important; }

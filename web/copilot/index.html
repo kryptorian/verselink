@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Copilot · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <link rel="stylesheet" href="/rolecard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Copilot</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/" class="on">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+  <main class="cop">
+    <div class="cop-col">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Spoken alerts</span><button id="test-voice" class="btn small" type="button">Test voice</button></div>
+        <p class="sub">The copilot speaks when something changes. Alerts only speak: they never press anything in the game.</p>
+        <div id="alert-toggles" class="toggles"></div>
+        <p class="sub">"When" opens the values behind an alert: how much, how long and how often. <span id="limit-msg" role="status"></span> <button id="limits-reset" class="link" type="button" hidden>All back to standard</button></p>
+        <details class="phrases own-words" id="own-words"><summary>Edit what the copilot says <span class="chip" id="own-count" hidden></span></summary>
+          <p class="sub">Write your own words for each alert, and untick the ones you never want to hear. Words in {curly brackets} are filled in when it speaks: click one to add it. Put | between several versions and the copilot takes turns. An empty box goes back to the standard text.</p>
+          <div id="own-list"></div>
+          <div class="inline-form"><button id="own-reset" class="btn small ghost" type="button">All back to standard</button><span id="own-msg" class="sub" role="status"></span></div>
+        </details>
+        <div class="voice-box">
+          <div class="tag">Copilot voice</div>
+          <div class="inline-form voice-row">
+            <label>Engine<select id="voice-engine"><option value="neural">Neural (Kokoro)</option><option value="windows">Windows voices</option></select></label>
+            <label>Voice<select id="neural-voice"></select></label>
+            <label>Speed <output id="speed-out">1.0×</output><input type="range" id="voice-speed" min="0.5" max="2" step="0.05" value="1"></label>
+            <button id="preview-voice" class="btn small" type="button">Preview here</button>
+          </div>
+          <p id="model-status" class="sub"></p>
+          <div class="inline-form"><button id="model-download" class="btn small" type="button">Download voice</button><button id="model-remove" class="btn small ghost" type="button">Remove voice files</button><progress id="model-progress" max="1" value="0" hidden></progress></div>
+          <p class="sub">Kokoro-82M (Apache-2.0) runs on your PC with ONNX Runtime; nothing you hear is sent anywhere. <span class="win-only">Until it's downloaded, the Windows voices speak.</span><span class="linux-only">Until it's downloaded, speech-dispatcher speaks if it's installed.</span></p>
+        </div>
+        <label class="check"><input type="checkbox" id="speak-browser"> Also speak in this browser <em class="sub">(the desktop app speaks by itself; leave this off there)</em></label>
+        <label class="field-inline">Browser voice (when the neural voice is off) <select id="voice-pick"></select></label>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Voice commands</span><span class="chip info" id="key-chip"></span></div>
+        <p class="sub">In the desktop app, press your push-to-talk key once and say one phrase. You can use your own words too, like "enable my lights" or "could you open my doors". Each phrase sends at most one game action, then the copilot says what the game answered. Phrases that name a state ("gear down") do nothing if it's already that way.</p>
+        <div class="voice-box listen-box">
+          <div class="tag">Speech recognition</div>
+          <div class="inline-form voice-row">
+            <label>Recogniser<select id="listen-engine"><option value="moonshine">Moonshine (small and quick)</option><option value="parakeet">Parakeet (NVIDIA, large)</option><option value="nemotron">Nemotron (NVIDIA, large)</option><option value="windows">Windows speech</option></select></label>
+            <button id="mic-test" class="btn small" type="button">Test my mic</button>
+          </div>
+          <p id="mic-result" class="reply"></p>
+          <p id="listen-about" class="sub"></p>
+          <p id="listen-status" class="sub"></p>
+          <div class="inline-form"><button id="listen-download" class="btn small" type="button">Download recogniser</button><button id="listen-remove" class="btn small ghost" type="button">Remove recogniser files</button><progress id="listen-progress" max="1" value="0" hidden></progress></div>
+          <p class="sub">Moonshine, Parakeet and Nemotron run on this PC and check which phrase from the list you said. What you said is shown in the voice log below until you close the app. No sound is kept and nothing is sent anywhere. <span class="win-only">Until one is downloaded, Windows speech is used.</span><span class="linux-only">Voice commands need one of them on Linux.</span></p>
+        </div>
+        <div class="voice-box ptt-check" id="ptt-check">
+          <div class="card-head"><span class="tag">Push-to-talk check</span><button id="ptt-listen" class="btn small" type="button">Listen now</button></div>
+          <dl class="d-kv d-kv2" id="ptt-info">
+            <dt>Key</dt><dd id="ptt-key">—</dd>
+            <dt>Watched by</dt><dd id="ptt-method">—</dd>
+            <dt>Last key press</dt><dd id="ptt-last">not seen yet</dd>
+            <dt>Recogniser</dt><dd id="ptt-engine">—</dd>
+            <dt>Last result</dt><dd id="ptt-result">—</dd>
+          </dl>
+          <p class="sub">Press your push-to-talk key now: "Last key press" changes when the app sees it, even with the game in front. "Listen now" listens once without the key, to check the microphone. Send a screenshot of this box if voice commands don't work.</p>
+        </div>
+        <div class="voice-box teach-box">
+          <div class="card-head"><span class="tag">Teach it your voice</span><span class="chip safe" id="teach-count" hidden></span></div>
+          <p class="sub">It learns two ways: from what you pick when it asks "did you mean", and by reading here. Read the commands out loud one by one, in random order. When it hears one differently in your voice, it remembers that. Stop whenever you like. Nothing is pressed in the game while you do this.</p>
+          <div id="teach-now" class="teach-now" hidden><span class="sub" id="teach-step"></span><span>Say</span><b id="teach-phrase"></b><button id="teach-stop" class="btn small ghost" type="button">Stop</button></div>
+          <button id="teach-start" class="btn small" type="button">Start</button>
+          <p id="teach-msg" class="reply" role="status"></p>
+          <details class="phrases"><summary>What it learned</summary><ul id="teach-list" class="teach-list"></ul><button id="teach-forget" class="btn small ghost" type="button" hidden>Forget all</button></details>
+        </div>
+        <div class="voice-box voice-log-box">
+          <div class="card-head"><span class="tag">Voice log</span><label class="check"><input type="checkbox" id="voice-show"> Show what I said</label></div>
+          <div id="vbar"></div>
+          <div id="voice-pending" class="voice-pending" hidden style="display:none"></div>
+          <ol id="voice-log" class="voice-log"><li class="sub">Nothing yet. Press your push-to-talk key and say a command.</li></ol>
+          <p class="sub">Scores: 0 is a perfect match; a phrase is accepted at −3.4 or better and clearly ahead of the next. When it isn't sure, it asks "did you mean": press push-to-talk again and say the number, or yes if there is only one (or click it). Once you pick, it remembers what you mean by those words. Nothing is sent to the game until you pick.</p>
+        </div>
+        <form id="key-form" class="inline-form"><label>Push-to-talk key<input id="voice-key" maxlength="40" placeholder="F9"></label><span class="sub">F1–F24, letters, Numpad0–9, Mouse4, Mouse5, MouseMiddle, with Ctrl+ / Shift+ / Alt+ if you like</span><button class="btn" type="submit">Save</button></form>
+        <form id="cmd-form" class="inline-form"><label>Type a phrase to try it<input id="cmd" maxlength="120" placeholder="gear down" autocomplete="off"></label><button class="btn" type="submit">Send</button></form>
+        <p id="cmd-reply" class="reply"></p>
+        <details class="phrases"><summary>All phrases</summary><div id="phrases"></div></details>
+      </section>
+    </div>
+
+    <div class="cop-col">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Local AI</span><span class="chip" id="ai-chip"></span></div>
+        <p class="sub">Answers questions about your ship and writes session recaps, on your own devices. Internet AI services aren't allowed: the game's licence keeps telemetry with you. The AI can't press anything: it may name a command you seem to mean, and that is only sent after you say yes.</p>
+        <div class="inline-form">
+          <label>Runs in<select id="ai-engine"><option value="builtin">VerseLink (built-in, optional download)</option><option value="ollama">Ollama (installed by you)</option></select></label>
+        </div>
+        <div id="ai-builtin">
+          <div id="ai-models" class="ai-models"></div>
+          <div class="inline-form">
+            <label>Works on<select id="ai-device"><option value="cpu">Processor (leaves the graphics card to the game)</option><option value="gpu">Graphics card (quicker, uses video memory)</option></select></label>
+            <button id="ai-load" class="btn small" type="button" title="So the first answer comes quicker">Load now</button><button id="ai-unload" class="btn small ghost" type="button" title="Gives its memory back">Unload</button>
+          </div>
+          <p class="sub">Loads with your first question and unloads after 5 minutes without one. Runs on llama.cpp, checked against fixed checksums.</p>
+          <div id="ai-meter"></div>
+        </div>
+        <form id="ai-form" class="inline-form">
+          <label>Ollama address (this PC or your home network)<input id="ai-url" placeholder="http://127.0.0.1:11434"></label>
+          <label>Model<input id="ai-model" placeholder="llama3.2"></label>
+          <button class="btn" type="submit">Save</button>
+        </form>
+        <label class="check"><input type="checkbox" id="ai-talk"> Talk to it: when what you say after push-to-talk is a question and not a command, the AI answers out loud. If you ask for something in words it doesn't know, the AI looks for the command you mean and asks before it is sent <em class="sub">(needs the built-in recogniser)</em></label>
+        <p id="ai-msg" class="sub" role="status"></p>
+        <form id="ask-form" class="inline-form"><label>Ask the copilot<input id="ask" maxlength="300" placeholder="How are my shields holding up?" autocomplete="off"></label><button class="btn" type="submit">Ask</button></form>
+        <p id="ask-answer" class="reply"></p>
+      </section>
+
+      <section class="card" id="radio-link">
+        <div class="card-head"><span class="eyebrow">Squad radio</span><span class="chip info">Experimental</span></div>
+        <p class="sub">Radio calls on your own keys: "under attack", "need support", or your own lines, in your voice and callsign. Your squad hears them on Discord from your own microphone or from your own bot, and a command post can answer.</p>
+        <a class="btn small" href="/radio/">Open squad radio</a>
+      </section>
+
+      <section class="card" id="roleplay">
+        <div class="card-head"><span class="eyebrow">Roleplay</span><label class="check"><input type="checkbox" id="rp-on"> Roleplay mode</label></div>
+        <p class="sub">When something happens to your ship or suit, a card over the game suggests what to say to the other pilots, with your real numbers, and how to act it. You read it out yourself: nothing is sent to anyone, and the app can't hear the others.</p>
+        <button id="rp-over" class="btn small" type="button" hidden>Show the cards over the game</button>
+        <div class="inline-form"><label>Your callsign<input id="rp-callsign" maxlength="24" placeholder="Talon two" autocomplete="off"></label><label id="rp-lead-box">You report to<input id="rp-lead" maxlength="24" placeholder="Talon lead" autocomplete="off"></label><label>Your group<input id="rp-group" maxlength="24" placeholder="Talon" autocomplete="off"></label></div>
+        <div class="tag rp-tag">Character</div>
+        <div id="rp-who" class="rp-who" role="group" aria-label="Character"></div>
+        <div id="rp-own-box" class="inline-form" hidden><label>Who are you?<input id="rp-own" maxlength="200" placeholder="an old pirate who has found religion" autocomplete="off"></label></div>
+        <div id="rp-say-box" hidden><p id="rp-writing" class="sub" role="status"></p><div id="rp-says" class="ki-words"></div><button id="rp-write" class="btn small ghost" type="button">Write new ones</button></div>
+        <p id="rp-no-ai" class="sub" hidden>This needs the local AI (above), best with Gemma. Until it is there you get the ready-made lines.</p>
+        <div class="rp-ex"><div class="card-head"><span class="tag" id="rp-what">Example</span><button id="rp-next" class="btn small ghost" type="button">Next example</button></div><div id="rp-card"></div></div>
+        <div class="toggles rp-opts">
+          <label class="check"><input type="checkbox" id="rp-leads"> I lead the group: calls go to everyone, and orders come first in a fight</label>
+          <label class="check"><input type="checkbox" id="rp-chat"> Small talk after ten quiet minutes in flight</label>
+          <label class="check"><input type="checkbox" id="rp-ai"> Let the local AI vary the wording <em class="sub">(Gemma does this best; words that lose a fact are thrown away)</em></label>
+        </div>
+        <div class="inline-form"><label>A card stays for<select id="rp-stay"><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option></select></label><label>At most one card every<select id="rp-gap"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label></div>
+        <p class="sub">Something more serious may bring a card sooner.</p>
+        <div class="inline-form rp-ask"><button class="btn small" type="button" data-show="report">Report card</button><button class="btn small" type="button" data-show="support">Support card</button><button class="btn small" type="button" data-show="order">Order card</button><button class="btn small" type="button" data-show="chat">Small talk card</button><button class="btn small" type="button" data-show="another">Another line</button></div>
+        <p class="sub">You can say these after push-to-talk too, and "close card".</p>
+        <p id="rp-msg" class="sub" role="status"></p>
+      </section>
+
+      <section class="card" id="kills">
+        <div class="card-head"><span class="eyebrow">Kill words</span><label class="check"><input type="checkbox" id="ki-on"> Count the kills I call out</label></div>
+        <p class="sub">While you track a contract, the copilot listens for your own words, like "splash one". When it hears one, it counts a kill and says something short. Everything else it ignores without a word. No key needed.</p>
+        <p class="ki-mic" id="ki-mic" role="status"><i></i><span></span></p>
+        <div class="ki-nums"><div><b id="ki-here">0</b><small id="ki-here-of"></small></div><div><b id="ki-total">0</b><small>since you started VerseLink</small></div><div><b id="ki-best">0</b><small>most in a row</small></div><span class="ki-acts"><button id="ki-undo" class="btn small ghost" type="button" title="The last one wasn't a kill">− 1</button><button id="ki-add" class="btn small" type="button">+ 1</button></span></div>
+        <p class="ki-said" id="ki-said" hidden>Heard last: <b id="ki-said-text"></b> <em></em> <button id="ki-learn" class="btn small" type="button">Count this too</button></p>
+        <div class="tag">Words that count</div>
+        <div id="ki-words" class="ki-words"></div>
+        <form id="ki-form" class="inline-form"><label>Add your own<input id="ki-new" maxlength="40" autocomplete="off" placeholder="bandit down"></label><button class="btn" type="submit">Add</button></form>
+        <label class="check"><input type="checkbox" id="ki-always"> Also listen without a tracked contract <em class="sub">(good for trying it out)</em></label>
+        <p class="sub">After a kill, "save clip" or "clip that" keeps the last minute for the <a href="/gallery/montage/">montage</a>. The sound is checked on this PC and thrown away. The microphone is open while it listens, and some Bluetooth headsets sound worse then. It needs Moonshine, Parakeet or Nemotron, not Windows speech. How often it speaks is under "When" in Spoken alerts.</p>
+        <p id="ki-msg" class="sub" role="status"></p>
+      </section>
+
+      <section class="card" id="music">
+        <div class="card-head"><span class="eyebrow">Your music</span><label class="check"><input type="checkbox" id="mu-on"> Play by itself</label></div>
+        <p class="sub">Make playlists from music files on this PC and choose when each one plays. The files stay where they are and are never sent anywhere. The music goes into your stream too, so there use only music you may stream.</p>
+        <div id="mu-now" class="mu-now" hidden><span id="mu-name" role="status"></span><button id="mu-pause" class="btn small" type="button">Pause</button><button id="mu-next" class="btn small" type="button">Next</button><button id="mu-stop" class="btn small ghost" type="button">Stop</button></div>
+        <label class="mu-vol">Volume <input type="range" id="mu-vol" min="0" max="100" step="1"></label>
+        <div id="mu-lists"></div>
+        <div class="inline-form"><button id="mu-new" class="btn small" type="button">New playlist</button></div>
+        <p id="mu-msg" class="sub" role="status"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Copilot log</span></div>
+        <ol id="log" class="log"><li class="empty">Nothing said yet.</li></ol>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="copilot.js"></script>
+</body>
+</html>

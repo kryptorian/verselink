@@ -1,0 +1,28 @@
+Expressive voices for Squad radio (experimental)
+=================================================
+
+CosyVoice is a free, open source speech program from FunAudioLLM (Apache License 2.0). VerseLink doesn't
+contain it. You install it yourself, and VerseLink talks to it on your own PC.
+
+What you need
+  A strong graphics card. CosyVoice is made for NVIDIA cards. On an AMD card under Windows it most likely runs on
+  the processor, which can take many seconds for each line. Star Citizen needs the same card, so try it outside of
+  the game first. Plan for several GB of disk space.
+
+Steps
+  1. Install CosyVoice as its page describes: https://github.com/FunAudioLLM/CosyVoice
+     (sections "Clone and install" and "Model download").
+  2. Copy verselink_cosyvoice.py from this folder into the CosyVoice folder.
+  3. Start it there, in the environment you made in step 1, with one of the two models:
+       python verselink_cosyvoice.py --model_dir pretrained_models/Fun-CosyVoice3-0.5B
+       python verselink_cosyvoice.py --model_dir pretrained_models/CosyVoice-300M-Instruct
+     Keep that window open. If it asks for python-multipart, run: pip install python-multipart
+  4. In VerseLink open Squad radio > Voice engine, pick the same model, and press "Test the server".
+
+Good to know
+  CosyVoice 3 speaks like the Kokoro voice you picked: VerseLink sends it a sentence from that voice, never a
+  recording of you. It also plays [sigh], [cough] and [quick_breath].
+  CosyVoice 300M Instruct has one English woman and one English man, and leaves such sounds out.
+  Another PC in your home can run it: start it with --host 0.0.0.0 and enter that PC's address in VerseLink.
+  Addresses on the internet aren't accepted.
+  If the server is off, slow or fails, Kokoro says the line.

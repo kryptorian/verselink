@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Engineering · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Engineering</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/" class="on">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+
+  <main class="eng">
+    <div class="eng-main">
+    <section class="card holo-card">
+      <div class="card-head">
+        <div><span class="eyebrow">Ship schematic</span><div id="ship-name" class="ship-name">No ship</div><div id="ship-maker" class="sub"></div></div>
+        <div class="holo-readouts">
+          <div><span class="tag">Hull</span><b id="hull">—</b></div>
+          <div><span class="tag">Shields</span><b id="shield">—</b></div>
+          <div><span class="tag">Mode</span><b id="mode">—</b></div>
+        </div>
+      </div>
+      <div class="sv-tabs"><button type="button" class="btn small on" id="tab-turn">Your ship</button><button type="button" class="btn small" id="tab-live">Systems schematic</button></div>
+      <div id="ship-view" hidden></div>
+      <div id="holo" class="schem-box"></div>
+      <div class="holo-foot" id="holo-foot">
+        <span><i class="sw ok"></i>Nominal</span><span><i class="sw minor"></i>Minor</span><span><i class="sw major"></i>Major</span><span><i class="sw off"></i>Off</span>
+        <span class="hint">Generic top-down outline, nose up. Ring = shield faces.</span>
+      </div>
+    </section>
+      <section class="card eng-controls">
+        <div class="card-head"><span class="eyebrow">Controls</span><span class="head-tools"><span id="actions-state" class="chip"></span><button type="button" id="customise" class="btn small">Customise</button></span></div>
+        <div id="controls" class="controls"></div>
+        <p id="actions-note" class="note"></p>
+      </section>
+    </div>
+
+    <div class="eng-side">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Needs attention</span><span id="attn-count" class="chip"></span></div>
+        <ul id="attention" class="attention"></ul>
+        <p class="note" title="The telemetry gives warning lights per system and overall hull health, not damage per component, and the game has no repair action a tool can trigger. Repair at a station or with a multi-tool as usual.">Warning lights and hull health only; repair in game as usual.</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Systems</span></div>
+        <div id="systems" class="sys-grid"></div>
+      </section>
+
+      <section class="card" id="look-card">
+        <div class="card-head"><span class="eyebrow">Match my ship</span></div>
+        <div id="ship-look" class="ship-look"></div>
+      </section>
+
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Weapons</span><span id="preset" class="chip"></span></div>
+        <ul id="weapons" class="weapons"></ul>
+        <p class="sub wpn-diag" id="wpn-diag"></p>
+        <div id="cms" class="cms"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">What you're doing</span></div>
+        <div id="activity" class="activity">—</div>
+        <div id="activity-sub" class="sub"></div>
+      </section>
+    </div>
+  </main>
+
+  <div id="pass-overlay" class="overlay" hidden>
+    <form id="pass-form" class="pass-card">
+      <h2>Connect to Star Citizen</h2>
+      <p>In the game, open <b>Options › Comms, FOIP, VR &amp; Head Tracking</b>, set <b>Game Telemetry</b> to Yes, then click <b>Game Telemetry Passphrase</b> to copy it.</p>
+      <input id="pass-input" type="password" autocomplete="off" placeholder="Paste passphrase" required>
+      <label class="check remember" id="pass-remember-row" hidden><input id="pass-remember" type="checkbox"> Remember on this PC (encrypted for your account)</label>
+      <p id="pass-msg" class="pass-msg"></p>
+      <button class="btn primary" type="submit">Connect</button>
+    </form>
+  </div>
+  <script type="module" src="engineering.js"></script>
+</body>
+</html>

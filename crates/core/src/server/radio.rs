@@ -1,0 +1,2009 @@
+//! Radio calls (radio.rs) on the page, by hotkey, and from squadmates. Nothing here reads the game.
+
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+};
+
+pub(super) mod faces;
+pub(super) mod hails;
+mod listening;
+
+use super::*;
+use crate::{
+    discord_voice::{clean_key, Bot, Rest},
+    expressive::{self, Engine},
+    radiofx::TALK_RATE,
+    radio::{Call, Out, Sent, Settings, Words},
+};
+
+/// Calls waiting to be spoken. More would be spoken long after they mattered.
+const WAITING: usize = 4;
+const GAP: Duration = Duration::from_millis(600);
+/// While the player sets a key, no key sends anything: at most this long.
+const HOLD_MS: i64 = 20_000;
+const SEEN: usize = 20;
+/// A call can't wait longer for the expressive voice. The line is still finished for the next time.
+const ACT_WAIT: Duration = Duration::from_secs(8);
+const ACT_LONGEST: Duration = Duration::from_secs(120);
+/// Expressive lines kept in memory.
+const ACTED: usize = 80;
+/// Between a call and the station's answer.
+const BREATH: Duration = Duration::from_millis(900);
+/// The page looked this recently: the desktop app keeps the lists of sound devices fresh for it.
+const LOOKED_MS: i64 = 15_000;
+
+pub(super) struct Radio {
+    set: std::sync::Mutex<Settings>,
+    dir: PathBuf,
+    /// The bot's key: encrypted on disk where the system can do that (secret.rs), else until the app closes.
+    key: std::sync::Mutex<Option<String>>,
+    bot: Mutex<Option<Bot>>,
+    waiting: Arc<AtomicUsize>,
+    /// One at a time: two calls never talk over each other.
+    turn: Arc<Mutex<()>>,
+    /// What was said last, by call ("3") and by answer ("answer 3").
+    last: std::sync::Mutex<HashMap<String, String>>,
+    pressed: std::sync::Mutex<Option<std::time::Instant>>,
+    hold: std::sync::Mutex<i64>,
+    seen: std::sync::Mutex<VecDeque<Value>>,
+    /// Sound for the desktop app to play here.
+    sounds: std::sync::Mutex<VecDeque<Vec<u8>>>,
+    /// Calls for the desktop app to say over the player's microphone.
+    over_mic: std::sync::Mutex<VecDeque<OverMic>>,
+    /// What the desktop app says about the microphone and the cable; nothing in a browser.
+    mic: std::sync::Mutex<Value>,
+    looked: std::sync::Mutex<i64>,
+    /// What becomes of the player's own voice right now, for the page.
+    talking: std::sync::Mutex<Value>,
+    /// Calls said lately, so that a listening station knows them when it hears them.
+    calls: std::sync::Mutex<VecDeque<(std::time::Instant, String)>>,
+    /// People in the channel who asked the station not to listen to them, by Discord's number. Until the app closes.
+    unheard: std::sync::Mutex<std::collections::HashSet<u64>>,
+    ears: std::sync::Mutex<Value>,
+    /// Whose sound comes and what became of it, for the page. Only in memory, and gone when the bot leaves.
+    hearing: std::sync::Mutex<listening::Hearing>,
+    /// The player switched the heard words on or off.
+    words: Arc<tokio::sync::Notify>,
+    /// Lines from the expressive voice, a few of them kept, and how it is doing.
+    acted: std::sync::Mutex<VecDeque<(String, Sound)>>,
+    acting: AtomicBool,
+    engine: std::sync::Mutex<Value>,
+    samples: std::sync::Mutex<HashMap<String, Arc<Vec<u8>>>>,
+    writing: AtomicBool,
+    /// How the others in the squad session look, and the way to their overlays if this player hosts it.
+    squad_looks: std::sync::Mutex<Vec<(String, crate::radio::Look)>>,
+    squad_voice: std::sync::Mutex<crate::squad::HostVoice>,
+    /// Calls for support, and the marks of those the player is on the way to.
+    hails: hails::Hails,
+    pub(super) marks: hail_place::Marks,
+    /// Another address than Discord's, for tests.
+    pub(super) test: std::sync::Mutex<Option<(String, String)>>,
+}
+
+/// One channel and its rate.
+type Sound = (Vec<f32>, u32);
+
+/// A call on its way into the virtual cable: one channel, its rate, and how loud.
+pub struct OverMic {
+    pub sound: Vec<f32>,
+    pub rate: u32,
+    pub level: f32,
+}
+
+impl Radio {
+    pub(super) fn load(dir: &std::path::Path) -> Self {
+        let read = |p: PathBuf| std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<Settings>(&b).ok());
+        let set = read(dir.join("radio.json")).and_then(|s| s.cleaned().ok()).unwrap_or_default();
+        Self {
+            set: std::sync::Mutex::new(set),
+            dir: dir.to_owned(),
+            key: Default::default(),
+            bot: Mutex::new(None),
+            waiting: Default::default(),
+            turn: Default::default(),
+            last: Default::default(),
+            pressed: Default::default(),
+            hold: Default::default(),
+            seen: Default::default(),
+            sounds: Default::default(),
+            over_mic: Default::default(),
+            mic: Default::default(),
+            looked: Default::default(),
+            talking: Default::default(),
+            calls: Default::default(),
+            unheard: Default::default(),
+            ears: Default::default(),
+            hearing: Default::default(),
+            words: Default::default(),
+            acted: Default::default(),
+            acting: AtomicBool::new(false),
+            engine: Default::default(),
+            samples: Default::default(),
+            writing: AtomicBool::new(false),
+            squad_looks: Default::default(),
+            squad_voice: Default::default(),
+            hails: Default::default(),
+            marks: Default::default(),
+            test: Default::default(),
+        }
+    }
+
+    fn settings(&self) -> Settings {
+        self.set.lock().unwrap().clone()
+    }
+
+    fn key_file(&self) -> PathBuf {
+        self.dir.join("discord-bot.bin")
+    }
+
+    /// The bot's key, read from its file at the first need.
+    async fn bot_key(&self) -> Option<String> {
+        if let Some(k) = self.key.lock().unwrap().clone() {
+            return Some(k);
+        }
+        let f = self.key_file();
+        let k = tokio::task::spawn_blocking(move || crate::secret::load(&f)).await.ok().flatten();
+        *self.key.lock().unwrap() = k.clone();
+        k
+    }
+
+    fn rest(&self) -> Result<Rest, String> {
+        Rest::new(self.test.lock().unwrap().as_ref().map(|t| t.0.as_str()))
+    }
+
+    /// The call whose key this is; the one with the most keys held wins.
+    pub(super) fn key(&self, now: i64, hit: impl Fn(&str) -> bool) -> Option<u32> {
+        if now < *self.hold.lock().unwrap() {
+            return None;
+        }
+        let s = self.set.lock().unwrap();
+        s.calls.iter().filter(|c| !c.key.is_empty() && hit(&c.key)).max_by_key(|c| c.key.matches('+').count()).map(|c| c.id)
+    }
+
+    pub(super) fn sound(&self) -> Option<Vec<u8>> {
+        self.sounds.lock().unwrap().pop_front()
+    }
+
+    pub(super) async fn stop(&self) {
+        if let Some(b) = self.bot.lock().await.take() {
+            b.leave().await;
+        }
+    }
+}
+
+fn save(app: &App, s: Settings) -> Result<(), String> {
+    let s = s.cleaned()?;
+    let keys: Vec<(&str, &str)> = s.calls.iter().map(|c| (c.name.as_str(), c.key.as_str())).chain([("Your own voice", s.talk_key.as_str()), ("In ship / on foot", s.places.key.as_str()), ("On my way", s.hails.coming.as_str()), ("Hold on", s.hails.hold.as_str()), ("Can't come", s.hails.no.as_str())]).filter(|k| !k.1.is_empty()).collect();
+    for (i, (_, key)) in keys.iter().enumerate() {
+        if !marks::usable(key) {
+            return Err(format!("{key} would get in the way of typing or flying. Use an F key, a number pad key, or one with Ctrl, Alt or Shift."));
+        }
+        if let Some((name, _)) = keys[..i].iter().find(|o| marks::clash(o.1, key)) {
+            return Err(format!("{key} is already the key for “{name}”."));
+        }
+        if let Some(what) = taken(app, key) {
+            return Err(format!("{key} is already the key for {what}."));
+        }
+    }
+    let _ = std::fs::create_dir_all(&app.radio.dir);
+    std::fs::write(app.radio.dir.join("radio.json"), serde_json::to_vec_pretty(&s).unwrap_or_default()).map_err(|e| format!("Couldn't save: {e}"))?;
+    *app.radio.set.lock().unwrap() = s;
+    Ok(())
+}
+
+/// What else in VerseLink a key does.
+fn taken(app: &App, key: &str) -> Option<String> {
+    let same = |k: &str| !k.is_empty() && marks::clash(k, key);
+    if same(&app.hub.settings.read().unwrap().voice_key) {
+        return Some("push-to-talk".into());
+    }
+    if same(&app.replay_key.lock().unwrap()) {
+        return Some("your video recorder".into());
+    }
+    if same(app.ingame.lock().unwrap()["hotkey"].as_str().unwrap_or("")) {
+        return Some("moving the overlays".into());
+    }
+    app.marks.uses(key).map(|p| format!("the mark “{p}”"))
+}
+
+/// Tells the pages that something changed.
+fn changed(app: &App) {
+    app.hub.send("radio", &json!({}));
+}
+
+fn note(app: &App, who: &str, text: &str, how: &str) {
+    let mut s = app.radio.seen.lock().unwrap();
+    s.push_front(json!({ "who": who, "text": text, "how": how, "atMs": wall_ms() }));
+    s.truncate(SEEN);
+}
+
+/// The voices are on this PC. Not `Voice::ready`: that waits while a line is being made.
+fn voices(app: &App) -> bool {
+    app.voice.installed() && crate::voice::runtime_path().is_some()
+}
+
+fn engine_is(app: &App, v: Value) {
+    let mut e = app.radio.engine.lock().unwrap();
+    if *e != v {
+        *e = v;
+        drop(e);
+        changed(app);
+    }
+}
+
+/// The line from the player's own voice server. If that takes longer than `wait` it goes on by
+/// itself, one line at a time, so that the next press of the same line finds it ready.
+async fn acted(app: &St, c: &Sent, wait: Duration) -> Result<Sound, String> {
+    let v = app.radio.settings().voicing;
+    let style = c.style();
+    let text = if c.tagged.is_empty() { c.text.clone() } else { c.tagged.clone() };
+    let id = format!("{:?}|{}|{}|{:.2}|{}|{text}", v.engine, v.url, c.voice, c.speed, style.instruct_prompt);
+    let find = |app: &App| app.radio.acted.lock().unwrap().iter().find(|(k, _)| *k == id).map(|(_, s)| s.clone());
+    if let Some(s) = find(app) {
+        return Ok(s);
+    }
+    if app.radio.acting.swap(true, Ordering::SeqCst) {
+        return Err("The voice server is still busy with another line.".into());
+    }
+    let (me, c, id2) = (app.clone(), c.clone(), id.clone());
+    let work = tokio::spawn(async move {
+        let t = std::time::Instant::now();
+        let r = async {
+            // CosyVoice 3 speaks like a sample it hears: a sentence from the chosen Kokoro voice, so no real person's.
+            let mut sample = Vec::new();
+            if v.engine == Engine::CosyVoice3 {
+                let have = me.radio.samples.lock().unwrap().get(&c.voice).cloned();
+                let s = match have {
+                    Some(s) => s,
+                    None => {
+                        let (k, voice) = (me.voice.clone(), c.voice.clone());
+                        let s = tokio::task::spawn_blocking(move || k.render(expressive::SAMPLE, &voice, 1.0)).await.map_err(|_| "The voice stopped.".to_owned())??;
+                        me.radio.samples.lock().unwrap().insert(c.voice.clone(), s.clone());
+                        s
+                    }
+                };
+                sample = s.as_ref().clone();
+            }
+            expressive::render(&v, &text, &style, &c.voice, c.speed, sample, ACT_LONGEST).await
+        }
+        .await;
+        me.radio.acting.store(false, Ordering::SeqCst);
+        match &r {
+            Ok(s) => {
+                let mut a = me.radio.acted.lock().unwrap();
+                a.push_back((id2, s.clone()));
+                while a.len() > ACTED {
+                    a.pop_front();
+                }
+                drop(a);
+                engine_is(&me, json!({ "phase": "on", "error": "", "seconds": (t.elapsed().as_secs_f64() * 10.0).round() / 10.0 }));
+            }
+            Err(e) => engine_is(&me, json!({ "phase": "error", "error": e, "seconds": 0 })),
+        }
+        r
+    });
+    match tokio::time::timeout(wait, work).await {
+        Ok(r) => r.map_err(|_| "The voice server's line was lost.".to_owned())?,
+        Err(_) => Err("The voice server needs longer for this line.".into()),
+    }
+}
+
+/// Text to sound, with the engine the player chose. Whatever goes wrong there, Kokoro says it.
+async fn sound_of(app: &St, c: &Sent) -> Result<Sound, String> {
+    if voices(app) && app.radio.settings().voicing.engine != Engine::Kokoro {
+        match acted(app, c, ACT_WAIT).await {
+            Ok((s, rate)) => return Ok((if c.effect { crate::radiofx::radio_sound(&s, rate, &c.fx) } else { s }, rate)),
+            Err(e) => println!("[radio] Kokoro speaks instead: {e}"),
+        }
+    }
+    plain_sound(app, c).await
+}
+
+/// Text to sound with Kokoro.
+async fn plain_sound(app: &St, c: &Sent) -> Result<Sound, String> {
+    if !voices(app) {
+        return Err("The neural voices aren't on this PC yet. Download them on the Copilot page first.".into());
+    }
+    let (voice, c) = (app.voice.clone(), c.clone());
+    tokio::task::spawn_blocking(move || {
+        let wav = voice.render(&c.text, &c.voice, c.speed)?;
+        let (s, rate) = crate::radio::samples(&wav);
+        Ok((if c.effect { crate::radiofx::radio_sound(&s, rate, &c.fx) } else { s }, rate))
+    })
+    .await
+    .map_err(|_| "The voice stopped.".to_owned())?
+}
+
+/// Plays a call on this PC, for the player alone. `after`: a pause before it.
+fn play_here(app: &App, sound: &[f32], rate: u32, after: Duration) {
+    let mut all = vec![0.0; (after.as_secs_f64() * rate as f64) as usize];
+    all.extend_from_slice(sound);
+    {
+        let mut q = app.radio.sounds.lock().unwrap();
+        q.push_back(scdash_tts::wav(&all, rate));
+        while q.len() > WAITING * 2 {
+            q.pop_front();
+        }
+    }
+    app.hub.send("radio_play", &json!({}));
+}
+
+/// Tells the overlay on this PC that this is heard now (after a pause), so that a face can say it.
+/// `aloud`: it is heard in the voice channel, so squadmates' overlays show it too.
+fn face(app: &App, c: &Sent, station: bool, sound: &[f32], rate: u32, after: Duration, aloud: bool) -> Value {
+    const STEP: usize = 40;
+    let win = (rate as usize * STEP / 1000).max(1);
+    let loud: Vec<f32> = sound.chunks(win).map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt()).collect();
+    // The mouth follows the words, not the hum behind them.
+    let mut l = loud.clone();
+    l.sort_by(f32::total_cmp);
+    let (floor, peak) = (l.get(l.len() / 6).copied().unwrap_or(0.0), l.last().copied().unwrap_or(0.0));
+    let levels: Vec<f64> = loud.iter().map(|x| (((x - floor) / (peak - floor).max(0.03)).clamp(0.0, 1.0) as f64 * 100.0).round() / 100.0).collect();
+    let v = json!({
+        "station": station, "text": c.text, "ms": seconds(sound, rate).as_millis() as u64, "after": after.as_millis() as u64, "step": STEP, "levels": levels,
+    });
+    if aloud {
+        faces::tell(app, &c.callsign, &c.look, v.clone());
+    }
+    faces::show(app, &c.callsign, &c.look, v.clone());
+    v
+}
+
+fn seconds(sound: &[f32], rate: u32) -> Duration {
+    Duration::from_secs_f64(sound.len() as f64 / rate.max(1) as f64)
+}
+
+/// What the station says to a call, if there is a station. One answer, and only to a call.
+/// `hail`: it says more in a moment, to everybody, so this is as short as it gets.
+fn answer(app: &App, s: &Settings, c: &Call, who: &str, hail: bool) -> Option<Sent> {
+    if hail && c.reply == Words::Ready {
+        let line = if ["support", "medic"].contains(&c.kind.as_str()) { "I hear you." } else { "Copy." };
+        return s.answer(&Call { reply: Words::Own, replies: vec![line.into()], ..c.clone() }, who, None);
+    }
+    let k = if c.id == 0 { format!("answer {}", c.kind) } else { format!("answer {}", c.id) };
+    let last = app.radio.last.lock().unwrap().get(&k).cloned();
+    let a = s.answer(c, who, last.as_deref())?;
+    // Only the line itself, without who calls whom.
+    if let Some(l) = s.answers(c).into_iter().find(|l| a.tagged.ends_with(l.as_str())) {
+        app.radio.last.lock().unwrap().insert(k, l);
+    }
+    Some(a)
+}
+
+/// The player's own microphone works through the cable now.
+fn mic_on(app: &App) -> Result<(), String> {
+    let m = app.radio.mic.lock().unwrap();
+    match m["phase"].as_str() {
+        Some("on") => Ok(()),
+        Some("error") => Err(m["error"].as_str().unwrap_or("The virtual microphone doesn't work.").to_owned()),
+        Some(_) => Err("Your virtual microphone is off. Switch it on first.".into()),
+        None => Err("The virtual microphone needs the VerseLink program on Windows.".into()),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    /// The bot says the call.
+    Bot,
+    /// The player's own microphone says it.
+    Mic,
+    /// It was said already, on a squadmate's own microphone.
+    Said,
+}
+
+/// One call and the station's answer to it, after those before them. Comes back once they are in the queue.
+async fn speak(app: &St, c: Sent, way: Way, reply: Option<Sent>) -> Result<(), String> {
+    let c = c.checked()?;
+    let bot = app.radio.bot.lock().await.as_ref().is_some_and(Bot::on);
+    if way == Way::Mic {
+        mic_on(app)?;
+    } else if !bot {
+        return Err("The bot isn't in a voice channel.".into());
+    }
+    // Only the bot speaks for the station: an answer never comes out of the player's own microphone.
+    let reply = reply.filter(|_| bot);
+    if !voices(app) {
+        return Err("The neural voices aren't on this PC yet. Download them on the Copilot page first.".into());
+    }
+    // The host's bot answers what a squadmate says over their own microphone.
+    let host = match &*app.squad.lock().await {
+        Squad::Member(m) if way == Way::Mic && app.radio.bot.lock().await.is_none() && m.view().0.is_some_and(|s| s.station) => Some(m.radio_link()),
+        _ => None,
+    };
+    if app.radio.waiting.fetch_add(1, Ordering::SeqCst) >= WAITING {
+        app.radio.waiting.fetch_sub(1, Ordering::SeqCst);
+        return Err("The radio is busy. Try again in a moment.".into());
+    }
+    // The bot doesn't hear itself: only a call over somebody's microphone comes back to it.
+    if way != Way::Bot {
+        let mut l = app.radio.calls.lock().unwrap();
+        l.push_front((std::time::Instant::now(), c.text.clone()));
+        l.truncate(WAITING * 2);
+    }
+    if way != Way::Said {
+        note(app, &c.callsign, &c.text, if way == Way::Mic { "mic" } else { "squad" });
+        changed(app);
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        let turn = app.radio.turn.clone();
+        let mine = turn.lock().await;
+        if let Err(e) = say_both(&app, &c, way, reply).await {
+            println!("[radio] {e}");
+            app.hub.say(&format!("Radio: {e}"), "voice");
+        }
+        app.radio.waiting.fetch_sub(1, Ordering::SeqCst);
+        drop(mine);
+        if let Some(l) = host {
+            if let Err(e) = l.send(&Sent { said: true, look: Default::default(), ..c }).await {
+                println!("[radio] no answer from the host's station: {e}");
+            }
+        }
+    });
+    Ok(())
+}
+
+async fn say_both(app: &St, c: &Sent, way: Way, reply: Option<Sent>) -> Result<(), String> {
+    if way != Way::Said {
+        let (sound, rate) = sound_of(app, c).await?;
+        let long = seconds(&sound, rate);
+        if way == Way::Mic {
+            let m = app.radio.settings().mic;
+            mic_on(app)?;
+            if m.hear {
+                play_here(app, &sound, rate, Duration::ZERO);
+            }
+            face(app, c, false, &sound, rate, Duration::ZERO, true);
+            app.radio.over_mic.lock().unwrap().push_back(OverMic { sound, rate, level: m.level as f32 });
+        } else if app.radio.bot.lock().await.as_ref().is_some_and(|b| b.play(sound.clone(), rate)) {
+            face(app, c, false, &sound, rate, Duration::ZERO, true);
+        } else {
+            println!("[radio] the bot left before a call was spoken");
+            return Ok(());
+        }
+        // The answer is made while the call is heard.
+        let (made, _) = tokio::join!(
+            async {
+                match &reply {
+                    Some(r) => Some(sound_of(app, r).await),
+                    None => None,
+                }
+            },
+            tokio::time::sleep(long + Duration::from_millis(350))
+        );
+        return match (reply, made) {
+            (Some(r), Some(made)) => say_answer(app, &r, made?).await,
+            _ => Ok(()),
+        };
+    }
+    match reply {
+        Some(r) => say_answer(app, &r, sound_of(app, &r).await?).await,
+        None => Ok(()),
+    }
+}
+
+/// The station answers in the channel, through the bot. Without the bot there it stays silent.
+async fn say_answer(app: &St, r: &Sent, (sound, rate): (Vec<f32>, u32)) -> Result<(), String> {
+    tokio::time::sleep(BREATH - Duration::from_millis(350)).await;
+    let long = seconds(&sound, rate);
+    if app.radio.bot.lock().await.as_ref().is_some_and(|b| b.play(sound.clone(), rate)) {
+        face(app, r, true, &sound, rate, Duration::ZERO, true);
+        note(app, &r.callsign, &r.text, "answer");
+        changed(app);
+        tokio::time::sleep(long + Duration::from_millis(350)).await;
+    }
+    Ok(())
+}
+
+/// Says this in the station's voice, and comes back when it is over.
+async fn station_says(app: &St, text: &str, how: &str) -> Result<(), String> {
+    let s = app.radio.settings();
+    let c = Sent { callsign: s.station.name.clone(), text: crate::radio::tidy(text, 400), voice: s.station.voice.clone(), speed: 1.0, effect: s.effect, fx: s.places.station(), ..Default::default() };
+    let turn = app.radio.turn.clone();
+    let _mine = turn.lock().await;
+    // What people must know comes in the voice that never garbles it.
+    let (sound, rate) = if how == "notice" { plain_sound(app, &c).await? } else { sound_of(app, &c).await? };
+    let long = seconds(&sound, rate);
+    if !app.radio.bot.lock().await.as_ref().is_some_and(|b| b.play(sound.clone(), rate)) {
+        return Err("The bot isn't in a voice channel.".into());
+    }
+    let v = face(app, &c, true, &sound, rate, Duration::ZERO, false);
+    // Squadmates hear it in the channel. What somebody there said is never written on their screens.
+    faces::tell(app, &c.callsign, &c.look, json!({ "station": true, "text": "", "ms": v["ms"], "after": 0, "step": v["step"], "levels": v["levels"] }));
+    note(app, &c.callsign, &c.text, how);
+    changed(&app);
+    tokio::time::sleep(long + Duration::from_millis(350)).await;
+    Ok(())
+}
+
+/// The station speaks to the player: in the channel if a bot is there, else on this PC only.
+async fn station_to_player(app: &St, text: &str) -> Result<(), String> {
+    if app.radio.settings().out != Out::Me && app.radio.bot.lock().await.as_ref().is_some_and(Bot::on) {
+        return station_says(app, text, "answer").await;
+    }
+    let s = app.radio.settings();
+    let c = Sent { callsign: s.station.name.clone(), text: crate::radio::tidy(text, 400), voice: s.station.voice.clone(), speed: 1.0, effect: s.effect, fx: s.places.station(), ..Default::default() };
+    let (sound, rate) = sound_of(app, &c).await?;
+    play_here(app, &sound, rate, Duration::ZERO);
+    face(app, &c, true, &sound, rate, Duration::ZERO, false);
+    note(app, &c.callsign, &c.text, "answer");
+    changed(app);
+    Ok(())
+}
+
+/// The call with this number, and the line a press of it says now.
+fn next(app: &App, s: &Settings, id: u32) -> Result<(Call, Sent), String> {
+    let c = s.calls.iter().find(|c| c.id == id).ok_or("That call is gone.")?;
+    let k = id.to_string();
+    let last = app.radio.last.lock().unwrap().get(&k).cloned();
+    let line = s.pick(c, last.as_deref())?;
+    app.radio.last.lock().unwrap().insert(k, line.clone());
+    let sent = s.sent(c, &line)?;
+    Ok((c.clone(), sent))
+}
+
+async fn hear(app: &St, id: u32) -> Result<Vec<u8>, String> {
+    let c = next(app, &app.radio.settings(), id)?.1;
+    // Nobody waits for this one but the player: time enough for a slow voice server.
+    if voices(app) && app.radio.settings().voicing.engine != Engine::Kokoro {
+        let _ = acted(app, &c, ACT_LONGEST).await;
+    }
+    let (sound, rate) = sound_of(app, &c).await?;
+    Ok(scdash_tts::wav(&sound, rate))
+}
+
+/// The player pressed a call's key or button: exactly one line, said once.
+pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
+    {
+        let mut p = app.radio.pressed.lock().unwrap();
+        if p.is_some_and(|t| t.elapsed() < GAP) {
+            return Err("One call at a time.".into());
+        }
+        *p = Some(std::time::Instant::now());
+    }
+    let s = app.radio.settings();
+    let (call, mut out) = next(app, &s, id)?;
+    let text = out.text.clone();
+    // Asking for support, or answering: the station answers as always, and then passes that on.
+    let line = app.radio.last.lock().unwrap().get(&id.to_string()).map(|l| crate::expressive::strip(l)).unwrap_or_default();
+    let hail = if s.out == Out::Me && !hails::view(app)["test"].as_bool().unwrap_or(false) { None } else { hails::of_call(app, &call, &line).await };
+    out.hail = hail.is_some();
+    let mut heard_here = Duration::ZERO;
+    match s.out {
+        Out::Me => {
+            let (sound, rate) = sound_of(app, &out).await?;
+            heard_here = seconds(&sound, rate);
+            play_here(app, &sound, rate, Duration::ZERO);
+            face(app, &out, false, &sound, rate, Duration::ZERO, false);
+            note(app, &out.callsign, &text, "me");
+            changed(app);
+            if let Some(r) = answer(app, &s, &call, &s.callsign, hail.is_some()) {
+                let (sound, rate) = sound_of(app, &r).await?;
+                heard_here += BREATH + seconds(&sound, rate);
+                play_here(app, &sound, rate, BREATH);
+                face(app, &r, true, &sound, rate, BREATH, false);
+                note(app, &r.callsign, &r.text, "answer");
+                changed(app);
+            }
+        }
+        Out::Mic => {
+            let r = answer(app, &s, &call, &s.callsign, hail.is_some());
+            speak(app, out, Way::Mic, r).await?;
+        }
+        Out::Squad => {
+            let own = app.radio.bot.lock().await.is_some();
+            let link = match &*app.squad.lock().await {
+                Squad::Member(m) if !own => Some(m.radio_link()),
+                _ => None,
+            };
+            match link {
+                Some(l) => {
+                    l.send(&Sent { look: faces::own_shared(&s), ..out.clone() }).await?;
+                    // Its sound is made on the host's PC, so this one only knows the words.
+                    faces::show(app, &out.callsign, &out.look, json!({ "station": false, "text": text, "ms": text.len() * 65, "after": 1_000, "step": 40, "levels": [] }));
+                    note(app, &out.callsign, &text, "host");
+                    changed(app);
+                }
+                None => {
+                    let r = answer(app, &s, &call, &s.callsign, hail.is_some());
+                    speak(app, out, Way::Bot, r).await?;
+                }
+            }
+        }
+    }
+    if let Some(v) = hail {
+        hails::then(app, v, heard_here);
+    }
+    Ok(text)
+}
+
+/// The player's own voice into the channel, after the calls before it.
+async fn say_voice(app: &St, c: Sent, sound: Vec<f32>, own: bool) -> Result<(), String> {
+    if !app.radio.bot.lock().await.as_ref().is_some_and(Bot::on) {
+        return Err(if own { "Your bot isn't in a voice channel. Let it join first." } else { "The bot isn't in a voice channel." }.into());
+    }
+    if app.radio.waiting.fetch_add(1, Ordering::SeqCst) >= WAITING {
+        app.radio.waiting.fetch_sub(1, Ordering::SeqCst);
+        return Err("The radio is busy. Try again in a moment.".into());
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        let sound = voice_fx(sound, &c).await;
+        let turn = app.radio.turn.clone();
+        let mine = turn.lock().await;
+        let long = seconds(&sound, TALK_RATE);
+        if app.radio.bot.lock().await.as_ref().is_some_and(|b| b.play(sound.clone(), TALK_RATE)) {
+            face(&app, &c, false, &sound, TALK_RATE, Duration::ZERO, true);
+            note(&app, &c.callsign, "", "voice");
+            if own {
+                talking(&app, json!({ "phase": "sent", "to": "bot" }));
+            }
+            changed(&app);
+            tokio::time::sleep(long + Duration::from_millis(350)).await;
+        } else if own {
+            talking(&app, json!({ "phase": "error", "why": "Your bot has left the voice channel." }));
+        }
+        app.radio.waiting.fetch_sub(1, Ordering::SeqCst);
+        drop(mine);
+    });
+    Ok(())
+}
+
+async fn voice_fx(sound: Vec<f32>, c: &Sent) -> Vec<f32> {
+    if !c.effect {
+        return sound;
+    }
+    let fx = c.fx;
+    tokio::task::spawn_blocking(move || crate::radiofx::radio_sound(&sound, TALK_RATE, &fx)).await.unwrap_or_default()
+}
+
+/// Tells the page and the player's own overlay what becomes of their voice. Nobody else sees it.
+fn talking(app: &App, mut v: Value) {
+    let s = app.radio.settings();
+    v["who"] = json!(s.callsign);
+    v["look"] = json!(s.look);
+    app.hub.send("radio_talk", &v);
+    *app.radio.talking.lock().unwrap() = v;
+}
+
+/// What the desktop app recorded while the talk key was down: one channel, and the microphone's name.
+pub struct Spoken {
+    pub samples: Vec<f32>,
+    pub rate: u32,
+    pub mic: String,
+}
+
+impl Spoken {
+    /// The voice in it, or why there is none.
+    fn voice(self) -> Result<Vec<f32>, String> {
+        let mic = if self.mic.is_empty() { "Your microphone" } else { &self.mic };
+        if self.samples.len() < self.rate as usize * 3 / 10 {
+            return Err("That was too short. Hold the key until you have finished talking.".into());
+        }
+        if self.samples.iter().all(|x| x.abs() < 0.002) {
+            return Err(format!("{mic} sent only silence. Pick your microphone on the Squad radio page and check that it isn't muted. Windows' privacy settings must let desktop apps use it."));
+        }
+        crate::radiofx::talk(&crate::listen::to_16k(&self.samples, self.rate, 1)).ok_or(format!("I heard no voice on {mic}. If that is the wrong microphone, pick yours on the Squad radio page."))
+    }
+}
+
+/// The player spoke while they held their key. One press, one message; it is kept nowhere.
+async fn talk(app: &St, spoken: Spoken) -> Result<(), String> {
+    let sound = spoken.voice()?;
+    let s = app.radio.settings();
+    let head = Sent { callsign: s.callsign.clone(), effect: s.effect, fx: s.places.now(None), look: s.look.clone(), ..Default::default() };
+    match s.out {
+        Out::Me => {
+            let heard = sound.clone();
+            let out = voice_fx(sound, &head).await;
+            play_here(app, &out, TALK_RATE, Duration::ZERO);
+            face(app, &head, false, &out, TALK_RATE, Duration::ZERO, false);
+            note(app, &head.callsign, "", "voice me");
+            talking(app, json!({ "phase": "sent", "to": "me" }));
+            hails::spoken(app, heard, seconds(&out, TALK_RATE));
+        }
+        Out::Mic => return Err("On “Discord, as me” your friends hear you live already. Your own voice with effects goes through a bot.".into()),
+        Out::Squad => {
+            let own = app.radio.bot.lock().await.is_some();
+            let link = match &*app.squad.lock().await {
+                Squad::Member(m) if !own => Some(m.radio_link()),
+                _ => None,
+            };
+            let heard = sound.clone();
+            match link {
+                Some(l) => {
+                    l.talk(&Sent { look: faces::own_shared(&s), ..head.clone() }, &sound).await?;
+                    face(app, &head, false, &sound, TALK_RATE, Duration::from_millis(500), false);
+                    note(app, &head.callsign, "", "voice host");
+                    talking(app, json!({ "phase": "sent", "to": "host" }));
+                }
+                None => say_voice(app, head, sound, true).await?,
+            }
+            hails::spoken(app, heard, Duration::ZERO);
+        }
+    }
+    changed(app);
+    Ok(())
+}
+
+/// What the squad host does with a squadmate's own voice: the same as with their calls.
+pub(super) fn talk_from_squad(app: &St) -> crate::squad::OnTalk {
+    let weak = Arc::downgrade(app);
+    Arc::new(move |handle: String, c: Sent, sound: Vec<f32>| {
+        let weak = weak.clone();
+        Box::pin(async move {
+            let app = weak.upgrade().ok_or("The host is closing.")?;
+            if !app.radio.settings().squad {
+                return Err("The host hasn't opened their radio bot for the squad.".to_owned());
+            }
+            let sound = crate::radiofx::talk(&sound).ok_or("There was nothing to hear.")?;
+            let name = crate::radio::tidy(&c.callsign, 24);
+            let c = Sent { callsign: if name.is_empty() { handle } else { name }, effect: c.effect, fx: c.fx.cleaned(), look: c.look.cleaned(), ..Default::default() };
+            say_voice(&app, c, sound, false).await
+        })
+    })
+}
+
+/// What else than a call one of the player's radio keys does.
+pub enum RadioKey {
+    /// Talk while this key is down.
+    Talk(String),
+    /// Switch between "in ship" and "on foot".
+    Place,
+    /// Answer whoever asks for support.
+    Hail(crate::hail::Reply),
+}
+
+impl Running {
+    /// The talk key or the place key, if this press is one of them.
+    pub fn radio_extra_key(&self, hit: impl Fn(&str) -> bool) -> Option<RadioKey> {
+        let r = &self.app.radio;
+        if wall_ms() < *r.hold.lock().unwrap() {
+            return None;
+        }
+        let s = r.set.lock().unwrap();
+        if !s.talk_key.is_empty() && hit(&s.talk_key) {
+            return Some(RadioKey::Talk(s.talk_key.clone()));
+        }
+        use crate::hail::Reply;
+        for (key, r) in [(&s.hails.coming, Reply::Coming), (&s.hails.hold, Reply::Hold), (&s.hails.no, Reply::No)] {
+            if !key.is_empty() && hit(key) {
+                return Some(RadioKey::Hail(r));
+            }
+        }
+        (!s.places.key.is_empty() && hit(&s.places.key)).then_some(RadioKey::Place)
+    }
+
+    /// The player's answer to the newest call for support.
+    pub async fn radio_hail(&self, r: crate::hail::Reply) {
+        if let Err(e) = hails::act(&self.app, json!({ "do": "answer", "reply": r })).await {
+            self.app.hub.say(&format!("Radio: {e}"), "voice");
+        }
+    }
+
+    /// The player's effects are now the other set. Only the player hears that.
+    pub fn radio_switch_place(&self) {
+        let mut s = self.app.radio.settings();
+        s.places.on_foot = !s.places.on_foot;
+        let foot = s.places.on_foot;
+        if save(&self.app, s).is_ok() {
+            self.app.hub.say(if foot { "Radio: on foot." } else { "Radio: in ship." }, "voice");
+            changed(&self.app);
+        }
+    }
+
+    /// A short tone for the player: their microphone is open for the radio, or closed again.
+    pub fn radio_blip(&self, down: bool) {
+        play_here(&self.app, &crate::radiofx::blip(down), scdash_tts::SAMPLE_RATE as u32, Duration::ZERO);
+    }
+
+    /// The talk key is down: the microphone opens ("opening"), or it hears now ("open").
+    pub fn radio_talking(&self, v: Value) {
+        talking(&self.app, v);
+    }
+
+    /// How loud the player is, for the page and the overlay on this PC. Only the loudness, never the sound.
+    pub fn radio_talk_level(&self, sound: &[f32]) {
+        let rms = (sound.iter().map(|x| x * x).sum::<f32>() / sound.len().max(1) as f32).sqrt();
+        self.app.hub.send("radio_talk", &json!({ "phase": "level", "level": ((rms / 0.12).sqrt().min(1.0) * 100.0).round() / 100.0 }));
+    }
+
+    /// What the player said while they held the talk key.
+    pub async fn radio_talk(&self, sound: Result<Spoken, String>) {
+        talking(&self.app, json!({ "phase": "processing" }));
+        let r = match sound {
+            Ok(s) => talk(&self.app, s).await,
+            Err(e) => Err(e),
+        };
+        if let Err(e) = r {
+            println!("[radio] {e}");
+            talking(&self.app, json!({ "phase": "error", "why": e }));
+            self.app.hub.say(&format!("Radio: {e}"), "voice");
+        }
+    }
+
+    /// The call that a key press is for, if any.
+    pub fn radio_key(&self, hit: impl Fn(&str) -> bool) -> Option<u32> {
+        self.app.radio.key(wall_ms(), hit)
+    }
+
+    /// One key press, one call. If it can't go out, the copilot tells the player, and nobody else.
+    pub async fn radio_pressed(&self, id: u32) {
+        if let Err(e) = press(&self.app, id).await {
+            println!("[radio] {e}");
+            if !e.starts_with("One call") {
+                self.app.hub.say(&format!("Radio: {e}"), "voice");
+            }
+        }
+    }
+
+    /// The next radio call to say over the player's microphone. Nothing but radio calls is ever in here.
+    pub fn radio_over_mic(&self) -> Option<OverMic> {
+        self.app.radio.over_mic.lock().unwrap().pop_front()
+    }
+
+    /// The player wants their microphone and calls in the cable: which microphone, which cable.
+    pub fn radio_mic(&self) -> crate::radio::Mic {
+        self.app.radio.settings().mic
+    }
+
+    /// The Squad radio page is open, or the calls go to the cable: worth looking for sound devices.
+    pub fn radio_looked(&self) -> bool {
+        wall_ms() - *self.app.radio.looked.lock().unwrap() < LOOKED_MS || self.app.radio.settings().out == Out::Mic
+    }
+
+    /// How the microphone and the cable are doing, for the page.
+    pub fn set_radio_mic(&self, v: Value) {
+        let mut m = self.app.radio.mic.lock().unwrap();
+        if *m != v {
+            *m = v;
+            drop(m);
+            changed(&self.app);
+        }
+    }
+
+    /// The next radio call to play on this PC, after a "radio_play" event.
+    pub fn radio_sound(&self) -> Option<Vec<u8>> {
+        self.app.radio.sound()
+    }
+}
+
+async fn view(app: &St) -> Value {
+    let s = app.radio.settings();
+    *app.radio.looked.lock().unwrap() = wall_ms();
+    let bot = app.radio.bot.lock().await.as_ref().map(Bot::status);
+    let has_key = app.radio.bot_key().await.is_some();
+    let kinds: Vec<Value> = crate::radio::kinds().iter().map(|k| json!({ "id": k.id, "name": k.name })).collect();
+    let characters: Vec<Value> = crate::roleplay::CHARACTERS.iter().map(|(id, name, _)| json!({ "id": id, "name": name })).collect();
+    let examples: HashMap<u32, Vec<String>> = s.calls.iter().map(|c| (c.id, s.choices(c).unwrap_or_default())).collect();
+    let answers: HashMap<u32, Vec<String>> = s.calls.iter().map(|c| (c.id, s.answers(c))).collect();
+    let squad = match &*app.squad.lock().await {
+        Squad::None => json!({ "role": "none" }),
+        Squad::Host(_) => json!({ "role": "host" }),
+        Squad::Member(m) => json!({ "role": "member", "radio": m.view().0.is_some_and(|s| s.radio), "station": m.view().0.is_some_and(|s| s.station) }),
+    };
+    let ptt = app.ptt.lock().unwrap()["method"].clone();
+    json!({
+        "settings": s, "examples": examples, "answers": answers, "ears": *app.radio.ears.lock().unwrap(), "hearing": listening::hearing(app), "earsNeed": listening::missing(app), "recogniser": app.listen.active().map(|m| m.id), "mic": *app.radio.mic.lock().unwrap(), "talking": *app.radio.talking.lock().unwrap(), "kinds": kinds, "characters": characters,
+        "voices": crate::voice::VOICES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
+        "voiceReady": voices(app), "engine": *app.radio.engine.lock().unwrap(), "ai": roleplay::ai_ready(app), "writing": app.radio.writing.load(Ordering::SeqCst),
+        "hails": hails::view(app), "canHail": hails::can(app).await, "mates": faces::mates(app), "bot": bot, "hasKey": has_key, "keeps": crate::secret::available(),
+        "squad": squad, "seen": *app.radio.seen.lock().unwrap(), "keys": ptt == "keyboard watcher",
+        "desktop": app.window.lock().unwrap()["desktop"] == true,
+    })
+}
+
+pub(super) async fn info(State(app): State<St>) -> Json<Value> {
+    Json(view(&app).await)
+}
+
+/// What the squad host does with a squadmate's call: speaks it, if the player allows that.
+pub(super) fn from_squad(app: &St) -> crate::squad::OnRadio {
+    let weak = Arc::downgrade(app);
+    Arc::new(move |handle: String, c: Sent| {
+        let weak = weak.clone();
+        Box::pin(async move {
+            let app = weak.upgrade().ok_or("The host is closing.")?;
+            if !app.radio.settings().squad {
+                return Err("The host hasn't opened their radio bot for the squad.".to_owned());
+            }
+            let s = app.radio.settings();
+            let c = Sent { callsign: if c.callsign.trim().is_empty() { handle } else { c.callsign.clone() }, ..c }.checked()?;
+            // The host's own words for this answer, if they have that call too.
+            let call = s.calls.iter().find(|x| !c.kind.is_empty() && x.kind == c.kind).cloned().unwrap_or_else(|| Call { kind: c.kind.clone(), ..Default::default() });
+            let r = answer(&app, &s, &call, &c.callsign, c.hail);
+            if c.said && r.is_none() {
+                return Err("The host has no station that answers.".into());
+            }
+            let way = if c.said { Way::Said } else { Way::Bot };
+            speak(&app, c, way, r).await
+        })
+    })
+}
+
+/// Whether squadmates can use this bot now: shown to them.
+async fn tell_squad(app: &App) {
+    let s = app.radio.settings();
+    let open = s.squad && app.radio.bot.lock().await.as_ref().is_some_and(Bot::on);
+    if let Squad::Host(h) = &*app.squad.lock().await {
+        h.set_radio(open, open && s.station.on);
+        *app.radio.squad_voice.lock().unwrap() = h.voice();
+    }
+}
+
+pub(super) async fn squad_started(app: &St) {
+    tell_squad(app).await;
+}
+
+async fn join(app: &St) -> Result<(), String> {
+    let s = app.radio.settings();
+    if s.guild.is_empty() || s.channel.is_empty() {
+        return Err("Pick a server and a voice channel first.".into());
+    }
+    let key = app.radio.bot_key().await.ok_or("Paste your bot's key first.")?;
+    let gateway = app.radio.test.lock().unwrap().as_ref().map(|t| t.1.clone());
+    let weak = Arc::downgrade(app);
+    let told = Arc::new(move |_: &crate::discord_voice::Status| {
+        let weak = weak.clone();
+        tokio::spawn(async move {
+            if let Some(app) = weak.upgrade() {
+                tell_squad(&app).await;
+                changed(&app);
+            }
+        });
+    });
+    let mut bot = app.radio.bot.lock().await;
+    if let Some(old) = bot.take() {
+        old.leave().await;
+    }
+    *bot = Some(Bot::join(key, &s.guild, &s.channel, gateway, told, listening::begin(app, &s))?);
+    // Loads the voice now, so that the first call doesn't wait for it. Nobody hears this.
+    if voices(app) {
+        let voice = app.voice.clone();
+        tokio::task::spawn_blocking(move || voice.render("Radio check.", &s.voice, s.speed).map(|_| ()));
+    }
+    Ok(())
+}
+
+/// Lets the AI write lines for one call; the player reads them before any key says one.
+async fn write_lines(app: &St, id: u32, reply: bool) -> Result<(), String> {
+    let s = app.radio.settings();
+    let c: Call = s.calls.iter().find(|c| c.id == id).cloned().ok_or("That call is gone.")?;
+    if !roleplay::ai_ready(app) {
+        return Err("The local AI isn't on this PC yet. Set it up on the Copilot page first.".into());
+    }
+    if app.radio.writing.swap(true, Ordering::SeqCst) {
+        return Err("The AI is still writing.".into());
+    }
+    let ai = app.hub.settings.read().unwrap().clone();
+    let r: Result<_, String> = async {
+        let mut best = Vec::new();
+        for acted in [true, false] {
+            let p = if reply { s.reply_prompt(&c, acted) } else { s.prompt(&c, acted) };
+            let a = if ai.ai_engine == "builtin" { app.ai.ask(&ai, &p, |_| {}).await? } else { crate::copilot::ask_ai(&ai, &format!("{}\n\n{}", p.system, p.user), p.schema.clone()).await? };
+            let l = crate::radio::acted_lines(&a);
+            if l.len() > best.len() {
+                best = l;
+            }
+            if best.len() >= 3 {
+                break;
+            }
+        }
+        Ok(best)
+    }
+    .await;
+    app.radio.writing.store(false, Ordering::SeqCst);
+    let acted = r?;
+    let lines: Vec<String> = acted.iter().map(|l| l.0.clone()).collect();
+    if lines.is_empty() {
+        return Err("The AI wrote nothing usable. Try again.".into());
+    }
+    // The settings may have changed while it wrote.
+    let mut s = app.radio.settings();
+    if let Some(c) = s.calls.iter_mut().find(|c| c.id == id) {
+        c.styles.extend(acted.into_iter().filter_map(|(l, s)| Some((l, s?))));
+        if reply {
+            (c.ai_replies, c.reply) = (lines, Words::Ai);
+        } else {
+            (c.ai, c.words) = (lines, Words::Ai);
+        }
+    }
+    save(app, s)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Body {
+    id: u32,
+    key: String,
+    guild: String,
+    on: bool,
+    reply: bool,
+    settings: Option<Settings>,
+    /// A picture in base64.
+    picture: String,
+    handle: String,
+    /// About a call for support: what to do, with which words, which one, and the answer.
+    #[serde(rename = "do")]
+    what: String,
+    words: String,
+    answer: Value,
+}
+
+pub(super) async fn act(State(app): State<St>, Path(action): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    if !from_this_page(&headers) {
+        return error(StatusCode::FORBIDDEN, "Forbidden");
+    }
+    let b: Body = match parse(&body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    // A line of this call for the page to play, going nowhere else.
+    if action == "hear" {
+        return match hear(&app, b.id).await {
+            Ok(wav) => ([(axum::http::header::CONTENT_TYPE, "audio/wav")], wav).into_response(),
+            Err(e) => error(StatusCode::BAD_REQUEST, e),
+        };
+    }
+    // Eight seconds of the sounds around the player, without words. Needs no voices.
+    if action == "around" {
+        let p = app.radio.settings().places;
+        let fx = p.now(Some(crate::expressive::Emotion::Urgent));
+        let wav = tokio::task::spawn_blocking(move || scdash_tts::wav(&crate::radiofx::around_only(scdash_tts::SAMPLE_RATE as u32, 8.0, &fx), scdash_tts::SAMPLE_RATE as u32)).await.unwrap_or_default();
+        return ([(axum::http::header::CONTENT_TYPE, "audio/wav")], wav).into_response();
+    }
+    let r: Result<Value, String> = async {
+        match action.as_str() {
+            "save" => {
+                let was = app.radio.settings();
+                let new = b.settings.ok_or("Bad request")?;
+                if new.voicing != was.voicing {
+                    if new.voicing.engine != Engine::Kokoro && !new.voicing.url.trim().is_empty() {
+                        expressive::check_url(&new.voicing.url).await?;
+                    }
+                    *app.radio.engine.lock().unwrap() = Value::Null;
+                }
+                save(&app, new)?;
+                app.portraits.tidy_own(&app.radio.settings().look.image);
+                let now = app.radio.settings();
+                if (&was.callsign, &was.discord_name) != (&now.callsign, &now.discord_name) {
+                    hails::renamed(&app);
+                }
+                tell_squad(&app).await;
+                // Another channel picked while the bot is in one: it moves. Listening starts and ends with coming in,
+                // because the people there are told then, and by the station's name.
+                let ears = |s: &crate::radio::Station| s.listen.then(|| s.name.clone());
+                if (was.guild, was.channel, ears(&was.station)) != (now.guild.clone(), now.channel, ears(&now.station)) && app.radio.bot.lock().await.is_some() {
+                    if now.guild.is_empty() { app.radio.stop().await } else { let _ = join(&app).await; }
+                }
+            }
+            "press" => {
+                let text = press(&app, b.id).await?;
+                return Ok(json!({ "said": text }));
+            }
+            // Shows what the bot hears people say, once it has told them.
+            "words" => listening::show_words(&app, b.on),
+            // Off the ignore list, because that person asked for it.
+            "listen-again" => listening::listen_again(&app, &b.key)?,
+            // The player picked a picture: made small, and kept on this PC.
+            "picture" => {
+                use base64::Engine as _;
+                let bytes = base64::engine::general_purpose::STANDARD.decode(b.picture.as_bytes()).map_err(|_| "Bad request")?;
+                let me = app.clone();
+                let image = tokio::task::spawn_blocking(move || me.portraits.add_own(&bytes)).await.map_err(|e| e.to_string())??;
+                let mut s = app.radio.settings();
+                s.look.image = image;
+                save(&app, s)?;
+                app.portraits.tidy_own(&app.radio.settings().look.image);
+            }
+            "mate-block" => app.portraits.block(&b.handle, b.on, wall_ms()),
+            "mate-forget" => app.portraits.forget(&b.handle),
+            // Two made-up lines for the overlay, silent: where does it sit, how does it look?
+            "face" => {
+                let s = app.radio.settings();
+                let who = if s.callsign.is_empty() { "Talon two".to_owned() } else { s.callsign.clone() };
+                let line = |who: &str, look: &crate::radio::Look, station: bool, text: String| {
+                    faces::show(&app, who, look, json!({ "station": station, "text": text, "ms": text.len() * 65, "after": 0, "step": 40, "levels": [] }));
+                };
+                line(&who, &s.look, false, format!("{}, this is {who}. Moving to your position now.", s.station.name));
+                line(&s.station.name, &Default::default(), true, format!("Copy, {who}. The way is clear."));
+                return Ok(json!({ "ok": true }));
+            }
+            // The player asks for support, answers somebody who did, or no longer needs it. The position has its own way in.
+            "hail" => match b.what.as_str() {
+                "ask" => hails::act(&app, json!({ "do": "ask", "words": b.words, "on": hail_place::named(&app, &b.words) })).await?,
+                "answer" => hails::act(&app, json!({ "do": "answer", "id": b.id, "reply": b.answer })).await?,
+                "over" => hails::act(&app, json!({ "do": "over" })).await?,
+                "example" => hails::example(&app),
+                "test" => hails::test(&app, b.on).await?,
+                "me" => hails::claim(&app, b.id)?,
+                _ => return Err("Bad request".into()),
+            },
+            // Setting a key: the old ones rest meanwhile.
+            "hold" => *app.radio.hold.lock().unwrap() = if b.on { wall_ms() + HOLD_MS } else { 0 },
+            // One line with the chosen engine, and no Kokoro behind it: does the player's server work?
+            "engine" => {
+                let s = app.radio.settings();
+                if s.voicing.engine == Engine::Kokoro {
+                    return Err("Pick one of the CosyVoice engines first.".into());
+                }
+                if !voices(&app) {
+                    return Err("Download the neural voices on the Copilot page first.".into());
+                }
+                let c = s.calls.first().cloned().unwrap_or_default();
+                acted(&app, &s.sent(&c, "[quick_breath] Radio check. Can anybody hear me out there?")?, ACT_LONGEST).await?;
+            }
+            "write" => write_lines(&app, b.id, b.reply).await?,
+            "key" => {
+                let key = clean_key(&b.key)?;
+                let about = app.radio.rest()?.about(&key).await?;
+                let (f, k) = (app.radio.key_file(), key.clone());
+                *app.radio.key.lock().unwrap() = Some(key);
+                if crate::secret::available() {
+                    tokio::task::spawn_blocking(move || crate::secret::save(&f, &k)).await.map_err(|e| e.to_string())?.map_err(|e| e.replace("passphrase", "bot key"))?;
+                }
+                return Ok(json!({ "about": about }));
+            }
+            "forget" => {
+                app.radio.stop().await;
+                *app.radio.key.lock().unwrap() = None;
+                crate::secret::forget(&app.radio.key_file());
+                let s = Settings { guild: String::new(), channel: String::new(), ..app.radio.settings() };
+                save(&app, s)?;
+            }
+            "about" => {
+                let key = app.radio.bot_key().await.ok_or("Paste your bot's key first.")?;
+                return Ok(json!({ "about": app.radio.rest()?.about(&key).await? }));
+            }
+            "channels" => {
+                let key = app.radio.bot_key().await.ok_or("Paste your bot's key first.")?;
+                return Ok(json!({ "channels": app.radio.rest()?.channels(&key, &b.guild).await? }));
+            }
+            "join" => join(&app).await?,
+            "leave" => {
+                app.radio.stop().await;
+                tell_squad(&app).await;
+            }
+            _ => return Err("Unknown radio action".into()),
+        }
+        changed(&app);
+        Ok(view(&app).await)
+    }
+    .await;
+    match r {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nav::Pos;
+    use crate::discord_voice::fake::{self, until, CHANNEL, GUILD, KEY};
+
+    async fn app(name: &str) -> (Running, String) {
+        let dir = std::env::temp_dir().join(format!("scdash-radio-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // The real voices, for the test that speaks (see discord_voice.rs).
+        if let Some(v) = std::env::var_os("SCDASH_TEST_VOICE") {
+            let _ = std::fs::create_dir_all(dir.join("voice"));
+            for f in crate::voice::FILES {
+                std::fs::hard_link(PathBuf::from(&v).join(f.name), dir.join("voice").join(f.name)).unwrap();
+            }
+        }
+        // The recognisers and the AI, for the test that listens: folders named listen and ai.
+        #[cfg(unix)]
+        if let Some(v) = std::env::var_os("SCDASH_TEST_EARS") {
+            for f in ["listen", "ai"] {
+                std::os::unix::fs::symlink(PathBuf::from(&v).join(f), dir.join(f)).unwrap();
+            }
+        }
+        let r = start(Options { mode: Mode::Mock, port: 0, config_path: dir.join("config.json"), data_dir: dir, ..Default::default() }).await.unwrap();
+        let base = format!("http://{}", r.addr);
+        (r, base)
+    }
+
+    async fn send(url: String, body: Value) -> (u16, Value) {
+        let r = reqwest::Client::new().post(url).json(&body).send().await.unwrap();
+        (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn keys_and_settings_are_kept_and_checked() {
+        let (r, base) = app("keys").await;
+        let v: Value = reqwest::get(format!("{base}/api/radio")).await.unwrap().json().await.unwrap();
+        let mut s = v["settings"].clone();
+        assert_eq!((s["out"].as_str(), v["bot"].is_null(), v["hasKey"].as_bool()), (Some("me"), true, Some(false)));
+        s["calls"][0]["key"] = json!("Ctrl+F5");
+        s["calls"][1]["key"] = json!("Numpad4");
+        assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        assert_eq!(r.radio_key(|k| k == "Ctrl+F5"), Some(1));
+        assert_eq!(r.radio_key(|k| k == "F5"), None);
+        // While a key is being set, none of them calls.
+        send(format!("{base}/api/radio/hold"), json!({ "on": true })).await;
+        assert_eq!(r.radio_key(|k| k == "Ctrl+F5"), None);
+        send(format!("{base}/api/radio/hold"), json!({ "on": false })).await;
+        for (k, why) in [("Ctrl+F5", "Under attack"), ("W", "typing"), ("F9", "push-to-talk"), ("Ctrl+Shift+O", "overlays")] {
+            let mut s = s.clone();
+            s["calls"][2]["key"] = json!(k);
+            let (code, e) = send(format!("{base}/api/radio/save"), json!({ "settings": s })).await;
+            assert!(code == 400 && e["error"].as_str().unwrap().contains(why), "{k}: {e}");
+        }
+        // Nothing to speak with yet, and nowhere to speak.
+        let (code, e) = send(format!("{base}/api/radio/press"), json!({ "id": 1 })).await;
+        assert!(code == 400 && e["error"].as_str().unwrap().contains("voices"), "{e}");
+        assert_eq!(send(format!("{base}/api/radio/join"), json!({})).await.0, 400);
+        assert_eq!(send(format!("{base}/api/radio/key"), json!({ "key": "nonsense" })).await.0, 400);
+        r.stop().await;
+    }
+
+    /// Everything but the sound: key, channel, joining, and who may use the bot.
+    #[tokio::test]
+    async fn the_bot_is_set_up_from_the_page() {
+        let (r, base) = app("bot").await;
+        let f = fake::start().await;
+        *r.app.radio.test.lock().unwrap() = Some((f.api.clone(), f.gateway.clone()));
+        let (code, v) = send(format!("{base}/api/radio/key"), json!({ "key": KEY })).await;
+        assert_eq!((code, v["about"]["name"].as_str()), (200, Some("Talon radio")));
+        assert!(!v.to_string().contains(KEY));
+        let (_, v) = send(format!("{base}/api/radio/channels"), json!({ "guild": GUILD })).await;
+        assert_eq!(v["channels"][0]["id"], CHANNEL);
+        let mut s = json!(Settings::default());
+        s["guild"] = json!(GUILD);
+        s["channel"] = json!(CHANNEL);
+        s["out"] = json!("squad");
+        assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        // Saved channel, but nobody asked it to join: it stays out, also when a key is pressed.
+        let (code, e) = send(format!("{base}/api/radio/press"), json!({ "id": 1 })).await;
+        assert!(code == 400 && e["error"].as_str().unwrap().contains("isn't in a voice channel"));
+        assert!(f.seen.lock().unwrap().sent.is_empty());
+        let (code, v) = send(format!("{base}/api/radio/join"), json!({})).await;
+        assert_eq!((code, v["bot"]["phase"].as_str()), (200, Some("connecting")));
+        assert!(!v.to_string().contains(KEY));
+        until("no join", || f.seen.lock().unwrap().sent.iter().any(|v| v["op"] == 4)).await;
+        let saved = std::fs::read_to_string(r.app.data_dir.join("radio.json")).unwrap();
+        assert!(!saved.contains(KEY));
+        let (code, v) = send(format!("{base}/api/radio/forget"), json!({})).await;
+        assert_eq!((code, v["hasKey"].as_bool(), v["bot"].is_null()), (200, Some(false), true));
+        r.stop().await;
+    }
+
+    fn png(shade: u8) -> String {
+        use base64::Engine as _;
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(400, 300, |x, y| image::Rgb([shade, (x % 256) as u8, (x * 7919 ^ y * 104_729) as u8])).write_to(&mut out, image::ImageFormat::Png).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(out.into_inner())
+    }
+
+    /// Reads the page's state until it is as wanted.
+    async fn wait(base: &str, what: &str, ok: impl Fn(&Value) -> bool) -> Value {
+        for _ in 0..150 {
+            let v: Value = reqwest::get(format!("{base}/api/radio")).await.unwrap().json().await.unwrap();
+            if ok(&v) {
+                return v;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("never: {what}");
+    }
+
+    /// The page and the overlay always learn what became of the player's own voice.
+    #[tokio::test]
+    async fn the_talk_key_says_how_it_goes() {
+        let (r, base) = app("talk-states").await;
+        let voice: Vec<f32> = (0..48_000).map(|i| (i as f32 * 0.05).sin() * 0.1).collect();
+        let spoken = |samples: &[f32]| Spoken { samples: samples.to_vec(), rate: 48_000, mic: "Headset".into() };
+        let now = || async { reqwest::get(format!("{base}/api/radio")).await.unwrap().json::<Value>().await.unwrap()["talking"].clone() };
+        let mut events = r.subscribe();
+        r.radio_talking(json!({ "phase": "open", "mic": "Headset" }));
+        assert_eq!(now().await["mic"], "Headset");
+        r.radio_talk_level(&voice);
+        r.radio_talk(Ok(spoken(&voice))).await;
+        assert_eq!((now().await["phase"].as_str(), now().await["to"].as_str()), (Some("sent"), Some("me")));
+        let mut phases = Vec::new();
+        while let Ok(e) = events.try_recv() {
+            if e.kind == "radio_talk" {
+                phases.push(serde_json::from_str::<Value>(&e.data).unwrap()["phase"].as_str().unwrap().to_owned());
+            }
+        }
+        assert_eq!(phases, ["open", "level", "processing", "sent"]);
+        let mut s = json!(r.app.radio.settings());
+        s["out"] = json!("squad");
+        send(format!("{base}/api/radio/save"), json!({ "settings": s })).await;
+        r.radio_talk(Ok(spoken(&voice))).await;
+        assert!(now().await["why"].as_str().unwrap().contains("isn't in a voice channel"));
+        r.radio_talk(Ok(spoken(&vec![0.0; 48_000]))).await;
+        assert!(now().await["why"].as_str().unwrap().starts_with("Headset sent only silence"));
+        r.radio_talk(Err("No microphone found.".into())).await;
+        assert_eq!(now().await["why"], "No microphone found.");
+        r.stop().await;
+    }
+
+    /// Pictures go both ways through the session, stay on the other PC, and can be refused; speakers show there too.
+    #[tokio::test]
+    async fn own_pictures_reach_the_squad() {
+        let ((host, a), (mate, b)) = (app("pic-host").await, app("pic-mate").await);
+        let mut names = Vec::new();
+        for (base, sign, shade) in [(&a, "Boss", 10u8), (&b, "Viper", 200)] {
+            assert_eq!(send(format!("{base}/api/radio/picture"), json!({ "picture": "bm90IGEgcGljdHVyZQ==" })).await.0, 400);
+            let (code, v) = send(format!("{base}/api/radio/picture"), json!({ "picture": png(shade) })).await;
+            assert_eq!(code, 200, "{v}");
+            let mut s = v["settings"].clone();
+            s["callsign"] = json!(sign);
+            s["look"]["line"] = json!("Test wing");
+            s["sharePic"] = json!(true);
+            assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+            names.push(s["look"]["image"].as_str().unwrap().to_owned());
+        }
+        let get = |base: &str, name: &str| reqwest::get(format!("{base}/api/radio/picture/{name}"));
+        assert_eq!(get(&a, &names[0]).await.unwrap().status(), 200);
+        assert_eq!(get(&b, &names[0]).await.unwrap().status(), 404);
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Boss", "port": 0 })).await;
+        assert_eq!(send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Viper" })).await.0, 200);
+        wait(&b, "the host's picture at the mate", |v| v["mates"][0]["image"] == names[0].as_str()).await;
+        wait(&a, "the mate's picture at the host", |v| v["mates"][0]["image"] == names[1].as_str() && v["mates"][0]["here"] == true).await;
+        assert_eq!(get(&b, &names[0]).await.unwrap().status(), 200);
+        // Without being in the session nobody gets one.
+        assert_eq!(reqwest::get(format!("http://127.0.0.1:{}/squad/picture/{}", h["port"], names[1])).await.unwrap().status(), 401);
+        // The host's radio speaks: the mate's overlay shows it, with the picture. Their own call isn't shown twice.
+        let mut events = mate.subscribe();
+        let look = host.app.radio.settings().look;
+        faces::tell(&host.app, "Viper", &Default::default(), json!({ "station": false, "text": "Mine.", "ms": 10, "step": 40, "levels": [] }));
+        faces::tell(&host.app, "Boss", &look, json!({ "station": false, "text": "On my way.", "ms": 900, "step": 40, "levels": [0.5, 7.0] }));
+        let seen = tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                let e = format!("{:?}", events.recv().await.unwrap());
+                if e.contains("radio_speaker") {
+                    return e;
+                }
+            }
+        })
+        .await
+        .expect("the mate's overlay never heard of it");
+        assert!(seen.contains("On my way.") && seen.contains(&names[0]) && !seen.contains("7.0"), "{seen}");
+        // Blocked: gone from this PC and not fetched again. Then the host stops sharing theirs.
+        send(format!("{b}/api/radio/mate-block"), json!({ "handle": "boss", "on": true })).await;
+        assert_eq!(get(&b, &names[0]).await.unwrap().status(), 404);
+        send(format!("{b}/api/radio/mate-block"), json!({ "handle": "Boss", "on": false })).await;
+        wait(&b, "the picture again", |v| v["mates"][0]["image"] == names[0].as_str()).await;
+        let mut s = json!(host.app.radio.settings());
+        s["sharePic"] = json!(false);
+        send(format!("{a}/api/radio/save"), json!({ "settings": s })).await;
+        for _ in 0..80 {
+            if faces::known(&mate.app, "Boss").image.is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(faces::known(&mate.app, "Boss"), crate::radio::Look { line: "Test wing".into(), image: String::new() });
+        host.stop().await;
+        mate.stop().await;
+    }
+
+    #[tokio::test]
+    async fn squadmates_need_the_host_to_open_the_bot() {
+        let ((host, a), (mate, b)) = (app("host").await, app("mate").await);
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        let (code, _) = send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Mate" })).await;
+        assert_eq!(code, 200);
+        let mut s = json!(Settings::default());
+        s["out"] = json!("squad");
+        send(format!("{b}/api/radio/save"), json!({ "settings": s })).await;
+        let (code, e) = send(format!("{b}/api/radio/press"), json!({ "id": 1 })).await;
+        assert!(code == 400 && e["error"].as_str().unwrap().contains("isn't open"), "{e}");
+        host.stop().await;
+        mate.stop().await;
+    }
+
+    /// A squadmate asks for support, two others hear of it, one comes and gets the position, the other never does.
+    #[tokio::test]
+    async fn a_call_for_support_goes_round() {
+        let ((host, a), (mate, b), (third, c)) = (app("hail-host").await, app("hail-mate").await, app("hail-third").await);
+        for (base, sign) in [(&a, "Boss"), (&b, "Viper"), (&c, "Raven")] {
+            let mut s = json!(Settings::default());
+            s["callsign"] = json!(sign);
+            s["hails"]["coming"] = json!("F7");
+            assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        }
+        let ask = |base: &str, v: Value| send(format!("{base}/api/radio/hail"), v);
+        let (code, e) = ask(&b, json!({ "do": "ask" })).await;
+        assert!(code == 400 && e["error"].as_str().unwrap().contains("Nobody would hear it"), "{e}");
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        for (base, n) in [(&b, "Vip"), (&c, "Rav")] {
+            assert_eq!(send(format!("{base}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": n })).await.0, 200);
+        }
+        assert_eq!(reqwest::Client::new().post(format!("http://127.0.0.1:{}/squad/hail", h["port"])).json(&json!({ "do": "list" })).send().await.unwrap().status(), 401);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        // Before the call nothing of a typed position goes anywhere.
+        assert!(!hails::wants_spot(&mate.app));
+        let (code, v) = ask(&b, json!({ "do": "ask", "words": "Engine is dead on Daymar" })).await;
+        assert!(code == 200 && v["hails"]["hails"][0]["mine"] == true, "{v}");
+        assert!(hails::wants_spot(&mate.app));
+        for base in [&a, &c] {
+            let v = wait(base, "the call", |v| v["hails"]["hails"][0]["name"] == "Viper").await;
+            assert!(v["hails"]["hails"][0]["words"] == "Engine is dead on Daymar" && v["hails"]["hails"][0]["on"] == "Daymar", "{v}");
+        }
+        let line = "Coordinates: x:-18930439540.0 y:-2610058765.0 z:3210.0";
+        let pos = crate::nav::parse(line).unwrap();
+        // The player's own planet, ship and place, as the game tells them, are on their fix. They must not come along.
+        hails::spot(&mate.app, pos, wall_ms() - 2_000).await;
+        wait(&a, "that there is a position", |v| v["hails"]["hails"][0]["spot"] == true).await;
+        let secret = "18930439540";
+        let sees = async |base: &str| {
+            let mut all = String::new();
+            for x in ["radio", "nav", "squad"] {
+                all += &reqwest::get(format!("{base}/api/{x}")).await.unwrap().text().await.unwrap();
+            }
+            all.contains(secret)
+        };
+        assert!(!sees(&a).await && !sees(&c).await);
+        // Raven's own waypoint before that.
+        third.app.nav.lock().unwrap().hail_spot("Old", "", pos, 5).unwrap();
+        let old = third.app.nav.lock().unwrap().view(0)["bookmarks"][0]["id"].as_u64();
+        third.app.nav.lock().unwrap().set_target(old).unwrap();
+        assert!(matches!(third.radio_extra_key(|k| k == "F7"), Some(RadioKey::Hail(crate::hail::Reply::Coming))));
+        third.radio_hail(crate::hail::Reply::Coming).await;
+        let v = wait(&b, "the answer", |v| v["hails"]["hails"][0]["answers"][0]["what"] == "coming").await;
+        assert_eq!(v["hails"]["hails"][0]["answers"][0]["name"], "Raven");
+        let goes = || { let n = third.app.nav.lock().unwrap(); n.target().map(|t| (t.name.clone(), t.pos, t.place.clone(), t.path.clone())) };
+        assert_eq!(goes(), Some(("Viper needs support".into(), pos, String::new(), vec![])));
+        assert!(!sees(&a).await && a != c);
+        // A newer position moves the mark; there is still one.
+        hails::spot(&mate.app, Pos { x: pos.x + 900.0, ..pos }, wall_ms()).await;
+        until("no new position", || goes().is_some_and(|g| g.1.x == pos.x + 900.0)).await;
+        assert_eq!(third.app.nav.lock().unwrap().view(0)["bookmarks"].as_array().unwrap().len(), 2);
+        // It is nobody else's to share.
+        let id = third.app.nav.lock().unwrap().target().unwrap().id;
+        assert!(third.app.nav.lock().unwrap().share(id, "x", "").is_err());
+        // The host can't come. Then the mate no longer needs anybody.
+        assert_eq!(ask(&a, json!({ "do": "answer", "answer": "no" })).await.0, 200);
+        assert!(!sees(&a).await);
+        assert_eq!(ask(&b, json!({ "do": "over" })).await.0, 200);
+        wait(&c, "the end", |v| v["hails"]["hails"][0]["done"] == "over").await;
+        until("the mark stays", || goes().is_some_and(|g| g.0 == "Old needs support")).await;
+        assert!(!hails::wants_spot(&mate.app));
+        // Leaving takes everything along.
+        send(format!("{c}/api/squad/leave"), json!({})).await;
+        assert_eq!(hails::view(&third.app)["hails"], json!([]));
+        for r in [third, mate, host] {
+            r.stop().await;
+        }
+    }
+
+    /// The player's own call is theirs also when it comes by voice under another name, and never offered to them, except in a test.
+    #[tokio::test]
+    async fn an_own_call_is_not_offered_to_oneself() {
+        let ((host, a), (mate, b)) = (app("own-host").await, app("own-mate").await);
+        for (base, sign, discord) in [(&a, "Eagle One", ""), (&b, "Viper", "viper_99")] {
+            let mut s = json!(Settings::default());
+            (s["callsign"], s["discordName"]) = (json!(sign), json!(discord));
+            assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        }
+        let ask = |base: &str, v: Value| send(format!("{base}/api/radio/hail"), v);
+        let hail = |r: &Running| hails::view(&r.app)["hails"][0].clone();
+        let says = async |name: &str, text: &str| {
+            let p = crate::discord_voice::Person { id: name.len() as u64, name: name.into(), muted: false };
+            hails::told(&host.app, &p, text, |n| async move { format!("{n} said more.") }).await
+        };
+        // Alone, without a bot or a session: the whole round, from the call to the waypoint.
+        assert_eq!(ask(&a, json!({ "do": "ask" })).await.0, 400);
+        let (code, v) = ask(&a, json!({ "do": "test", "on": true })).await;
+        assert!(code == 200 && v["canHail"] == true && v["hails"]["test"] == true, "{v}");
+        assert_eq!(ask(&a, json!({ "do": "ask", "words": "I'm on Daymar" })).await.0, 200);
+        let pos = Pos { x: -18930439540.0, y: -2610058765.0, z: 3210.0 };
+        hails::spot(&host.app, pos, wall_ms()).await;
+        assert!(host.app.nav.lock().unwrap().target().is_none());
+        host.radio_hail(crate::hail::Reply::Coming).await;
+        assert_eq!(host.app.nav.lock().unwrap().target().unwrap().pos, pos);
+        assert_eq!(hail(&host)["answers"][0]["what"], "coming");
+        assert_eq!(ask(&a, json!({ "do": "test", "on": false })).await.0, 200);
+        assert!(hail(&host)["done"] == "over" && host.app.nav.lock().unwrap().target().is_none());
+        *host.app.radio.hails.board.lock().unwrap() = Default::default();
+
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        assert_eq!(send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Vip" })).await.0, 200);
+        until("the host doesn't know the names", || !host.app.radio.hails.names.lock().unwrap().is_empty()).await;
+        // Under their callsign they are known.
+        let t = says("eagle one", "I need support").await.unwrap();
+        assert!(t.contains("Eagle One requests support.") && hail(&host)["mine"] == true, "{t}");
+        until("the squadmate doesn't hear of it", || hail(&mate)["name"] == "Eagle One" && hail(&mate)["mine"] == false).await;
+        // The squadmate by their name in Discord.
+        assert_eq!(says("viper_99", "on my way").await.unwrap(), "Eagle One, Command. Your call was answered. Viper is on the way.");
+        until("it isn't the squadmate who comes", || hail(&mate)["my"] == "coming").await;
+        assert_eq!(says("Eagle One", "I don't need support any more").await.unwrap(), "All wings, Command. Eagle One no longer needs support. Thank you.");
+        // Under a name that nobody told the station: offered, until the player says that it is them.
+        *host.app.radio.hails.board.lock().unwrap() = Default::default();
+        says("rookie", "I need support").await.unwrap();
+        assert!(hail(&host)["mine"] == false && hail(&host)["voice"] == true);
+        assert_eq!(ask(&a, json!({ "do": "me", "id": hail(&host)["id"] })).await.0, 200);
+        assert!(hail(&host)["mine"] == true && hail(&host)["name"] == "Eagle One" && host.app.radio.settings().discord_name == "rookie");
+        assert_eq!(says("Rookie", "cancel my call").await.unwrap(), "All wings, Command. Eagle One no longer needs support.");
+        // A squadmate's test stays with them.
+        *host.app.radio.hails.board.lock().unwrap() = Default::default();
+        assert_eq!(ask(&b, json!({ "do": "test", "on": true })).await.0, 200);
+        assert_eq!(ask(&b, json!({ "do": "ask" })).await.0, 200);
+        assert!(hail(&mate)["test"] == true && hails::view(&host.app)["hails"] == json!([]), "{}", hails::view(&host.app));
+        assert!(says("eagle one", "on my way").await.is_none());
+        mate.radio_hail(crate::hail::Reply::Hold).await;
+        assert_eq!(hail(&mate)["my"], "hold");
+        mate.stop().await;
+        host.stop().await;
+    }
+
+    #[tokio::test]
+    async fn the_microphone_must_be_on_before_a_call_goes_there() {
+        let (r, base) = app("mic").await;
+        let mut s = json!(Settings::default());
+        s["out"] = json!("mic");
+        s["station"]["on"] = json!(true);
+        let (code, v) = send(format!("{base}/api/radio/save"), json!({ "settings": s })).await;
+        assert!(code == 200 && v["mic"].is_null() && v["answers"]["2"].as_array().unwrap().len() == 2, "{v}");
+        let why = |e: Value| e["error"].as_str().unwrap().to_owned();
+        assert!(why(send(format!("{base}/api/radio/press"), json!({ "id": 1 })).await.1).contains("on Windows"));
+        tokio::time::sleep(GAP).await;
+        r.set_radio_mic(json!({ "phase": "off" }));
+        assert!(why(send(format!("{base}/api/radio/press"), json!({ "id": 1 })).await.1).contains("Switch it on"));
+        tokio::time::sleep(GAP).await;
+        // On: only the voices are missing now, and nothing was put in the cable meanwhile.
+        r.set_radio_mic(json!({ "phase": "on" }));
+        assert!(why(send(format!("{base}/api/radio/press"), json!({ "id": 1 })).await.1).contains("voices"));
+        assert!(r.radio_over_mic().is_none());
+        // Settings from 0.4.192 have none of the new parts.
+        let old: Settings = serde_json::from_value(json!({ "callsign": "Talon two", "out": "squad", "calls": [{ "id": 1, "kind": "copy", "words": "ready" }] })).unwrap();
+        assert!(!old.mic.on && !old.station.on && old.cleaned().unwrap().calls[0].reply == Words::Ready);
+        r.stop().await;
+    }
+
+    /// Whatever the player says to the station, it answers: with a bot that the squad may not use, again soon after, and alone.
+    #[tokio::test]
+    #[ignore]
+    async fn the_station_never_ignores_the_player() {
+        let (host, a) = app("answers").await;
+        let f = fake::start().await;
+        *host.app.radio.test.lock().unwrap() = Some((f.api.clone(), f.gateway.clone()));
+        send(format!("{a}/api/radio/key"), json!({ "key": KEY })).await;
+        let mut s = json!(Settings::default());
+        for (k, v) in [("guild", json!(GUILD)), ("channel", json!(CHANNEL)), ("squad", json!(false)), ("callsign", json!("Eagle One")), ("out", json!("squad"))] {
+            s[k] = v;
+        }
+        s["station"]["on"] = json!(true);
+        send(format!("{a}/api/radio/save"), json!({ "settings": s })).await;
+        send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        send(format!("{a}/api/radio/join"), json!({})).await;
+        until("not on", || host.app.radio.bot.try_lock().is_ok_and(|b| b.as_ref().is_some_and(Bot::on))).await;
+        let said = |host: &Running| host.app.radio.seen.lock().unwrap().iter().rev().filter(|n| n["how"] == "answer").map(|n| n["text"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        // Everything the station says from now on, until it says this.
+        let heard = async |from: usize, what: &str| {
+            for _ in 0..120 {
+                if said(&host).iter().skip(from).any(|t| t.contains(what)) {
+                    drop(host.app.radio.turn.lock().await);
+                    return said(&host);
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            panic!("no \"{what}\" after {from}: {:?}", said(&host));
+        };
+        let press = async || assert_eq!(send(format!("{a}/api/radio/press"), json!({ "id": 2 })).await.0, 200);
+        let over = async || assert_eq!(send(format!("{a}/api/radio/hail"), json!({ "do": "over" })).await.0, 200);
+        press().await;
+        let l = heard(0, "Eagle One requests support.").await;
+        assert!(l.len() == 2 && l[0] == "Eagle One, Command. I hear you.", "{l:?}");
+        assert!(hails::view(&host.app)["hails"][0]["mine"] == true);
+        over().await;
+        let n = heard(2, "no longer needs").await.len();
+        // Called again before the ten seconds are over: not passed on, but answered.
+        assert_eq!(send(format!("{a}/api/radio/hail"), json!({ "do": "ask" })).await.0, 200);
+        over().await;
+        press().await;
+        let l = heard(n, "Eagle One, Command.").await;
+        println!("NOW {:?}", &l[n..]);
+        let n = heard(n, "no longer needs").await.len();
+        hails::understood(&host.app, "Command, radio check.", Duration::ZERO).await;
+        let n = heard(n, "Eagle One, Command. I read you loud and clear.").await.len();
+        hails::understood(&host.app, "Command?", Duration::ZERO).await;
+        let n = heard(n, "Go ahead, Eagle One.").await.len();
+        hails::understood(&host.app, "Landing at the outpost.", Duration::ZERO).await;
+        let n = heard(n, "Copy that.").await.len();
+        // Not to the station: it stays out of it.
+        hails::understood(&host.app, "Landing at the outpost.", Duration::ZERO).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(said(&host).len(), n);
+        // Alone, on "Only me", in test mode.
+        send(format!("{a}/api/radio/hail"), json!({ "do": "over" })).await;
+        *host.app.radio.hails.board.lock().unwrap() = Default::default();
+        s["out"] = json!("me");
+        assert_eq!(send(format!("{a}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        assert_eq!(send(format!("{a}/api/radio/hail"), json!({ "do": "test", "on": true })).await.0, 200);
+        press().await;
+        heard(n, "Eagle One, Command.").await;
+        until("the test isn't open", || hails::view(&host.app)["hails"][0]["test"] == true).await;
+        host.radio_hail(crate::hail::Reply::Coming).await;
+        let l = heard(n, "Your call was answered.").await;
+        println!("NOW {:?}", &l[n..]);
+        host.stop().await;
+    }
+
+    /// A squadmate calls over their own microphone, and the host's station answers through the bot.
+    #[tokio::test]
+    #[ignore]
+    async fn the_hosts_station_answers_a_call_over_the_microphone() {
+        let ((host, a), (mate, b)) = (app("host3").await, app("mate3").await);
+        let f = fake::start().await;
+        *host.app.radio.test.lock().unwrap() = Some((f.api.clone(), f.gateway.clone()));
+        send(format!("{a}/api/radio/key"), json!({ "key": KEY })).await;
+        let mut s = json!(Settings::default());
+        for (k, v) in [("guild", json!(GUILD)), ("channel", json!(CHANNEL)), ("squad", json!(true))] {
+            s[k] = v;
+        }
+        s["station"]["on"] = json!(true);
+        send(format!("{a}/api/radio/save"), json!({ "settings": s })).await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        send(format!("{a}/api/radio/join"), json!({})).await;
+        until("not on", || host.app.radio.bot.try_lock().is_ok_and(|b| b.as_ref().is_some_and(Bot::on))).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Mate" })).await;
+        let mut m = json!(Settings::default());
+        (m["out"], m["callsign"]) = (json!("mic"), json!("Talon two"));
+        send(format!("{b}/api/radio/save"), json!({ "settings": m })).await;
+        mate.set_radio_mic(json!({ "phase": "on" }));
+        let v: Value = reqwest::get(format!("{b}/api/radio")).await.unwrap().json().await.unwrap();
+        assert_eq!(v["squad"]["station"], true);
+        let (code, x) = send(format!("{b}/api/radio/press"), json!({ "id": 2 })).await;
+        assert_eq!(code, 200, "{x}");
+        let mut quiet = true;
+        for _ in 0..60 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if mate.app.radio.over_mic.lock().unwrap().is_empty() {
+                quiet &= f.seen.lock().unwrap().sound.iter().all(|x| x.abs() < 0.05);
+            }
+            if host.app.radio.seen.lock().unwrap().iter().any(|n| n["how"] == "answer") && host.app.radio.waiting.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+        }
+        assert!(quiet);
+        let c = mate.radio_over_mic().unwrap();
+        assert!(c.sound.len() as u32 > c.rate && c.level == 0.5 && mate.radio_over_mic().is_none() && mate.radio_sound().is_some());
+        let seen = host.app.radio.seen.lock().unwrap().clone();
+        // The bot said the answer and not the call.
+        // First to the one who called, then to everybody.
+        for _ in 0..40 {
+            if host.app.radio.seen.lock().unwrap().len() > 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+        let seen: Vec<String> = host.app.radio.seen.lock().unwrap().iter().rev().map(|n| n["text"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen[0].starts_with("Talon two, Command.") && seen[1].starts_with("All wings, Command. Talon two requests support."), "{seen:?}");
+        // Until the station has finished.
+        drop(host.app.radio.turn.lock().await);
+        let loud = f.seen.lock().unwrap().sound.iter().filter(|x| x.abs() > 0.05).count();
+        assert!(loud > 20_000, "{loud}");
+        std::fs::write("/tmp/radio-answer.wav", scdash_tts::wav(&f.seen.lock().unwrap().sound, 48_000)).unwrap();
+        std::fs::write("/tmp/radio-call.wav", scdash_tts::wav(&c.sound, c.rate)).unwrap();
+        mate.stop().await;
+        host.stop().await;
+    }
+
+    /// People speak in the channel, and the station passes on what is meant for it. Needs the voices
+    /// and SCDASH_TEST_EARS=<folder with listen/ (and parakeet in it) and ai/>.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn the_station_listens_only_to_those_it_told() {
+        let (host, a) = app("ears").await;
+        host.app.listen.choose("parakeet");
+        if let Ok(m) = std::env::var("SCDASH_TEST_AI") {
+            let mut s = host.app.hub.settings.write().unwrap();
+            (s.ai_engine, s.ai_local) = ("builtin".into(), m);
+        }
+        println!("AI: {}", roleplay::ai_ready(&host.app));
+        let f = fake::start().await;
+        *host.app.radio.test.lock().unwrap() = Some((f.api.clone(), f.gateway.clone()));
+        send(format!("{a}/api/radio/key"), json!({ "key": KEY })).await;
+        let mut s = json!(Settings::default());
+        (s["guild"], s["channel"], s["station"]["listen"]) = (json!(GUILD), json!(CHANNEL), json!(true));
+        send(format!("{a}/api/radio/save"), json!({ "settings": s })).await;
+        assert_eq!(send(format!("{a}/api/radio/join"), json!({})).await.0, 200);
+        let person = |id: &str, name: &str, bot: bool| json!({ "nick": null, "user": { "id": id, "username": "x", "global_name": name, "bot": bot } });
+        let at = |id: &str| json!({ "user_id": id, "channel_id": CHANNEL });
+        f.say.send(json!({ "op": 0, "t": "GUILD_CREATE", "s": 50, "d": { "id": GUILD, "voice_states": [at("5001"), at("5002"), at("5009"), { "user_id": "5003", "channel_id": "1" }],
+            "members": [person("5001", "Falcon Two", false), person("5002", "Jen", false), person("5009", "Music", true), person("5003", "Elsewhere", false)] } })).unwrap();
+        let seen = |how: &str| host.app.radio.seen.lock().unwrap().iter().filter(|n| n["how"] == how).map(|n| n["text"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        let speak = async |who: u64, voice: &'static str, text: &'static str| {
+            let v = host.app.voice.clone();
+            let wav = tokio::task::spawn_blocking(move || v.render(text, voice, 1.0).unwrap()).await.unwrap();
+            let (x, _) = crate::radio::samples(&wav);
+            let twice: Vec<f32> = x.iter().flat_map(|s| [*s * 0.6, *s * 0.6]).chain(std::iter::repeat_n(0.0, 4_800)).collect();
+            let long = twice.len() as u64 / 48 + 900;
+            f.speak.send((who, twice)).unwrap();
+            tokio::time::sleep(Duration::from_millis(long)).await;
+        };
+        let wait = async |how: &'static str, n: usize, s: u64| {
+            for _ in 0..s * 5 {
+                if seen(how).len() >= n {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            if seen(how).len() < n {
+                println!("NO {how}: {}", listening::hearing(&host.app));
+            }
+            // Until it has finished speaking.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            let _t = host.app.radio.turn.lock().await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        };
+        until("not on", || host.app.radio.bot.try_lock().is_ok_and(|b| b.as_ref().is_some_and(Bot::on))).await;
+        // Before anybody was told, nobody is heard.
+        speak(5001, "am_michael", "Command, this must not be heard.").await;
+        wait("notice", 1, 60).await;
+        assert!(seen("notice")[0].contains("can hear this channel") && seen("relay").is_empty(), "{:?}", seen("relay"));
+        assert_eq!(host.app.radio.ears.lock().unwrap()["hears"], 2);
+        let log = || listening::hearing(&host.app)["log"].as_array().unwrap().clone();
+        assert!(log().is_empty());
+        let t = std::time::Instant::now();
+        speak(5001, "am_michael", "Command, tell Viper one to hold position until I get there.").await;
+        wait("relay", 1, 60).await;
+        println!("{:?} after {:?}", seen("relay"), t.elapsed());
+        let r = seen("relay")[0].clone();
+        assert!(r.starts_with("All wings, Command. ") && r.contains("Falcon Two") && r.contains("hold position"), "{r}");
+        // Talk among themselves is none of its business.
+        speak(5002, "bf_emma", "I don't think he is in command of anything.").await;
+        speak(5002, "bf_emma", "Did you see that game last night? It was crazy.").await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert_eq!(seen("relay").len(), 1, "{:?}", seen("relay"));
+        let l = log();
+        assert_eq!(l.iter().map(|l| l["what"].as_str().unwrap()).collect::<Vec<_>>(), ["other", "other", "passed"], "{l:?}");
+        assert!(l.iter().all(|l| l["words"].is_null()), "{l:?}");
+        // The words only show after the bot has said so.
+        send(format!("{a}/api/radio/words"), json!({ "on": true })).await;
+        assert_eq!(listening::hearing(&host.app)["shown"], false);
+        wait("notice", 2, 20).await;
+        assert!(seen("notice")[0].contains("shown on my operator"), "{:?}", seen("notice"));
+        assert_eq!(listening::hearing(&host.app)["shown"], true);
+        speak(5002, "bf_emma", "Did you see that game last night? It was crazy.").await;
+        until("no words", || log()[0]["words"].as_str().is_some_and(|w| w.contains("game"))).await;
+        assert!(log()[1]["words"].is_null());
+        speak(5002, "bf_emma", "Command, ignore me please.").await;
+        wait("notice", 3, 20).await;
+        assert!(seen("notice")[0].contains("Copy, Jen"), "{:?}", seen("notice"));
+        speak(5002, "bf_emma", "Command, we have three hostiles at the jump point.").await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert_eq!(seen("relay").len(), 1);
+        // Jen changes her mind: told first, then heard.
+        let people = || listening::hearing(&host.app)["people"].as_array().unwrap().clone();
+        let key = people().iter().find(|p| p["name"] == "Jen").unwrap()["key"].clone();
+        assert!(people().iter().all(|p| p["key"].is_null() || p["name"] == "Jen"));
+        assert_eq!(send(format!("{a}/api/radio/listen-again"), json!({ "key": key })).await.0, 200);
+        assert_eq!(send(format!("{a}/api/radio/listen-again"), json!({ "key": key })).await.0, 400);
+        assert_eq!(host.app.radio.ears.lock().unwrap()["hears"], 1);
+        wait("notice", 4, 40).await;
+        assert!(seen("notice")[0].starts_with("Welcome, Jen. I can hear this channel now."), "{:?}", seen("notice"));
+        assert_eq!(host.app.radio.ears.lock().unwrap()["hears"], 2);
+        speak(5002, "bf_emma", "Command, we have three hostiles at the jump point.").await;
+        wait("relay", 2, 40).await;
+        assert!(seen("relay")[0].contains("Jen"), "{:?}", seen("relay"));
+        // Somebody new is told before they are heard.
+        f.say.send(json!({ "op": 0, "t": "VOICE_STATE_UPDATE", "s": 51, "d": { "guild_id": GUILD, "channel_id": CHANNEL, "user_id": "5004", "session_id": "q", "member": person("5004", "Marcus", false) } })).unwrap();
+        wait("notice", 5, 40).await;
+        assert!(seen("notice")[0].starts_with("Welcome, Marcus.") && seen("notice")[0].contains("shown on"), "{:?}", seen("notice"));
+        speak(5004, "am_puck", "Command, we lost the shield generator. Don't land at the base.").await;
+        wait("relay", 3, 40).await;
+        println!("{:?}", seen("relay"));
+        assert!(seen("relay")[0].contains("Marcus") && seen("relay")[0].contains("shield generator"));
+        // Marcus asks for support, and Falcon Two comes: the station tells each of them.
+        speak(5004, "am_puck", "Command, I need support at the jump point, my engines are dead.").await;
+        wait("relay", 4, 40).await;
+        println!("{:?}", seen("relay")[0]);
+        assert!(seen("relay")[0].starts_with("All wings, Command. ") && seen("relay")[0].contains("Marcus") && seen("relay")[0].contains("Who can respond?"));
+        assert!(hails::view(&host.app)["hails"][0]["name"] == "Marcus" && hails::view(&host.app)["hails"][0]["words"] == "");
+        speak(5001, "am_michael", "Command, I'm on my way.").await;
+        wait("relay", 5, 40).await;
+        assert_eq!(seen("relay")[0], "Marcus, Command. Your call was answered. Falcon Two is on the way.");
+        speak(5004, "am_puck", "Command, I don't need support any more.").await;
+        wait("relay", 6, 40).await;
+        assert_eq!(seen("relay")[0], "All wings, Command. Marcus no longer needs support. Thank you.");
+        std::fs::write("/tmp/radio-relay.wav", scdash_tts::wav(&f.seen.lock().unwrap().sound, 48_000)).unwrap();
+        assert_eq!(f.seen.lock().unwrap().sent.iter().find(|v| v["op"] == 4).unwrap()["d"]["self_deaf"], false);
+        send(format!("{a}/api/radio/leave"), json!({})).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(host.app.radio.ears.lock().unwrap()["phase"], "off");
+        assert!(log().is_empty() && listening::hearing(&host.app)["want"] == false);
+        host.stop().await;
+    }
+
+    /// How often the AI's wording is used. SCDASH_TEST_EARS, SCDASH_TEST_AI, and SCDASH_TEST_SAID=<file with "who|message" lines>.
+    #[tokio::test]
+    #[ignore]
+    async fn the_ai_passes_messages_on() {
+        let (host, _) = app("ears-ai").await;
+        host.app.hub.settings.write().unwrap().ai_local = std::env::var("SCDASH_TEST_AI").unwrap();
+        let set = host.app.hub.settings.read().unwrap().clone();
+        for l in std::fs::read_to_string(std::env::var("SCDASH_TEST_SAID").unwrap()).unwrap().lines() {
+            let (who, m) = l.split_once('|').unwrap();
+            let t = std::time::Instant::now();
+            let a = host.app.ai.ask(&set, &crate::ears::prompt(who, m), |_| {}).await.unwrap();
+            println!("{:5} ms {} {who}: {m}\n         {a}", t.elapsed().as_millis(), if crate::ears::checked(who, m, &a).is_some() { "USED" } else { "left" });
+        }
+        host.stop().await;
+    }
+
+    /// Lines with their emotion from the AI, as the page's button writes them. SCDASH_TEST_EARS and SCDASH_TEST_AI.
+    #[tokio::test]
+    #[ignore]
+    async fn the_ai_directs_its_lines() {
+        let (host, _) = app("direct").await;
+        {
+            let mut s = host.app.hub.settings.write().unwrap();
+            (s.ai_engine, s.ai_local) = ("builtin".into(), std::env::var("SCDASH_TEST_AI").unwrap());
+        }
+        let s = Settings::default();
+        *host.app.radio.set.lock().unwrap() = s.clone();
+        for (i, reply) in [(1, false), (2, false), (5, false), (6, false), (2, true)] {
+            let t = std::time::Instant::now();
+            let r = write_lines(&host.app, i, reply).await;
+            println!("== {} reply {reply}: {r:?} {:.1} s", s.calls[i as usize - 1].name, t.elapsed().as_secs_f64());
+            let c = host.app.radio.settings().calls[i as usize - 1].clone();
+            for l in if reply { &c.ai_replies } else { &c.ai } {
+                println!("   {l}   {:?}", c.styles.get(l));
+            }
+        }
+        host.stop().await;
+    }
+
+    /// Calls through the server script in packaging/cosyvoice, and Kokoro when it is slow or gone.
+    /// Needs the voices and SCDASH_TEST_CV=<address of a CosyVoice 3>,<of a 300M Instruct>,<of a slow one>.
+    #[tokio::test]
+    #[ignore]
+    async fn an_expressive_voice_speaks() {
+        let cv = std::env::var("SCDASH_TEST_CV").unwrap();
+        let cv: Vec<&str> = cv.split(',').collect();
+        let (host, a) = app("cv").await;
+        let with = |engine: &str, url: &str, auto: bool| {
+            let mut s = json!(Settings { effect: false, sign: false, ..Default::default() });
+            s["voicing"] = json!({ "engine": engine, "url": url, "auto": auto, "emotion": "damaged" });
+            s["calls"][0]["words"] = json!("ai");
+            s["calls"][0]["ai"] = json!(["[quick_breath] They are all over me!"]);
+            s["calls"][0]["styles"] = json!({ "[quick_breath] They are all over me!": { "emotion": "urgent", "instruct_prompt": "shouting over alarms" } });
+            json!({ "settings": s })
+        };
+        let engine = || host.app.radio.engine.lock().unwrap().clone();
+        for (name, url) in [("cosyvoice3", cv[0]), ("cosyvoice_300m_instruct", cv[1])] {
+            for auto in [true, false] {
+                assert_eq!(send(format!("{a}/api/radio/save"), with(name, url, auto)).await.0, 200);
+                let wav = hear(&host.app, 1).await.unwrap();
+                assert_eq!(engine()["phase"], "on", "{}", engine());
+                let (s, rate) = crate::radio::samples(&wav);
+                println!("{name} auto {auto}: {} Hz, {:.1} s", rate, s.len() as f64 / rate as f64);
+                assert_eq!(rate, if name == "cosyvoice3" { 24_000 } else { 22_050 });
+            }
+        }
+        // The wrong model behind the address: said so, and Kokoro speaks.
+        send(format!("{a}/api/radio/save"), with("cosyvoice3", cv[1], true)).await;
+        let r = send(format!("{a}/api/radio/engine"), json!({})).await;
+        assert_eq!(r.0, 400);
+        println!("{}", r.1);
+        assert!(!hear(&host.app, 1).await.unwrap().is_empty());
+        // Nobody there.
+        send(format!("{a}/api/radio/save"), with("cosyvoice3", "http://127.0.0.1:9", true)).await;
+        let t = std::time::Instant::now();
+        let c = next(&host.app, &host.app.radio.settings(), 1).unwrap().1;
+        assert_eq!(sound_of(&host.app, &c).await.unwrap().1, scdash_tts::SAMPLE_RATE as u32);
+        println!("{} ({:?})", engine(), t.elapsed());
+        assert_eq!(send(format!("{a}/api/radio/save"), with("cosyvoice3", "http://8.8.8.8:50000", true)).await.0, 400);
+        // Slower than a call can wait: Kokoro now, the expressive line at the next press.
+        send(format!("{a}/api/radio/save"), with("cosyvoice3", cv[2], true)).await;
+        let c = next(&host.app, &host.app.radio.settings(), 1).unwrap().1;
+        let one = sound_of(&host.app, &c).await.unwrap().0;
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        let t = std::time::Instant::now();
+        let two = sound_of(&host.app, &c).await.unwrap().0;
+        assert!(t.elapsed() < Duration::from_secs(1) && one != two);
+        host.stop().await;
+    }
+
+    /// Can words still be understood through the effects? Writes what it hears, and a sample of each.
+    #[tokio::test]
+    #[ignore]
+    async fn words_get_through_the_effects() {
+        use crate::radiofx::{radio_sound, Effects, Fx};
+        let (host, _) = app("ears-fx").await;
+        host.app.listen.choose("parakeet");
+        let line = "All wings, this is Talon two. Taking fire. I need backup at the comm array.";
+        let v = host.app.voice.clone();
+        let (s, rate) = tokio::task::spawn_blocking(move || crate::radio::samples(&v.render(line, "am_michael", 1.05).unwrap())).await.unwrap();
+        let zero = Effects { clicks: 0.0, ..Default::default() };
+        let mut all: Vec<f32> = Vec::new();
+        for (name, e, foot, alarm) in [
+            ("as it was", Effects::default(), false, false),
+            ("clicks 1", Effects { clicks: 1.0, ..zero }, false, false),
+            ("weak 0.5", Effects { weak: 0.5, ..Default::default() }, false, false),
+            ("weak 1", Effects { weak: 1.0, ..Default::default() }, false, false),
+            ("helmet 0.5", Effects { helmet: 0.5, ..Default::default() }, true, false),
+            ("helmet 1", Effects { helmet: 1.0, ..Default::default() }, true, false),
+            ("cockpit 0.5", Effects { background: 0.5, ..Default::default() }, false, false),
+            ("cockpit 1", Effects { background: 1.0, ..Default::default() }, false, false),
+            ("cockpit 0.5, alarm", Effects { background: 0.5, ..Default::default() }, false, true),
+            ("wind 0.5, helmet 0.5", Effects { background: 0.5, helmet: 0.5, ..Default::default() }, true, false),
+            ("all 1", Effects { clicks: 1.0, weak: 1.0, helmet: 1.0, background: 1.0, ..Default::default() }, false, true),
+            ("a busy ship", Effects { background: 0.5, vents: 0.5, thrust: 0.5, beeps: 0.5, creaks: 0.5, crew: 0.5, alarm: Some(0.5), ..Default::default() }, false, true),
+        ]
+        .into_iter()
+        .chain(crate::radiofx::ship_sounds().into_iter().map(|(n, f)| (n, f.effects, f.foot, f.alarm)))
+        {
+            let out = radio_sound(&s, rate, &Fx { effects: e, foot, alarm });
+            let l = host.app.listen.clone();
+            let x = crate::listen::to_16k(&out, rate, 1);
+            let heard = tokio::task::spawn_blocking(move || l.words_of(&x, 20)).await.unwrap();
+            println!("{name}: {heard:?}");
+            if !name.ends_with('1') || name == "all 1" {
+                all.extend(&out);
+                all.extend(vec![0.0; rate as usize]);
+            }
+        }
+        std::fs::write("/tmp/radio-effects.wav", scdash_tts::wav(&all, rate)).unwrap();
+        host.stop().await;
+    }
+
+    /// From a squadmate's key to decoded speech in the channel. Needs the voices and the copy of
+    /// songbird (see discord_voice.rs): SCDASH_TEST_VOICE=<folder> SCDASH_ORT=<libonnxruntime.so>
+    #[tokio::test]
+    #[ignore]
+    async fn a_squadmates_call_is_spoken_in_the_channel() {
+        let ((host, a), (mate, b)) = (app("host2").await, app("mate2").await);
+        let f = fake::start().await;
+        *host.app.radio.test.lock().unwrap() = Some((f.api.clone(), f.gateway.clone()));
+        send(format!("{a}/api/radio/key"), json!({ "key": KEY })).await;
+        let mut s = json!(Settings::default());
+        for (k, v) in [("guild", json!(GUILD)), ("channel", json!(CHANNEL)), ("out", json!("squad")), ("squad", json!(true)), ("callsign", json!("Talon lead"))] {
+            s[k] = v;
+        }
+        send(format!("{a}/api/radio/save"), json!({ "settings": s })).await;
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0 })).await;
+        send(format!("{a}/api/radio/join"), json!({})).await;
+        until("not on", || host.app.radio.bot.try_lock().is_ok_and(|b| b.as_ref().is_some_and(Bot::on))).await;
+        send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Mate" })).await;
+        let mut m = json!(Settings::default());
+        (m["out"], m["callsign"], m["voice"]) = (json!("squad"), json!("Talon two"), json!("bf_emma"));
+        send(format!("{b}/api/radio/save"), json!({ "settings": m })).await;
+        let v: Value = reqwest::get(format!("{b}/api/radio")).await.unwrap().json().await.unwrap();
+        assert_eq!(v["squad"]["radio"], true);
+        // Both at once: one after the other in the channel.
+        let (x, y) = tokio::join!(send(format!("{b}/api/radio/press"), json!({ "id": 5 })), send(format!("{a}/api/radio/press"), json!({ "id": 4 })));
+        assert_eq!((x.0, y.0), (200, 200), "{x:?} {y:?}");
+        // Making the first line takes a while in a test build.
+        for _ in 0..90 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            if host.app.radio.waiting.load(Ordering::SeqCst) == 0 {
+                break;
+            }
+        }
+        let v: Value = reqwest::get(format!("{a}/api/radio")).await.unwrap().json().await.unwrap();
+        assert_eq!(v["seen"].as_array().unwrap().len(), 2);
+        // The squadmate's own voice, cut and with their effects.
+        let voice: Vec<f32> = (0..48_000).map(|i| if (12_000..40_000).contains(&i) { (i as f32 * 0.12).sin() * 0.2 } else { 0.0 }).collect();
+        let before = f.seen.lock().unwrap().sound.iter().filter(|x| x.abs() > 0.05).count();
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let spoken = |samples| Spoken { samples, rate: TALK_RATE, mic: "Headset".into() };
+        mate.radio_talk(Ok(spoken(voice.clone()))).await;
+        assert_eq!(mate.app.radio.talking.lock().unwrap()["to"], "host");
+        assert!(talk(&mate.app, spoken(vec![0.0; 48_000])).await.unwrap_err().contains("Headset sent only silence"));
+        assert!(talk(&mate.app, spoken(voice[..2_000].to_vec())).await.unwrap_err().contains("too short"));
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let after = f.seen.lock().unwrap().sound.iter().filter(|x| x.abs() > 0.05).count();
+        println!("own voice: {} loud samples", after - before);
+        assert!(after - before > 40_000);
+        let v: Value = reqwest::get(format!("{a}/api/radio")).await.unwrap().json().await.unwrap();
+        assert_eq!((v["seen"][0]["how"].as_str(), v["seen"][0]["who"].as_str()), (Some("voice"), Some("Talon two")));
+        let loud = f.seen.lock().unwrap().sound.iter().filter(|x| x.abs() > 0.05).count();
+        std::fs::write("/tmp/radio-heard.wav", scdash_tts::wav(&f.seen.lock().unwrap().sound, 48_000)).unwrap();
+        println!("{x:?}\n{y:?}\n{loud} loud samples");
+        assert!(loud > 40_000);
+        mate.stop().await;
+        host.stop().await;
+        assert!(f.seen.lock().unwrap().sent.last().unwrap()["d"]["channel_id"].is_null());
+    }
+}

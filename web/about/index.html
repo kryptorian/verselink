@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+  <script type="module" src="/about/about.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>About & privacy</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/" class="on">About</a></nav>
+    
+  </header>
+  <main class="about">
+    <section class="card">
+      <span class="eyebrow">About this app</span>
+      <h2 class="about-name"><span class="vl-mark" aria-hidden="true"></span>VerseLink</h2>
+      <p>An unofficial, free fan tool for Star Citizen. It is independent and is <b>not endorsed or supported by RSI or Cloud Imperium Games</b>. It uses the Star Citizen Telemetry SDK under the Star Citizen Developer Terms (free, non-commercial use only).</p>
+      <h3>What it does</h3>
+      <ul>
+        <li>Reads the game's telemetry on this PC (after you turn on Game Telemetry and paste its passphrase) and shows it: quantum trip, ship engineering, vitals.</li>
+        <li>Speaks alerts, answers spoken or typed questions, and sends a game action when you press a button or say a command. One press or phrase sends at most one documented action. Nothing is ever pressed automatically, and there are no macros.</li>
+        <li>Keeps session recaps and shows OBS overlays of your own data.</li>
+        <li>Lets you share a status you type with a squad session or your org's Discord.</li>
+      </ul>
+      <h3>Limits</h3>
+      <ul>
+        <li>The telemetry has no positions, cargo, kills, damage dealt or other players' data, and the game offers no repair action.</li>
+        <li>Spoken alerts time-to-empty estimates and the likely cause of a death or crash are worked out by the app and may be wrong. Don't rely on them in a fight.</li>
+        <li>Buttons and voice commands only work when Game Telemetry Actions is on, and only for actions your seat allows.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <span class="eyebrow">Your data</span>
+      <h3>What stays on this PC</h3>
+      <ul>
+        <li><b>Telemetry</b> (location, ship, vitals, contracts, performance): used only to show the pages, speak alerts and build your session recap. It is never sent to the internet or to other players.</li>
+        <li><b>Passphrase</b>: kept in memory while the app runs and never logged. If you tick <b>Remember on this PC</b> when you paste it, it is saved encrypted for your <span class="win-only">Windows</span><span class="linux-only">Linux</span> account (only you, on this PC, can read it back) in <code>passphrase.bin</code> in the app's data folder, and used next time. <span id="pass-saved"></span> <button class="btn small" type="button" id="pass-forget" hidden>Forget saved passphrase</button></li>
+        <li><b>Session recaps</b>: saved in the app's data folder (<code class="win-only">%APPDATA%\sc-telemetry-dashboard\sessions</code><code class="linux-only">~/.local/share/sc-telemetry-dashboard/sessions</code>). The newest 50 are kept. Delete any of them on the Recap page, or delete the folder.</li>
+        <li><b>Black box</b>: the last minute before a death, crash, lost ship or heavy damage is saved in the app's data folder (<code>blackbox</code>), so you can watch it as a replay in the Gallery. The newest 40 are kept, and the ones you tick Keep. To show your own NVIDIA, AMD or Game Bar video beside it, the app looks through that recorder's video folder and only reads the files. To find that folder it also reads where AMD Software and NVIDIA are set to save. It never records video. It presses your recorder's shortcut only if you set one, once each time you press “Save the last minute”, and only while VerseLink is the window in front.</li>
+        <li><b>Earnings and ship logbook</b>: <code>shiplog.json</code> in the same folder. Clear it on the Stats page.</li>
+        <li><b>Your music</b>: <code>music.json</code> in the same folder lists where your files are. They are only read to play them on this PC, never copied or sent.</li>
+        <li><b>Voice commands</b>: what you say after push-to-talk is written down on this PC to find the command, and shown in the voice log until you close the app (you can switch that off). It isn't saved, and no sound is kept. If you teach the app your voice, the words it heard for each command are saved in <code>my-voice.json</code>; delete them on the Copilot page. If you let the local AI answer questions, it gets your words too.</li>
+        <li><b>Settings</b> (Discord webhook, copilot settings): <code>config.json</code> in the same folder. Delete it to reset.</li>
+        <li><b>Recordings</b>: only if you start the command-line version with <code>--record</code>, to the file you name.</li>
+      </ul>
+      <h3>What can leave this PC, and only when you choose</h3>
+      <ul>
+        <li><b>Squad session</b>: the handle and status you type or pick, to the squad host and its members.</li>
+        <li><b>Discord</b>: the status you type, to your org's webhook, when you press Share.</li>
+        <li><b>Local AI</b>: with the built-in AI, your questions and state never leave this PC. With Ollama, a short text summary of your own current state or session goes to the AI address you set. That address must be this PC or a PC on your own home network; internet addresses are refused.</li>
+        <li><b>Downloads you start</b>: the voice, the speech recogniser and llama.cpp come from GitHub, the AI models from Docker Hub. These are plain downloads; nothing about you or the game is sent.</li>
+        <li><b>OBS overlays</b>: shown in OBS on this PC. What you broadcast is your choice; overlays show only your own data.</li>
+      </ul>
+      <p class="sub">Nothing is collected by the app's author. There are no analytics, ads or accounts.</p>
+    </section>
+
+    <section class="card" id="update">
+      <div class="card-head"><span class="eyebrow">Version and updates</span><span class="chip info" id="upd-chip"></span></div>
+      <p>Running version <b id="upd-current">…</b></p>
+      <form id="upd-form" class="inline-form"><label><span id="upd-where">Where new versions are posted (address of latest.json)</span><input id="upd-url" maxlength="500" placeholder="https://github.com/you/repo/releases/latest/download/latest.json" autocomplete="off"></label><button class="btn" type="submit">Save</button><button class="btn" type="button" id="upd-check">Check now</button></form>
+      <p class="sub" id="upd-status"></p>
+      <div id="upd-new" hidden>
+        <h3 id="upd-title"></h3>
+        <p class="upd-notes" id="upd-notes"></p>
+        <button class="btn primary" type="button" id="upd-install">Update now</button>
+        <p class="note">Downloads the new version, checks its checksum, replaces <span class="win-only">the app's files in</span> <span id="upd-dir"></span> and restarts. <span class="linux-only">The file keeps its name, so your shortcuts keep working.</span> Your settings and recaps are kept. Nothing about you or the game is sent; the check is a plain download.</p>
+      </div>
+      <p class="note" id="upd-package" hidden>This copy was installed as a package, so your package manager updates it: in the new version's folder run <code>makepkg -si</code>. The AppImage can update itself. Settings are kept both ways.</p>
+      <div id="local">
+      <h3>Update from a <span class="win-only">downloaded zip</span><span class="linux-only">downloaded AppImage</span></h3>
+      <p class="sub win-only">Downloaded the new version yourself? Leave the zip (VerseLink….zip or VerseDeck….zip) in your Downloads folder and press Look for updates.</p>
+      <p class="sub linux-only">Downloaded the new version yourself? Leave VerseLink….AppImage in your Downloads folder and press Look for updates. Installing it replaces the file you started, and all your settings are kept.</p>
+      <form id="local-form" class="inline-form"><label>Folder to look in<input id="local-folder" maxlength="400" placeholder="Downloads" autocomplete="off"></label><button class="btn" type="submit">Save folder</button><button class="btn" type="button" id="local-look">Look for updates</button></form>
+      <p class="sub" id="local-status"></p>
+      <ul class="local-list" id="local-list"></ul>
+      </div>
+    </section>
+
+    <section class="card">
+      <span class="eyebrow">Made by</span>
+      <a class="tcf" href="https://robertsspaceindustries.com/en/orgs/TCFORCES" target="_blank" rel="noopener noreferrer" title="TCF on the RSI website (opens in your browser)">
+        <img src="tcf-logo.png" alt="TCF logo" width="96" height="96">
+        <span><h3>TCF</h3><span class="sub">robertsspaceindustries.com/en/orgs/TCFORCES ↗</span></span>
+      </a>
+      <p>If you want to help the project, you can donate on PayPal: <a href="https://paypal.me/tcforces" target="_blank" rel="noopener">paypal.me/tcforces</a></p>
+      <div class="donate-row">
+        <a class="btn primary" id="donate" href="https://paypal.me/tcforces" target="_blank" rel="noopener">Support VerseLink</a>
+        <span class="sub">Reason for the payment: <b id="donate-reason">Support VerseLink</b></span>
+        <button class="btn small" type="button" id="donate-copy">Copy reason</button>
+      </div>
+      <p class="note">PayPal.me links can't fill in the note for you, so paste the reason into PayPal's "Add a note" box.</p>
+      <p class="note">Donations are voluntary and go to the PayPal account tcforces of TCF to develop and maintain this app. RSI and Cloud Imperium Games neither collect nor endorse donations. Donors get no extra features, early access or priority support: the app and all its features stay free for everyone.</p>
+    </section>
+
+    <section class="card">
+      <span class="eyebrow">Data sources and thanks</span>
+      <p><b>UEX</b> (<a href="https://uexcorp.space" target="_blank" rel="noopener noreferrer">uexcorp.space</a>): commodity prices, trade routes, terminals and ore locations on the Trade and Mining pages. Powered by the UEX API, with data reported by the UEX community of players. Thank you, UEX.</p>
+      <p><b>Star Citizen Wiki</b> (<a href="https://api.star-citizen.wiki" target="_blank" rel="noopener noreferrer">api.star-citizen.wiki</a>): how many weapons each ship has as standard and on which area of the ship, for the ship drawing on the Engineering page, and the height above each planet and moon where the quantum drive can engage. Built into the app; it never contacts the site.</p>
+      <p class="note">Only what you pick or type on those pages is sent to UEX; nothing from the game. UEX is not part of this app and, like this app, is not affiliated with Cloud Imperium Games.</p>
+      <p class="note">Neural voice: Kokoro-82M (Apache 2.0). Speech recognition: Moonshine (MIT), or Parakeet TDT 0.6B v2 (CC BY 4.0) or Nemotron Speech Streaming 0.6B (NVIDIA Open Model License) by NVIDIA, converted to ONNX by the sherpa-onnx project. Optional local AI: llama.cpp (MIT) with Qwen3.5 0.8B by Alibaba or Gemma 4 E2B by Google (both Apache 2.0). ONNX Runtime by Microsoft (MIT). Hologram head: "Infinite, 3D Head Scan" by Lee Perry-Smith (CC BY 3.0, changed: made into points, shoulders removed), drawn with three.js (MIT). Full list in THIRD-PARTY.txt next to the app.</p>
+    </section>
+
+    <section class="card">
+      <span class="eyebrow">Support and privacy contact</span>
+      <p id="contact">For help, bug reports or questions about your data, contact TCF on Discord: <a href="https://discord.gg/vxsgeQX8D" target="_blank" rel="noopener noreferrer">discord.gg/vxsgeQX8D</a></p>
+      <p class="note">Never post your Game Telemetry passphrase there. Nobody needs it to help you.</p>
+      <p class="note">Licence: Star Citizen Developer Terms, included with the app (LicenseRef-StarCitizen-Developer-Terms.txt). Star Citizen is a trademark of Cloud Imperium Rights LLC. Fonts: Rajdhani (Indian Type Foundry) and Share Tech Mono, both under the SIL Open Font License (web/fonts).</p>
+    </section>
+  </main>
+</body>
+</html>

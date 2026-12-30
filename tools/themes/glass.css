@@ -1,0 +1,31 @@
+/* Theme: Holo Glass — frosted glass panels floating over a deep nebula, soft rounded corners, ice-white text, cyan + violet light. */
+:root { --bg: #050414; --card: rgba(40, 46, 90, .28); --panel: rgba(40, 46, 90, .3); --line: rgba(180, 200, 255, .22);
+  --text: #f2f5ff; --muted: #a9b3d6; --dim: #6c76a0; --cyan: #7fe9ff; --amber: #ffc46b; --green: #7dffc4; --red: #ff6f91;
+  --glow: 0 0 18px rgba(150, 120, 255, .45); --cut: 0px; }
+body { background:
+  radial-gradient(ellipse 60% 50% at 15% 10%, rgba(120, 80, 255, .35), transparent 60%),
+  radial-gradient(ellipse 50% 45% at 85% 90%, rgba(0, 200, 255, .28), transparent 60%),
+  radial-gradient(ellipse 40% 30% at 70% 20%, rgba(255, 90, 200, .14), transparent 60%), #050414 !important; }
+body::after { display: none !important; }
+.card { clip-path: none !important; border-radius: 18px !important; border: 1px solid rgba(200, 215, 255, .22) !important;
+  background: linear-gradient(160deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .02) 45%, rgba(120, 100, 255, .06)) !important;
+  backdrop-filter: blur(14px) saturate(140%); box-shadow: 0 10px 40px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(255, 255, 255, .25) !important; }
+.card::before, .card::after { display: none !important; }
+.eyebrow, .tag { color: #c9d4ff !important; letter-spacing: .18em; }
+.card-head .eyebrow::before, .panel-head .eyebrow::before { background: linear-gradient(135deg, #7fe9ff, #b18cff) !important; border-radius: 50%; clip-path: none !important; width: 7px !important; height: 7px !important; }
+.side-rail { background: rgba(20, 18, 50, .55) !important; backdrop-filter: blur(16px); border-left: 1px solid rgba(200, 215, 255, .18) !important; }
+.side-rail a.on { background: linear-gradient(90deg, transparent, rgba(150, 120, 255, .25)) !important; border-right-color: #b18cff !important; color: #fff !important; box-shadow: none !important; }
+header.top { background: transparent !important; border-bottom: 1px solid rgba(200, 215, 255, .12) !important; }
+.btn, .mode-seg, .chip, .pchip, .more-btn, .ctl, select { border-radius: 10px !important; clip-path: none !important; }
+.mode-seg .seg-btn.on { background: linear-gradient(135deg, #7fe9ff, #b18cff) !important; color: #0a0820 !important; border-radius: 8px; }
+.ctl { background: rgba(255, 255, 255, .05) !important; border-color: rgba(200, 215, 255, .16) !important; }
+.ctl.on { background: rgba(127, 233, 255, .12) !important; border-color: rgba(127, 233, 255, .5) !important; }
+.tape-box, .hdg-tape, .bm-ecg, .d-heart canvas { border-radius: 10px; background: rgba(0, 0, 0, .25) !important; border-color: rgba(200, 215, 255, .18) !important; }
+.tape-ptr { border-radius: 8px; background: rgba(10, 8, 32, .9) !important; }
+.pb i { background: linear-gradient(90deg, #b18cff, #7fe9ff) !important; border-radius: 4px; }
+.more-btn { border-left-width: 1px !important; background: rgba(255, 255, 255, .05) !important; }
+/* Over the player's own picture: the glass darkens as much as the picture needs (web/bgdim.js), and
+   the quieter text is lighter. */
+body.has-bg { --muted: #c9d1ec; --dim: #aab4d8; }
+body.has-bg .card { background: linear-gradient(160deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, .01) 45%, rgba(120, 100, 255, .06)), rgba(10, 9, 28, var(--bg-veil, .4)) !important; }
+body.has-bg .ctl { background: rgba(8, 7, 24, .35) !important; }

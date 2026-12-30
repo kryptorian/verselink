@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boost · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Boost</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/" class="on">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+  <main class="cop boost">
+    <div class="cop-col">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Performance Mode</span><span class="chip" id="perf-chip"></span></div>
+        <p class="sub">Makes VerseLink itself lighter, so more of your PC is left for the game: no animations, simple vitals, fewer updates a second, light overlays. Your own choices come back when you switch it off.</p>
+        <label class="check"><input type="checkbox" id="perf-mode"> Use Performance Mode</label>
+        <p id="perf-msg" class="reply"></p>
+      </section>
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Your PC</span><span class="chip info" id="gpu-chip"></span></div>
+        <dl class="pc-parts" id="pc-parts"><dt>Graphics card</dt><dd>Looking…</dd></dl>
+        <ul class="checks" id="pc-notes"></ul>
+        <div id="choice" hidden>
+          <p class="sub">This PC has more than one graphics card. This tells Windows to always give Star Citizen the fast one (the same switch as Settings › Display › Graphics).</p>
+          <div class="inline-form"><button id="gpu-on" class="btn" type="button">Use the fast card for Star Citizen</button><button id="gpu-off" class="btn ghost-plain" type="button">Put it back</button></div>
+        </div>
+        <p id="pc-msg" class="reply"></p>
+      </section>
+
+      <section class="card" id="settings-card">
+        <div class="card-head"><span class="eyebrow">Game settings for your card</span></div>
+        <p class="sub" id="settings-intro">Starting points. Set them in the game under Options › Graphics, then use the before and after test to see what really helps on your PC. Names can differ a little between game versions.</p>
+        <table class="apps recs"><tbody id="recs"></tbody></table>
+        <div id="driver-box" hidden><p class="sub" id="driver-title"></p><table class="apps recs"><tbody id="driver-recs"></tbody></table></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Shader cache</span><span class="chip" id="shader-chip"></span></div>
+        <p class="sub">After a game patch, stutters or graphics glitches are often fixed by clearing Star Citizen's local cache. The game rebuilds it on the next start (the first load is slower). Only works while the game is closed.</p>
+        <p class="sub" id="shader-folder"></p>
+        <div class="inline-form"><button id="clear-shaders" class="btn" type="button">Clear shader cache</button></div>
+        <p id="shader-msg" class="reply"></p>
+      </section>
+    </div>
+
+    <div class="cop-col">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">What's holding FPS back</span><span class="chip" id="limit-chip"></span></div>
+        <p class="limit" id="limit">Waiting for the game…</p>
+        <p class="sub" id="limit-why"></p>
+        <div class="tiles small" id="perf-tiles" hidden></div>
+        <div class="inline-form" id="debug-help" hidden><input id="debug-cmd" readonly value="server.game.telemetry.debug.displayinfo 1" aria-label="Console command"><button id="copy-cmd" class="btn" type="button">Copy</button></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Before and after test</span></div>
+        <p class="sub">Stand still somewhere, press Measure and wait a minute. Change one setting, then measure again in the same spot. The results stay on this PC.</p>
+        <div class="inline-form"><label>What you changed<input id="test-name" maxlength="40" placeholder="Clouds Low"></label><button id="test-go" class="btn" type="button">Measure</button><button id="test-clear" class="btn ghost-plain" type="button">Clear results</button></div>
+        <p id="test-msg" class="reply"></p>
+        <table class="apps" id="test-table" hidden><thead><tr><th>Test</th><th>FPS</th><th>Lowest</th><th>Change</th><th></th></tr></thead><tbody id="tests"></tbody></table>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Power plan</span><span class="chip info" id="plan-chip"></span></div>
+        <p class="sub">Windows' High performance plan keeps the CPU at full speed while you play. Restore puts your usual plan back.</p>
+        <div class="inline-form"><button id="power-on" class="btn" type="button">Use High performance</button><button id="power-off" class="btn ghost-plain" type="button">Restore my plan</button></div>
+        <label class="check"><input type="checkbox" id="auto"> Switch automatically while the game is connected, and back afterwards</label>
+        <p id="power-msg" class="reply"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Windows settings for games</span></div>
+        <ul class="checks" id="checks"></ul>
+        <p class="sub">These are Windows' own switches; the buttons open the right Settings page so you decide.</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Heavy background apps</span><button id="refresh-apps" class="btn small" type="button">Refresh</button></div>
+        <p class="sub">Your own apps using a lot of memory or CPU right now. Close asks the app to close (it may ask you to save). Nothing is closed unless you press its button, and the game, its anti-cheat and Windows itself are never listed or touched.</p>
+        <table class="apps"><thead><tr><th>App</th><th>Memory</th><th>CPU</th><th></th></tr></thead><tbody id="apps"><tr><td colspan="4" class="sub">Looking…</td></tr></tbody></table>
+        <p id="apps-msg" class="reply"></p>
+      </section>
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">What Boost doesn't do</span></div>
+        <p class="sub">It doesn't change the game's files or settings (RSI's rules don't allow tools to do that, so you set them yourself), its priority, CPU cores or memory, and it doesn't "clean" RAM: Windows already gives free memory to the game, and anti-cheat may flag tools that touch the game. Everything here is a normal Windows setting you can change back.</p>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="boost.js"></script>
+</body>
+</html>

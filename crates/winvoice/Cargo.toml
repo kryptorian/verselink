@@ -1,0 +1,29 @@
+[package]
+name = "scdash-winvoice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Offline speech for the desktop app. Linux: sound, microphone and key watcher. Windows: the built-in speech recognizer (limited to the copilot's phrase list) and the built-in voices."
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Core",
+    "Media_Playback",
+    "Media_SpeechRecognition",
+    "Media_SpeechSynthesis",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-collections = "0.3"
+cpal = "0.18"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = "0.18"
+x11rb = { version = "0.13", features = ["xinput"] }

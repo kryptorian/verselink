@@ -1,0 +1,90 @@
+# What the station answers to a call. All written by us. Nothing here claims what happens in the
+# game: the app doesn't look, so the station only takes note, passes on and asks.
+# [id of the call in radio_lines.txt; "any" for the player's own calls]
+# C mission command, T station control
+
+[any]
+C Copy that. Command has your message.
+C Received. Continue, and keep us posted.
+C Understood. We're on this channel if you need us.
+T Copy, pilot. Message received.
+T Station control reads you loud and clear.
+T Noted. Safe flying out there.
+
+[attack]
+C Copy, you are taking fire. All wings, listen up. We have a pilot in contact.
+C Understood. Stay alive out there, and call for support if you need it.
+T We hear you. All ships on this channel, be advised, a pilot is under attack.
+T Copy your call. This station can't leave its orbit, but everyone here is listening.
+
+[support]
+C Copy your request. All available ships, a pilot needs support. Respond on this channel.
+C Request received. Any wing that is free, answer the call.
+T Your request is on the air. Any pilot nearby, please respond.
+T Copy. We are passing your call to every ship on this channel.
+
+[medic]
+C Copy, medic requested. Any medic on this channel, please respond.
+C Understood. Stay where you are if you can. Medics, that call is for you.
+T Medical request received. Any rescue pilot listening, please answer.
+T We hear you. Hold on, pilot. Medics, please come in.
+
+[omw]
+C Copy, you're on your way. Report when you get there.
+C Understood. Keep the channel open while you travel.
+T Copy that, pilot. Have a smooth trip.
+T Noted. Safe travels.
+
+[position]
+C Copy, in position. Stand by for the word.
+C Understood. Hold there and wait for your wing.
+T Copy, you're in position. Holding the channel for you.
+T Noted, pilot. We'll keep the line clear.
+
+[engage]
+C Copy, you're engaging. Good hunting.
+C Understood. Watch your wing and make it count.
+T Copy that. All traffic, stay clear of the fight.
+T Understood, pilot. Good luck out there.
+
+[break]
+C Copy, breaking off. No shame in coming home in one piece.
+C Understood. Get clear, then report.
+T Copy, pilot. Get yourself some distance.
+T Understood. We'll be here when you're clear.
+
+[copy]
+C Good. Command out.
+C Noted. Carry on.
+T Thank you, pilot. Station out.
+T Good to hear. Carry on.
+
+[negative]
+C Copy, negative. We'll find another way.
+C Understood. Stand by for new orders.
+T Copy, pilot. No problem.
+T Understood. We'll ask somebody else.
+
+[clear]
+C Copy, all clear. Good work, everyone.
+C Understood. Stand down and catch your breath.
+T All clear, copy. That's what we like to hear.
+T Noted. All traffic, a pilot reports the area clear.
+
+[home]
+C Copy, heading home. Good work today.
+C Understood. Fly safe, and leave some fuel for next time.
+T Copy, pilot. We'll leave the lights on.
+T Understood. Safe trip back.
+
+[hello]
+C Welcome to the channel. Command reads you loud and clear.
+C Good to have you with us. Stand by for the briefing.
+T Welcome, pilot. Station control is listening.
+T Hello, and welcome to the frequency.
+
+[nice]
+C Agreed. That was fine work.
+C Command seconds that. Well done.
+T We saw nothing, but it sounded great.
+T Good to hear, pilots. Keep it up.

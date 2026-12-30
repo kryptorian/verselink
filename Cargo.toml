@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/cli", "crates/oldname", "crates/winvoice", "crates/tts", "src-tauri"]
+exclude = ["crates/songbird"]
+
+[workspace.package]
+version = "0.4.205"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[workspace.dependencies]
+# Official Star Citizen SDK crates, pinned to the SDK release for game version 5.0.4.
+sc-telemetry-client = { git = "https://github.com/cig-oss/starcitizen-sdk", tag = "sc-5.0.4" }
+sc-telemetry-proto = { git = "https://github.com/cig-oss/starcitizen-sdk", tag = "sc-5.0.4" }
+sc-telemetry-mock = { git = "https://github.com/cig-oss/starcitizen-sdk", tag = "sc-5.0.4" }
+scdash-core = { path = "crates/core" }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# songbird 0.6.1 with a few changes of ours, marked "VerseLink": it says why sound couldn't be opened,
+# and finds the speaker when Discord doesn't name them. See crates/songbird/VERSELINK.md.
+[patch.crates-io]
+songbird = { path = "crates/songbird" }

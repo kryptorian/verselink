@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stats · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Stats</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/" class="on">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+  <main class="stats-page">
+    <section class="card">
+      <div class="card-head"><span class="eyebrow">Lifetime</span><span class="chip" id="since"></span></div>
+      <div class="st-tiles" id="totals"></div>
+      <p class="note">Saved only on this PC, from every session the app has seen. The game doesn't report ships destroyed; <b>Contract kills</b> counts targets in objectives like "Eliminate 3/5 hostiles".</p>
+    </section>
+
+    <section class="card" id="earnings">
+      <div class="card-head"><span class="eyebrow">Earnings</span><label class="field-inline">Show <select id="earn-range"><option value="last">Latest session</option><option value="today">Today</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option><option value="0">All time</option></select></label></div>
+      <div class="st-tiles" id="earn-tiles"></div>
+      <div class="st-two st-earn">
+        <div><h3 class="st-h">By ship</h3><div id="earn-ships"></div></div>
+        <div><h3 class="st-h">By contract</h3><div class="st-table-wrap"><table class="st-table" id="earn-contracts"></table></div></div>
+      </div>
+      <details><summary class="eyebrow">Latest payments and spending</summary><div class="st-table-wrap"><table class="st-table" id="earn-recent"></table></div></details>
+      <p class="note">The game only sends your balance, not why it changed. Money counts for a contract when it arrives just as that contract finishes, so the split by contract is an estimate. A ship also gets the time and money of the 30 minutes after you leave it.</p>
+    </section>
+
+    <section class="card" id="logbook">
+      <div class="card-head"><span class="eyebrow">Ship logbook</span><span class="chip">all time</span></div>
+      <div class="st-table-wrap"><table class="st-table" id="ship-log"></table></div>
+      <div class="inline-form" style="margin-top:12px"><button class="btn small ghost-plain" type="button" id="log-reset">Reset earnings and logbook</button><span class="sub" id="log-msg"></span></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><span class="eyebrow">Over time</span>
+        <span class="st-controls">
+          <label class="field-inline">Show <select id="metric"></select></label>
+          <label class="field-inline">Range <select id="range"><option value="14">Last 14 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last year</option><option value="0">All time</option></select></label>
+        </span>
+      </div>
+      <div class="st-chart" id="chart" role="img"></div>
+      <div class="st-tip" id="tip" hidden></div>
+      <p class="sub" id="chart-sum"></p>
+    </section>
+
+    <div class="st-two">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Records</span></div>
+        <ul class="st-records" id="records"></ul>
+      </section>
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Where the time goes</span></div>
+        <div id="split"></div>
+        <div class="card-head" style="margin-top:16px"><span class="eyebrow">Ships flown most</span></div>
+        <div id="ships"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <details>
+        <summary class="eyebrow">Every day as a table</summary>
+        <div class="st-table-wrap"><table class="st-table" id="table"></table></div>
+      </details>
+      <div class="inline-form" style="margin-top:12px"><button class="btn small ghost-plain" type="button" id="reset">Reset lifetime stats</button><span class="sub" id="reset-msg"></span></div>
+    </section>
+  </main>
+  <script type="module" src="stats.js"></script>
+  <script type="module" src="logbook.js"></script>
+</body>
+</html>

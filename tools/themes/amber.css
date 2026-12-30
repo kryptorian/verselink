@@ -1,0 +1,27 @@
+/* Theme: Amber Cockpit — a warm phosphor multi-function display: near-black glass, amber text, bezel frames with corner bolts, scanlines, segmented bars. */
+:root { --bg: #070503; --card: #0d0906; --panel: #0d0906; --line: rgba(255, 170, 60, .22);
+  --text: #ffd9a0; --muted: #b9884d; --dim: #8f6e45; --cyan: #ffb347; --amber: #fff04d; --green: #c6ff7a; --red: #ff5a3c;
+  --glow: 0 0 10px rgba(255, 170, 60, .55); --cut: 6px; }
+body { background: radial-gradient(ellipse 70% 60% at 50% 40%, #1a1007, #050302 70%) !important; }
+body::after { opacity: .5 !important; }
+.card { border: 2px solid #2a1d10 !important; background: #0b0805 !important; box-shadow: inset 0 0 0 1px rgba(255, 170, 60, .18), inset 0 0 40px rgba(255, 140, 30, .06), 0 0 0 3px #050302, 0 0 0 4px #2a1d10 !important;
+  clip-path: none !important; border-radius: 6px !important; }
+.card::before, .card::after { width: 7px !important; height: 7px !important; border: 0 !important; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #5a4428, #1a1209); opacity: 1 !important; }
+.card::before { top: 6px !important; right: 6px !important; }
+.card::after { bottom: 6px !important; left: 6px !important; }
+.eyebrow, .tag { color: #ffb347 !important; text-shadow: 0 0 6px rgba(255, 160, 40, .6); }
+.card-head .eyebrow::before, .panel-head .eyebrow::before { background: #ffb347 !important; clip-path: none !important; width: 10px !important; height: 3px !important; vertical-align: 3px !important; }
+b, .d-big, .tape-ptr, .pb b { text-shadow: 0 0 6px rgba(255, 170, 60, .45); }
+.side-rail { background: #0a0704 !important; border-left: 2px solid #2a1d10 !important; }
+.side-rail a.on { color: #ffde7a !important; border-right-color: #ffb347 !important; background: rgba(255, 170, 60, .1) !important; box-shadow: none !important; }
+.mode-seg .seg-btn.on { background: #ffb347 !important; color: #140c03 !important; box-shadow: 0 0 12px rgba(255, 170, 60, .6) !important; }
+.ctl { background: #120c06 !important; border-color: #3a2814 !important; }
+.ctl.on { border-color: #ffb347 !important; box-shadow: inset 0 0 12px rgba(255, 170, 60, .18); }
+.pb i { background: repeating-linear-gradient(90deg, #ffb347 0 6px, transparent 6px 8px) !important; box-shadow: none !important; height: 7px !important; }
+.pb::after { height: 7px !important; background: repeating-linear-gradient(90deg, rgba(255, 170, 60, .15) 0 6px, transparent 6px 8px) !important; }
+.tape-box, .hdg-tape { background: repeating-linear-gradient(transparent 0 11px, rgba(255, 170, 60, .08) 11px 12px), #080502 !important; border-color: #3a2814 !important; }
+.tape-ptr { border-color: #ffb347 !important; color: #ffde7a !important; background: #140c03 !important; }
+.more-btn { background: #120c06 !important; border-color: #3a2814 !important; border-left-color: #ffb347 !important; }
+.pchip.ok, .pchip.good { color: #ffb347 !important; border-color: rgba(255, 179, 71, .4) !important; }
+/* Warnings must not look like the normal amber: bright yellow. */
+.schem { --minor: #fff04d; }

@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=VerseLink
+Comment=Local dashboard and in-game overlays for Star Citizen telemetry
+Exec=sc-telemetry-dashboard
+Icon=sc-telemetry-dashboard
+Terminal=false
+Categories=Game;Utility;
+StartupWMClass=sc-telemetry-dashboard
+Actions=overlays;move;quit;
+
+[Desktop Action overlays]
+Name=Show or hide overlays
+Exec=sc-telemetry-dashboard --overlays
+
+[Desktop Action move]
+Name=Move or lock overlays
+Exec=sc-telemetry-dashboard --move-overlays
+
+[Desktop Action quit]
+Name=Quit
+Exec=sc-telemetry-dashboard --quit

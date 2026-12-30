@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Squad radio · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <link rel="stylesheet" href="radio.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Squad radio</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/" class="on">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+  </header>
+  <main class="org radio">
+    <div class="org-side">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Your calls</span><span class="chip info">Experimental</span></div>
+        <p class="sub">One press of a key says one line, in your voice and with your callsign. Nothing goes out by itself.</p>
+        <div class="field"><span class="tag" id="out-tag">Who hears it</span>
+          <div class="pills" id="out" role="group" aria-labelledby="out-tag"><button type="button" data-out="me">Only me</button><button type="button" data-out="mic">Discord, as me</button><button type="button" data-out="squad">Discord, by my bot</button></div>
+        </div>
+        <p id="route" class="sub" role="status"></p>
+        <p id="no-voice" class="ra-warn" hidden>The neural voices aren't on this PC yet. <a href="/copilot/">Download them on the Copilot page</a>, it takes one button.</p>
+        <p id="no-keys" class="ra-warn" hidden></p>
+        <ul id="calls" class="ra-calls"></ul>
+        <div class="row ra-add"><label>Add a call<select id="add"></select></label><button class="btn small" type="button" id="add-go">Add</button></div>
+        <p id="msg" class="ra-msg" role="status"></p>
+      </section>
+      <section class="card" id="hails">
+        <div class="card-head"><span class="eyebrow">Support hails</span><span id="ha-chip" class="chip" hidden></span></div>
+        <p class="sub">Ask for support, and the station passes it on to your squad. Everybody says whether they come, and the station tells you who is on the way.</p>
+        <ul id="ha-list" class="ha-list" aria-live="polite"></ul>
+        <form id="ha-ask" class="org-form">
+          <label>What you need (optional)<input id="ha-words" maxlength="160" autocomplete="off" placeholder="Engine is dead, I'm on Daymar"></label>
+          <div class="row"><button class="btn primary" type="submit">Ask for support</button><span class="sub">Your “Need support” and “Need a medic” keys do the same, unless only you hear your calls.</span></div>
+        </form>
+        <p id="ha-msg" class="ra-msg" role="status"></p>
+        <div class="field"><span class="tag">Your keys to answer</span>
+          <div class="ha-keys">
+            <span>On my way</span><button type="button" id="ha-coming" class="btn small ra-key">Set key</button>
+            <span>Hold on</span><button type="button" id="ha-hold" class="btn small ra-key">Set key</button>
+            <span>Can't come</span><button type="button" id="ha-no" class="btn small ra-key">Set key</button>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="ha-spot"> While my call is open, send my position when I type /showlocation</label>
+        <div class="org-form"><label>Your name in Discord<input id="ha-discord" maxlength="40" autocomplete="off" placeholder="Only if it isn't your callsign"></label></div>
+        <p class="sub">With it the station knows your voice in the channel, and doesn't offer you your own call.</p>
+        <label class="check"><input type="checkbox" id="ha-test"> Test mode: offer my own calls to me</label>
+        <p class="sub">To try everything alone: ask for support, type /showlocation, then answer your own call. It needs no bot and no squad, and squadmates' VerseLink doesn't show it. If your bot is in the channel, the station speaks there. It switches itself off after 15 minutes.</p>
+        <p class="note">Your position goes through the PC of your squad's host, and only those who press “On my way” get it. It becomes their waypoint, and the mark goes away when the call is over. It is only what /showlocation copies, never anything the game tells VerseLink.</p>
+        <p class="note">You can also say it: hold your talk key, or speak in the channel while the station listens. “<span class="st-call">Command</span>, I need support”, “<span class="st-call">Command</span>, on my way”, “<span class="st-call">Command</span>, hold on”. On a planet or moon you haven't calibrated, the mark drifts as it turns, so ask for a new /showlocation when you are near. See calls over the game with the “Support hails” <a href="/overlay/">overlay</a>.</p>
+      </section>
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Last calls</span></div>
+        <ol id="seen" class="ra-seen"></ol>
+      </section>
+    </div>
+
+    <div class="org-side">
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Your voice</span></div>
+        <div class="org-form">
+          <div class="row2">
+            <label>Your callsign<input id="callsign" maxlength="24" autocomplete="off" placeholder="Talon two"></label>
+            <label>You are calling<input id="to" maxlength="24" autocomplete="off" placeholder="all wings"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="sign"> Say who is calling before each line</label>
+          <div class="row2">
+            <label>Voice<select id="voice"></select></label>
+            <label>Character<select id="character"></select></label>
+          </div>
+          <label id="own-box" hidden>Describe your character (the AI writes for it)<input id="own" maxlength="200" autocomplete="off" placeholder="an old pirate who has found religion"></label>
+          <label>Speed<input id="speed" type="range" min="0.7" max="1.4" step="0.05"></label>
+          <div class="field"><span class="tag">Your real voice</span>
+            <div class="row"><button type="button" id="talk-key" class="btn small ra-key">Set key</button><span class="sub">Hold it and talk. When you let go, your bot says it with the effects below.</span></div>
+          </div>
+          <div id="talk-now" class="ra-talk" role="status"><i></i><span id="talk-text"></span><div class="bar"><b id="talk-level"></b></div></div>
+          <label id="talk-mic-box">Your microphone<select id="talk-mic"></select></label>
+          <p id="talk-how" class="note"></p>
+        </div>
+      </section>
+
+      <section class="card" id="picture">
+        <div class="card-head"><span class="eyebrow">Your picture</span></div>
+        <div class="org-form">
+          <p class="sub">It shows with your callsign in the <a href="/overlay/">“Radio speakers” overlay</a> while you speak. Without one, there is a voice wave.</p>
+          <div class="ra-look"><div class="ra-pic"><img id="pic" alt="Your picture" hidden><span id="pic-none">No picture</span></div>
+            <div class="org-form"><label>Line under your callsign<input id="line" maxlength="32" autocomplete="off" placeholder="Your organisation"></label>
+              <div class="row"><button type="button" id="pic-pick" class="btn small">Choose a picture</button><button type="button" id="pic-gone" class="btn small" hidden>Remove</button></div></div></div>
+          <input type="file" id="pic-file" accept="image/png,image/jpeg,image/webp" hidden>
+          <label class="check"><input type="checkbox" id="share_pic"> Share my picture with my squad</label>
+          <p class="note">Only players in your squad session get it, and their VerseLink keeps it for the next time. It is made small first, and hidden photo data such as the place is left out.</p>
+          <label class="check"><input type="checkbox" id="mates_pics"> Show squadmates' own pictures</label>
+          <ul id="mates" class="ra-mates"></ul>
+          <p id="pic-msg" class="ra-msg" role="status"></p>
+        </div>
+      </section>
+
+      <section class="card" id="effects">
+        <div class="card-head"><span class="eyebrow">Radio effects</span></div>
+        <div class="org-form">
+          <label class="check"><input type="checkbox" id="effect"> Sound like a radio</label>
+          <div id="fx-set" class="org-form">
+            <div class="field"><span class="tag" id="place-tag">You are now</span>
+              <div class="row"><div class="pills" id="place" role="group" aria-labelledby="place-tag"><button type="button" data-foot="0">In ship</button><button type="button" data-foot="1">On foot</button></div>
+              <button type="button" id="place-key" class="btn small ra-key">Set key</button></div>
+            </div>
+            <p class="sub">Each has its own strengths. You switch, here or with the key: others hear this, so VerseLink doesn't take it from the game.</p>
+            <label>Key clicks and hiss<input id="fx-clicks" type="range" min="0" max="1" step="0.05"></label>
+            <label>Weak signal<input id="fx-weak" type="range" min="0" max="1" step="0.05"></label>
+            <label>Helmet and breathing<input id="fx-helmet" type="range" min="0" max="1" step="0.05"></label>
+            <label id="fx-wind">Wind in the background<input id="fx-foot-background" type="range" min="0" max="1" step="0.05"></label>
+            <div id="fx-ship" class="org-form">
+              <div class="field"><span class="tag">Sounds inside your ship</span><span class="sub">They play behind your words. Far left is off.</span></div>
+              <div class="ra-around">
+                <label>Engine<input id="fx-background" type="range" min="0" max="1" step="0.05"></label>
+                <label>Kind of engine<select id="fx-engine"><option value="standard">Even hum</option><option value="fighter">Fighter turbine</option><option value="freighter">Big freighter</option><option value="old">Old and rattling</option></select></label>
+                <label>Air vents<input id="fx-vents" type="range" min="0" max="1" step="0.05" title="A steady stream of air"></label>
+                <label>Thrusters<input id="fx-thrust" type="range" min="0" max="1" step="0.05" title="Bursts, as if you were steering"></label>
+                <label>Computer beeps<input id="fx-beeps" type="range" min="0" max="1" step="0.05" title="Short tones from the panels"></label>
+                <label>Creaks and knocks<input id="fx-creaks" type="range" min="0" max="1" step="0.05" title="The hull gives, and something is loose"></label>
+                <label>Crew talking<input id="fx-crew" type="range" min="0" max="1" step="0.05" title="Voices behind you, without real words"></label>
+                <label>Alarm<input id="fx-alarm" type="range" min="0" max="1" step="0.05"></label>
+                <label>Kind of alarm<select id="fx-alarm_kind"><option value="two">Two tones</option><option value="klaxon">Klaxon</option><option value="pulse">Fast beeps</option><option value="siren">Siren</option></select></label>
+                <label>When the alarm sounds<select id="fx-alarm_always"><option value="">Only behind urgent calls</option><option value="1">Behind everything I say</option></select></label>
+              </div>
+            </div>
+            <label class="check"><input type="checkbox" id="fx-moods"> A weak signal on calls where you are hurt</label>
+            <div class="row"><button type="button" id="fx-hear" class="btn small">Listen to a call</button><button type="button" id="fx-around" class="btn small">Only the background</button><span class="sub">Only you hear it.</span></div>
+            <p id="fx-msg" class="ra-msg" role="status"></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="engine">
+        <div class="card-head"><span class="eyebrow">Voice engine</span><span id="en-chip" class="chip" hidden></span></div>
+        <div class="org-form">
+          <label>Engine<select id="en-engine"><option value="kokoro">Kokoro (built in)</option><option value="cosyvoice3">CosyVoice 3 (your own server)</option><option value="cosyvoice_300m_instruct">CosyVoice 300M Instruct (your own server)</option></select></label>
+          <div id="en-set" class="org-form" hidden>
+            <label>Server address<input id="en-url" maxlength="200" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:50000"></label>
+            <label class="check"><input type="checkbox" id="en-auto"> The AI directs: each line has its own emotion</label>
+            <label id="en-manual">Emotion for every line<select id="en-emotion"><option value="calm">Calm</option><option value="tactical">Tactical</option><option value="urgent">Urgent</option><option value="damaged">Damaged</option></select></label>
+            <p id="en-how" class="sub"></p>
+            <div class="row"><button id="en-try" class="btn small" type="button">Test the server</button></div>
+            <p id="en-msg" class="ra-msg" role="status"></p>
+            <p class="note">CosyVoice is a free program from FunAudioLLM that you install and start yourself. It needs a strong graphics card, best NVIDIA. The file COSYVOICE.txt in VerseLink's “cosyvoice” folder shows the steps. If a line isn't ready within 8 seconds, Kokoro says it, and the next press finds it ready. “Listen” prepares a line beforehand.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="mic">
+        <div class="card-head"><span class="eyebrow">Your voice on Discord</span><span id="mic-chip" class="chip"></span></div>
+        <p class="sub">Your calls come out of your own Discord microphone, together with your real voice. Your friends hear them from you. This needs no bot, and VerseLink never signs in to your Discord account.</p>
+        <p id="mic-no" class="ra-warn" hidden>This works in the VerseLink program on Windows.</p>
+        <div id="mic-set" class="org-form">
+          <ol class="ra-steps">
+            <li id="mic-get">Install the free <a href="https://vb-audio.com/Cable/" target="_blank" rel="noopener">VB-CABLE</a> from VB-Audio, a virtual cable, and restart your PC. Afterwards check that Windows still uses your headset for sound and as microphone.</li>
+            <li>Switch this on: <label class="check"><input type="checkbox" id="mic-on"> Send my microphone and my calls into the cable</label></li>
+            <li>In Discord, open <b>User Settings</b>, then <b>Voice &amp; Video</b>, and pick <b>CABLE Output</b> as input device. If calls sound cut off, turn off noise suppression there.</li>
+          </ol>
+          <div class="row2">
+            <label>Your real microphone<select id="mic-input"></select></label>
+            <label>Virtual cable<select id="mic-output"></select></label>
+          </div>
+          <label>How loud your calls are<input id="mic-level" type="range" min="0.1" max="1" step="0.05"></label>
+          <label class="check"><input type="checkbox" id="mic-hear"> I hear my own calls too</label>
+        </div>
+        <p id="mic-msg" class="ra-msg" role="status"></p>
+        <p id="mic-all" class="ra-warn" hidden>Windows plays all its sound into the cable, so Discord would hear your whole PC. Set your headset as the output device in Windows' sound settings. Until then the copilot stays silent and only shows its lines.</p>
+        <p class="note">Discord hears you through VerseLink while this is on. When VerseLink is closed, or this is off, pick your real microphone in Discord again.</p>
+      </section>
+
+      <section class="card" id="station">
+        <div class="card-head"><span class="eyebrow">Your station</span><span id="st-chip" class="chip" hidden></span></div>
+        <p class="sub">A command post or a space station on your radio, with its own name and voice.</p>
+        <div class="org-form">
+          <label class="check"><input type="checkbox" id="st-on"> Answer my calls with one line</label>
+          <p id="st-route" class="sub" role="status"></p>
+          <label class="check"><input type="checkbox" id="st-listen"> Listen in the voice channel and pass messages on</label>
+          <p id="st-ears" class="sub" role="status"></p>
+          <div id="st-live" class="ra-live" hidden>
+            <span class="eyebrow">What the bot hears</span>
+            <ul id="st-people" class="ra-people"></ul>
+            <label class="check"><input type="checkbox" id="st-words"> Show the words it hears</label>
+            <ul id="st-log" class="ra-seen"></ul>
+          </div>
+          <div id="st-set" class="org-form">
+            <div class="row2">
+              <label>Its name<input id="st-name" maxlength="24" autocomplete="off" placeholder="Command"></label>
+              <label>What it is<select id="st-role"><option value="command">Mission command</option><option value="station">Station control</option></select></label>
+            </div>
+            <label>Its voice<select id="st-voice"></select></label>
+          </div>
+        </div>
+        <p class="note">Under each call you can pick the station's ready-made answers, write your own, or let the AI write some. It knows nothing about your game.</p>
+        <p class="note">When it listens, everybody in the channel, you too, starts with its name: “<span class="st-call">Command</span>, tell Viper to hold position.” Speech becomes text on this PC, and the local AI, best Gemma, puts it in the station's words. Without the AI it repeats what it heard. It can mishear, so don't rely on it when it matters. Nothing people say is recorded or saved. If you show the words it hears, the bot tells the channel first, and they are gone when it leaves.</p>
+      </section>
+
+      <section class="card" id="bot">
+        <div class="card-head"><span class="eyebrow">Your Discord bot</span><span id="bot-chip" class="chip"></span></div>
+        <p class="sub">VerseLink runs the bot itself while it is open, so it's free and needs no server. Only one of you needs a bot. It can say your calls, or be the station that answers.</p>
+        <ol class="ra-steps" id="setup">
+          <li>Open <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord's developer site</a>, press <b>New Application</b> and give it a name. Your squad sees that name.</li>
+          <li>Open its <b>Bot</b> page, press <b>Reset Token</b> and copy the key.</li>
+          <li>Paste it here:
+            <form id="key-form" class="org-form"><input id="key" type="password" autocomplete="off" aria-label="Bot key" placeholder="Bot key"><div class="row"><button class="btn" type="submit">Save key</button></div></form>
+          </li>
+        </ol>
+        <div id="has-key" class="org-form" hidden>
+          <div class="row"><span id="bot-name" class="sub"></span><a id="invite" class="btn small" target="_blank" rel="noopener" hidden>Invite it to a server</a><button id="again" class="btn small" type="button">Refresh</button></div>
+          <div class="row2">
+            <label>Server<select id="guild"></select></label>
+            <label>Voice channel<select id="channel"></select></label>
+          </div>
+          <div class="row"><button id="join" class="btn primary" type="button">Join the channel</button><button id="forget" class="btn small" type="button">Remove the key</button></div>
+          <label class="check"><input type="checkbox" id="squad"> My squad session may use this bot</label>
+          <p class="sub">Friends who <a href="/org/">join your squad session</a> then press their own keys, and your bot says their lines in their voices, or plays what they say themselves. If your station is on, it answers them too.</p>
+        </div>
+        <p id="bot-msg" class="ra-msg" role="status"></p>
+        <p class="note" id="keeps"></p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">What goes out</span></div>
+        <p class="sub">The words you typed, picked or let the AI write beforehand, and your own voice while you hold its key. The Star Citizen developer licence keeps game data on your PC, so a call never fills in your hull, shields, place or anything else from the game, and the game can't trigger one. If you want a number in a call, you type it yourself.</p>
+        <p class="sub">The bot doesn't read messages, and it can't hear your channel unless you let your station listen. The station only speaks after a call or a message to it.</p>
+        <p class="sub">Into the virtual cable go your microphone and your calls. The copilot, its alerts and the game never do.</p>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="radio.js"></script>
+<dialog id="crop" class="card arrange ask" aria-labelledby="crop-head">
+  <h2 id="crop-head">Your picture</h2>
+  <canvas id="crop-view" width="384" height="384" tabindex="0" aria-label="Drag the picture to move it. The arrow keys move it too."></canvas>
+  <div class="org-form"><label>Zoom<input id="crop-zoom" type="range" min="1" max="5" step="0.01" value="1"></label></div>
+  <div class="row"><button class="btn" type="button" id="crop-no">Cancel</button><button class="btn primary" type="button" id="crop-yes">Use this</button></div>
+</dialog>
+</body>
+</html>

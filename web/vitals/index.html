@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vitals · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Vitals</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/" class="on">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+
+  <main class="vitals">
+    <section class="card vit-alerts" id="alerts-card">
+      <div class="card-head"><span class="eyebrow">Biomonitor</span><span id="who" class="chip"></span></div>
+      <ul id="alerts" class="attention"></ul>
+    </section>
+
+    <section class="gauges" id="gauges"></section>
+
+    <div class="vit-row">
+      <section class="card heart-card">
+        <div class="card-head"><span class="eyebrow">Heart rate</span><b id="bpm" class="bpm">—</b></div>
+        <canvas id="ecg"></canvas>
+      </section>
+      <section class="card">
+        <div class="card-head"><span class="eyebrow">Environment</span></div>
+        <dl class="env" id="env"></dl>
+      </section>
+    </div>
+    <p class="note">Time-to-empty is the app's estimate from how fast each value has been falling over the last few minutes. The game doesn't publish drain rates or the exact point where low values take effect. Your vitals stay on this PC; to tell your squad, pick a condition on the Squad page.</p>
+  </main>
+
+  <div id="pass-overlay" class="overlay" hidden>
+    <form id="pass-form" class="pass-card">
+      <h2>Connect to Star Citizen</h2>
+      <p>In the game, open <b>Options › Comms, FOIP, VR &amp; Head Tracking</b>, set <b>Game Telemetry</b> to Yes, then click <b>Game Telemetry Passphrase</b> to copy it.</p>
+      <input id="pass-input" type="password" autocomplete="off" placeholder="Paste passphrase" required>
+      <label class="check remember" id="pass-remember-row" hidden><input id="pass-remember" type="checkbox"> Remember on this PC (encrypted for your account)</label>
+      <p id="pass-msg" class="pass-msg"></p>
+      <button class="btn primary" type="submit">Connect</button>
+    </form>
+  </div>
+  <script type="module" src="vitals.js"></script>
+</body>
+</html>

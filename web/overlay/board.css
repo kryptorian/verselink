@@ -1,0 +1,34 @@
+/* The arranging screen over the game: every overlay at its real size, and one panel to manage them. */
+@font-face { font-family: "HUD Sans"; src: url("/fonts/rajdhani-600.woff2") format("woff2"); font-weight: 400 600; }
+@font-face { font-family: "HUD Sans"; src: url("/fonts/rajdhani-700.woff2") format("woff2"); font-weight: 700 900; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; color: #eef4fb; font: 600 15px/1.3 "HUD Sans", "Segoe UI", system-ui, sans-serif; user-select: none; }
+body { background: rgba(3, 8, 14, .38); }
+[hidden] { display: none !important; }
+.box { position: absolute; cursor: move; touch-action: none; }
+.box::after { content: ""; position: absolute; inset: calc(var(--rim) - 2px); border: 1px solid color-mix(in srgb, var(--tag) 75%, transparent); pointer-events: none; }
+.box iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; color-scheme: normal; }
+.box > b { position: absolute; left: calc(var(--rim) - 2px); bottom: calc(100% - var(--rim) + 2px); padding: 0 7px; font-size: 13px; line-height: 18px; white-space: nowrap; color: #02121c; background: var(--tag); }
+.box.low > b { bottom: auto; top: calc(100% - var(--rim) + 2px); }
+.box:is(:hover, .on)::after { border: 2px solid var(--tag); }
+.box.on::after { background: color-mix(in srgb, var(--tag) 10%, transparent); }
+.box > i { position: absolute; z-index: 1; right: calc(var(--rim) - 9px); bottom: calc(var(--rim) - 9px); width: 14px; height: 14px; border-radius: 3px; background: var(--tag); border: 2px solid #02121c; box-sizing: border-box; cursor: nwse-resize; display: none; }
+.box.wide > i { cursor: ew-resize; }
+.box:hover > i, .box.on > i { display: block; }
+.guide { position: absolute; background: #fff; opacity: .7; pointer-events: none; z-index: 900; }
+#gx { top: 0; bottom: 0; width: 1px; } #gy { left: 0; right: 0; height: 1px; }
+#panel { position: absolute; z-index: 1000; width: 290px; background: rgba(6, 13, 22, .95); border: 1px solid #2c5668; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+#panel header { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 14px; font-size: 17px; background: #10263a; cursor: move; touch-action: none; }
+#inside { padding: 8px 14px 12px; }
+#panel p { margin: 4px 0 8px; } .how { font-size: 13px; color: #a6b4c6; } #keys { margin: 8px 0 0 !important; }
+#stuck { padding: 6px 9px; color: #1a1000; background: #ffc247; }
+#list { list-style: none; margin: 0 -6px; padding: 0; max-height: calc(100vh - 330px); overflow-y: auto; }
+#list button { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 9px; padding: 3px 6px; cursor: pointer; }
+#list button::before { content: ""; width: 10px; height: 10px; flex: none; background: var(--tag); }
+#list button:hover { background: #14293c; } #list button.on { background: #1d3d55; }
+#list button:focus-visible, #panel button:focus-visible { outline: 2px solid #3fe0ff; }
+#list small { margin-left: auto; font-size: 13px; color: #a6b4c6; }
+#panel :is(footer, #one, header) button { font: inherit; font-size: 15px; color: #eef4fb; background: #173049; border: 1px solid #2c5668; padding: 4px 12px; cursor: pointer; }
+#panel button:hover:not(:disabled) { filter: brightness(1.25); } #panel button:disabled { opacity: .4; cursor: default; }
+#one { display: flex; align-items: center; gap: 8px; margin-top: 8px; } #size { min-width: 48px; text-align: center; } #off { margin-left: auto; }
+#panel footer { display: flex; justify-content: space-between; margin-top: 10px; }
+#panel footer #done.go { color: #02121c; background: #3fe0ff; border-color: #3fe0ff; padding: 4px 26px; }

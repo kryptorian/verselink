@@ -1,0 +1,28 @@
+/* Montage: clips on the left, the chosen one and the settings on the right. */
+.mo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.mo-side { display: grid; gap: 16px; }
+@media (max-width: 900px) { .mo { grid-template-columns: minmax(0, 1fr); } }
+.mo [hidden] { display: none !important; }
+.mo .card-head .btn { margin-left: auto; }
+.mo-clips { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; margin-top: 12px; }
+.mo-clip { position: relative; border: 1px solid var(--line); background: rgba(var(--k3fe0ff), .03); }
+.mo-clip.on { border-color: var(--cyan); } .mo-clip.open { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.mo-clip > button { display: block; width: 100%; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.mo-clip > button:focus-visible { outline: 2px solid var(--cyan); }
+.mo-clip canvas { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; }
+.mo-clip span { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; font-size: 14px; }
+.mo-clip small { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.mo-clip input { position: absolute; left: 8px; top: 8px; width: 22px; height: 22px; accent-color: var(--cyan); cursor: pointer; }
+.mo-clip em { position: absolute; right: 8px; top: 8px; padding: 3px 9px; border-radius: 99px; background: rgba(4, 10, 18, .85); color: #ffc14d; font: 700 13px var(--sans); }
+#look, #result, #stage { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.mo-line { position: relative; height: 12px; margin: 8px 0; background: rgba(var(--k3fe0ff), .1); }
+.mo-line u { position: absolute; top: 0; bottom: 0; background: rgba(var(--k3fe0ff), .35); } .mo-line i { position: absolute; top: -3px; bottom: -3px; width: 3px; margin-left: -1px; background: #ffc14d; }
+.mo-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+.mo-marks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .mo-marks .chip { display: inline-flex; gap: 8px; } .mo-marks button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+.mo-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
+.mo-form label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); align-content: start; }
+.mo-form input:not([type="range"]), .mo-form select { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, .25); color: var(--text); font: 14px var(--sans); }
+.mo-form option { color: #111; background: #fff; }
+.mo-checks { display: grid; gap: 8px; margin: 14px 0; }
+#bar { width: 100%; margin-top: 10px; }
+.mo-made { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

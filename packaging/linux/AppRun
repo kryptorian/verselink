@@ -1,0 +1,10 @@
+#!/bin/sh
+# Starts the app with the libraries inside the AppImage; anything not inside comes from the system.
+here=$(dirname "$(readlink -f "$0")")
+export LD_LIBRARY_PATH="${LD_LIBRARY_PATH:+$LD_LIBRARY_PATH:}$here/usr/lib"
+export VERSELINK_APPIMAGE=1
+export GIO_EXTRA_MODULES="$here/usr/lib/gio"
+export GST_PLUGIN_SYSTEM_PATH_1_0="$here/usr/lib/gst" GST_REGISTRY_1_0="${XDG_CACHE_HOME:-$HOME/.cache}/sc-telemetry-dashboard-gst.bin"
+# WebKit's helper programs are found from here (see scripts/release-linux.sh).
+cd "$here/usr" || exit 1
+exec "$here/usr/lib/sc-telemetry-dashboard/sc-telemetry-dashboard" "$@"

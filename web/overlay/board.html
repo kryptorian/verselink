@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Arrange overlays</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+  <div id="boxes"></div>
+  <i id="gx" class="guide" hidden></i><i id="gy" class="guide" hidden></i>
+  <aside id="panel" aria-label="Arrange overlays">
+    <header><b>Arrange overlays</b><button type="button" id="fold" aria-label="Fold" title="Fold">▾</button></header>
+    <div id="inside">
+      <p id="stuck" hidden>Windows kept the game in front. Press Alt+Tab once to get the mouse.</p>
+      <p class="how">Drag to move. Drag the corner, or turn the mouse wheel over one, to change its size.</p>
+      <ol id="list"></ol>
+      <div id="one" hidden>
+        <button type="button" id="less" aria-label="Smaller">−</button><span id="size"></span><button type="button" id="more" aria-label="Bigger">+</button>
+        <button type="button" id="off" title="Stop showing it over the game">Take off</button>
+      </div>
+      <footer><button type="button" id="undo" disabled>Undo</button><button type="button" id="done" class="go">Done</button></footer>
+      <p class="how" id="keys"></p>
+    </div>
+  </aside>
+  <script type="module" src="board.js"></script>
+</body>
+</html>

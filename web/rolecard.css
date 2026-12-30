@@ -1,0 +1,20 @@
+/* Roleplay cards (rolecard.js), on the overlay and the Copilot page. Each kind of call has its colour. */
+.rk { --c: var(--accent, var(--cyan, #3fe0ff)); font: 600 20px/1.3 var(--sans, inherit); color: var(--text, #eef4fb); text-align: left; }
+.rk-report { --c: var(--accent, var(--cyan, #3fe0ff)); } .rk-support { --c: var(--warn, #ffc247); } .rk-order { --c: #ff7d5c; } .rk-chat { --c: #9fb4ff; }
+.rk p { margin: 0; }
+.rk-icon { display: flex; flex: none; color: var(--c); }
+.rk-icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.rk-peek { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; padding: 8px 16px; border-left: 4px solid var(--c); background: rgba(4, 10, 18, .86); font-size: 19px; }
+.rk-peek em { margin-left: auto; font-style: normal; color: var(--muted, #a6b4c6); }
+.rk-peek .rk-icon svg { width: 22px; height: 22px; }
+.rk-card { padding: 1.5px; background: color-mix(in srgb, var(--c) 45%, #0a1420); clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px); }
+.rk-in { padding: 17px 24px 20px; background: linear-gradient(180deg, color-mix(in srgb, var(--c) 15%, #07101b), #07101b 50%); clip-path: inherit; }
+.rk-top { display: flex; align-items: center; gap: 11px; font-weight: 700; color: var(--c); }
+.rk-top em { margin-left: auto; font-style: normal; font-weight: 600; font-size: 18px; color: var(--muted, #a6b4c6); }
+.rk .rk-why { margin-top: 7px; font-size: 19px; color: #c3cfdd; }
+.rk .rk-say { margin: 12px 0 16px; font-weight: 700; font-size: 31px; line-height: 1.24; color: #fff; text-wrap: pretty; overflow-wrap: anywhere; }
+.rk-say b { font-weight: inherit; color: var(--c); }
+.rk-tip { display: flex; gap: 10px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .14); font-size: 19px; color: #c3cfdd; }
+.rk-tip .rk-icon svg { width: 24px; height: 24px; }
+.rk-time { height: 4px; margin-top: 15px; background: rgba(255, 255, 255, .11); } .rk-time i { display: block; height: 100%; background: var(--c); transform-origin: 0 0; }
+.rk-still .rk-time { display: none; }

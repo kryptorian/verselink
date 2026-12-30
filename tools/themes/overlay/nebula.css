@@ -1,0 +1,11 @@
+/* Deep Nebula overlays: dark violet panels with a teal to violet neon edge. */
+:root { --accent: #3ff2d8; --text: #f1e9ff; --muted: #b9abdc; --bad: #ff6b95; --warn: #ffb86b; --good: #6bffb8; }
+body.box #root > .panel { clip-path: none; border: 1px solid transparent; border-radius: 6px;
+  background: linear-gradient(rgba(18, 10, 44, .84), rgba(18, 10, 44, .84)) padding-box, linear-gradient(135deg, #3ff2d8, rgba(160, 90, 255, .8) 45%, rgba(255, 92, 138, .5)) border-box; }
+body.box #root > .panel::before, body.box #root > .panel::after { display: none; }
+.bubble { clip-path: none; border: 1px solid transparent; border-radius: 6px;
+  background: linear-gradient(rgba(18, 10, 44, .9), rgba(18, 10, 44, .9)) padding-box, linear-gradient(135deg, #3ff2d8, #a05aff) border-box; }
+.trip-rail, .trip-rail i { border-radius: 3px; }
+.trip-rail i { background: linear-gradient(90deg, #b18cff, #3ff2d8, #fff); }
+.drone .shell { fill: rgba(24, 12, 58, .92); }
+.drone .orbit { fill: #b18cff; }

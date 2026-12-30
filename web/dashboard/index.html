@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <link rel="stylesheet" href="/map.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Dashboard</h1></div>
+    <nav class="nav"><a href="/dashboard/" class="on">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+
+  <main class="dash">
+    <div class="dash-bar">
+      <button class="btn small menu-toggle" type="button" id="menu-toggle" aria-expanded="false" aria-controls="grid" title="Show or hide the Dashboard menu: profiles, Arrange, undo, display settings and minimised panels">☰ Menu</button>
+      <button class="chip min-count" type="button" id="min-count" hidden title="Some panels are minimised. Click to open the menu and pick one."></button>
+      <label class="field-inline">Profile <select id="profile"></select></label>
+      <button class="btn small" type="button" id="save-as">Save as new profile</button>
+      <button class="btn small" type="button" id="delete-profile">Delete profile</button>
+      <button class="btn small" type="button" id="arrange-open" title="Pick what matters most and let the Dashboard lay itself out">▦ Arrange…</button>
+      <button class="btn small" type="button" id="undo" title="Undo the last change (Ctrl+Z)" disabled>↶ Undo</button>
+      <button class="btn small" type="button" id="redo" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" disabled>↷ Redo</button>
+      <button class="btn small" type="button" id="reset" title="Put this profile back to the standard console layout (your control buttons stay). Ctrl+Z undoes it.">↺ Reset to default layout</button>
+      <button class="btn small" type="button" id="settings-toggle" aria-expanded="false" aria-controls="settings" title="Look, vitals, size, flight and on foot, panels, quantum pop-up"><span data-icon="settings"></span>Settings</button>
+      <button class="btn small" type="button" id="all-details">Show all details</button>
+      <span class="mode-seg" id="mode-seg" role="group" aria-label="Dashboard mode"><button type="button" class="seg-btn" data-m="fly" title="Flight layout. With Auto on it stays until you next sit in or leave a seat."><span data-icon="ship"></span>Flight</button><button type="button" class="seg-btn" data-m="walk" title="On foot layout. With Auto on it stays until you next sit in or leave a seat."><span data-icon="walk"></span>On foot</button><label class="seg-auto" title="Switch by itself when you sit in or leave a seat (2 s settle)"><input type="checkbox" id="mode-auto"> Auto</label></span>
+      <label class="field-inline grid-pick" id="grid-pick" title="Grid lines all open panels up evenly. Widen, narrow or move one and the rest stays as it is. Flight and On foot each keep their own choice.">Layout <select id="grid-cols"><option value="0">My own</option><option value="9">Grid (auto)</option><option value="2">Grid, 2 columns</option><option value="3">Grid, 3 columns</option><option value="4">Grid, 4 columns</option></select></label>
+      <button class="btn small marks-btn" type="button" id="marks-btn" title="Mark what is here on your map, then take a screenshot for it"><span data-icon="marks"></span>Quick marks</button>
+      <button class="btn small contract-btn" type="button" id="contract-btn" title="Your tracked contract: opens over the Dashboard"><span data-icon="contract"></span>Contract</button>
+      <span class="chip info mode-chip" id="mode-chip" data-mode="fly"><span data-icon="ship"></span>In a ship</span>
+      <span class="sub" id="saved-note"></span>
+      <span class="dash-hidden" id="hidden-list"></span>
+      <span class="sub dash-hint">Drag a title bar onto the side of another panel to put them side by side, or onto its middle to swap. Drag a corner to resize it (double-click the corner to fit). Changes save to the profile by themselves.</span>
+    </div>
+    <div id="fit-warn" class="fit-warn" role="alert" hidden><span id="fit-warn-text"></span><button class="btn small" type="button" id="fit-arrange">Arrange…</button><button class="btn small ghost" type="button" id="fit-scroll">Let the page scroll</button></div>
+    <div class="min-strip" id="min-strip" hidden></div>
+    <div class="dash-grid" id="grid"></div>
+    <aside class="fly settings" id="settings" hidden aria-label="Settings"><div class="fly-head"><span class="eyebrow">Settings</span><button class="ptool" type="button" id="settings-close" title="Close (Esc)">✕</button></div><div class="fly-body">
+      <section class="set-group"><h2>Performance</h2>
+        <label class="set-row"><span class="set-text"><b>Performance Mode</b><small id="perf-note">For PCs with little to spare while the game runs: no animations, simple vitals, fewer updates a second, light overlays over the game and in OBS. Your own choices come back when you switch it off.</small></span><span class="set-ctl"><input type="checkbox" id="perf-mode"></span></label>
+      </section>
+      <section class="set-group"><h2>Look</h2>
+        <div class="set-row"><span class="set-text"><b>Theme</b><small>Colours and shapes on every page. For a look per ship, use <a href="/engineering/">Match my ship</a>.</small><small id="theme-now" role="status" hidden></small></span><span class="set-ctl"><select id="theme" aria-label="Theme"><option value="">Star Citizen style (default)</option><option value="glass">Holo Glass</option><option value="amber">Amber Cockpit</option><option value="carbon">Tactical Carbon</option><option value="nebula">Deep Nebula</option></select></span></div>
+        <div class="set-row"><span class="set-text"><b>On foot</b><small>The theme while you walk or float. Your own look comes back in a ship.</small></span><span class="set-ctl"><select id="foot-look" aria-label="Look on foot"><option value="default">Star Citizen style (default)</option><option value="glass">Holo Glass</option><option value="amber">Amber Cockpit</option><option value="carbon">Tactical Carbon</option><option value="nebula">Deep Nebula</option><option value="same">No change on foot</option></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Animations</b><small>Off also stops the heartbeat line and the vitals.</small></span><span class="set-ctl"><select id="motion" aria-label="Animations"><option value="auto">Auto (follow the system)</option><option value="on">On</option><option value="off">Off</option></select></span></div>
+        <div class="set-row" id="bg-dim-row" hidden><span class="set-text"><b>Background dim</b><small>Darkens your own background picture so text stays easy to read.</small></span><span class="set-ctl"><input type="range" id="bg-dim" min="0" max="90" step="5" aria-label="Background dim"> <label class="set-auto"><input type="checkbox" id="bg-dim-auto"> Auto</label></span></div>
+      </section>
+      <section class="set-group"><h2>Vitals</h2>
+        <div class="set-row"><span class="set-text"><b>Style</b><small>How HP, oxygen, food and water look. Only the picked one runs.</small></span><span class="set-ctl"><select id="vital-style" aria-label="Vitals style"></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Movement</b><small>Still is the least work for your PC.</small></span><span class="set-ctl"><select id="vital-motion" aria-label="Vitals movement"><option value="moving">Moving</option><option value="still">Still, only the level changes</option></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Work for this PC</b></span><span class="set-ctl"><span class="set-value" id="vital-cost">—</span></span></div>
+      </section>
+      <section class="set-group"><h2>Size and fit</h2>
+        <div class="set-row"><span class="set-text"><b>Text size</b></span><span class="set-ctl"><select id="text-size" aria-label="Text size"><option value="auto">Auto (fit window)</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option><option value="150">150%</option><option value="175">175%</option><option value="200">200%</option></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Page width</b></span><span class="set-ctl"><select id="page-width" aria-label="Page width"><option value="auto">Auto (full on wide monitors)</option><option value="normal">Normal (centred)</option><option value="full">Full width</option></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Dashboard height</b><small>Fit shows every panel without scrolling.</small></span><span class="set-ctl"><select id="fit" aria-label="Dashboard height"><option value="fit">Fit to window (no scrolling)</option><option value="scroll">Free (page scrolls)</option></select></span></div>
+        <label class="set-row"><span class="set-text"><b>Text follows panel size</b><small>Text inside a panel grows when you make the panel bigger.</small></span><span class="set-ctl"><input type="checkbox" id="panel-scale"></span></label>
+      </section>
+      <section class="set-group"><h2>Flight and on foot</h2>
+        <div class="set-row"><span class="set-text"><b>Mode</b><small>Which layout shows, in a ship and on foot.</small></span><span class="set-ctl"><select id="mode" aria-label="Flight and on foot mode"><option value="auto">Auto (follow the game)</option><option value="fly">Always in-ship layout</option><option value="walk">Always on-foot layout</option><option value="off">Off</option></select></span></div>
+        <label class="set-row"><span class="set-text"><b>Separate layouts</b><small>Flight and On foot each keep their own panels and places.</small></span><span class="set-ctl"><input type="checkbox" id="mode-sep"></span></label>
+        <details class="mode-details"><summary>Which panels minimise</summary><div id="mode-panels"></div></details>
+      </section>
+      <section class="set-group"><h2>Panels</h2>
+        <div class="set-row"><span class="set-text"><b>Moving panels</b><small>Snap: drop a panel on the middle of another to swap them, or on its side, top or bottom to share its place. Drag an edge to resize: the panel next to it takes or gives the space.</small></span><span class="set-ctl"><select id="arrange-mode" aria-label="Moving panels"><option value="snap">Snap (swap or share, stay aligned)</option><option value="free">Freeform (anywhere)</option></select></span></div>
+        <label class="set-row"><span class="set-text"><b>Show my contract</b><small>While you have a contract, its panel takes the place of a less important one.</small></span><span class="set-ctl"><input type="checkbox" id="contract-auto"></span></label>
+      </section>
+      <section class="set-group"><h2>Quantum pop-up</h2>
+        <div class="set-row"><span class="set-text"><b>Style</b><small>A full-window travel view while in quantum.</small></span><span class="set-ctl"><select id="qt-popup" aria-label="Quantum pop-up"><option value="warp">Warp (star streaks)</option><option value="plain">Plain trip (no stars)</option><option value="off">Off</option></select></span></div>
+        <div class="set-row"><span class="set-text"><b>See-through</b><small>How much of the Dashboard shows through it.</small></span><span class="set-ctl"><input type="range" id="qt-see" min="0" max="80" step="5" aria-label="Pop-up see-through"></span></div>
+      </section>
+    </div></aside>
+    <aside class="fly" id="fly" hidden aria-label="More panel"><div class="fly-head"><span class="eyebrow" id="fly-title">More</span><button class="ptool" type="button" id="fly-close" title="Close (Esc)">✕</button></div><div class="fly-body"></div></aside>
+    <dialog id="arrange" class="card arrange">
+      <form method="dialog" id="arrange-form">
+        <div class="card-head"><span class="eyebrow">Arrange the Dashboard</span><button class="ptool" value="cancel" title="Close">✕</button></div>
+        <label class="field-inline">Start from a preset <select id="arrange-preset"></select></label>
+        <p class="sub">Put the panels in order of importance (most important first) and pick a size for each. "Arrange" places important panels bigger and nearer the top left. Ctrl+Z undoes it.</p>
+        <ol id="arrange-list" class="arrange-list"></ol>
+        <div class="row">
+          <button class="btn small" value="cancel">Cancel</button>
+          <button class="btn small primary" id="arrange-go" value="go">Arrange</button>
+        </div>
+      </form>
+    </dialog>
+  </main>
+
+  <div id="pass-overlay" class="overlay" hidden>
+    <form id="pass-form" class="pass-card">
+      <h2>Connect to Star Citizen</h2>
+      <p>In the game, open <b>Options › Comms, FOIP, VR &amp; Head Tracking</b>, set <b>Game Telemetry</b> to Yes, then click <b>Game Telemetry Passphrase</b> to copy it.</p>
+      <input id="pass-input" type="password" autocomplete="off" placeholder="Paste passphrase" required>
+      <label class="check remember" id="pass-remember-row" hidden><input id="pass-remember" type="checkbox"> Remember on this PC (encrypted for your account)</label>
+      <p id="pass-msg" class="pass-msg"></p>
+      <button class="btn primary" type="submit">Connect</button>
+    </form>
+  </div>
+  <script type="module" src="dash.js"></script>
+</body>
+</html>

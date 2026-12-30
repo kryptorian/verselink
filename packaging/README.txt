@@ -1,0 +1,983 @@
+VerseLink @VERSION@ - portable (Windows 10/11, 64-bit)
+================================================================
+
+No install needed. Unzip this folder anywhere (for example Documents) and keep the files together.
+
+Start
+  Double-click "VerseLink.exe". Windows SmartScreen may warn because the app is not
+  signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
+  the first time you host a squad session or turn on Tablet access (tick Private networks).
+
+New in 0.4.205
+  Squad radio, experimental: the station always answers you. When you press your support call it answers you first, and
+  then passes the call on. It no longer stays silent in test mode on "Only me", when you press again soon, or when you host
+  a squad that may not use your bot. It also answers what you say with your talk key: "Command, radio check".
+
+New in 0.4.204
+  Squad radio, experimental: your own call for support is no longer offered to you when you ask by voice and your name in
+  Discord isn't your callsign. The station now says your callsign, and you can enter your Discord name under Support hails,
+  or press "That's me" on the call. New test mode there: your own calls are offered to you, so you can try the whole round
+  alone, also without a bot or a squad.
+
+New in 0.4.202
+  Squad radio, experimental: when somebody told your station "Command, ignore me" and changes their mind, press "Listen
+  again" next to their name on the Squad radio page. The bot tells them first, and hears them after that.
+
+New in 0.4.201
+  Squad radio, experimental: support hails. Ask for support by key, on the page or by voice ("Command, I need support").
+  The station passes it on, and everybody answers "on my way", "hold on" or "can't come", by key, on the page or by voice.
+  The station tells you who is on the way, or that nobody can come. While your call is open, type /showlocation: those who
+  said they come get your position as their waypoint, and nobody else does. New "Support hails" overlay. This needs a squad
+  session, or your bot in the voice channel. Everybody in the session needs 0.4.201. The creaks inside your ship are steadier.
+
+New in 0.4.200
+  Squad radio, experimental: more sounds inside your ship, each with its own slider: engine (even hum, fighter turbine, big
+  freighter, old and rattling), air vents, thrusters, computer beeps, creaks and knocks, and crew talking. The alarm has its
+  own slider too, in four kinds, behind urgent calls or behind everything you say. At zero it is silent. "Only the
+  background" plays you what you set, without words.
+
+New in 0.4.199
+  Squad radio, experimental: your real voice (hold a key and talk) now shows what it does, on the Squad radio page and in
+  the "Radio speakers" overlay: listening with your loudness, processing, on the air, or why it didn't go out. You can pick
+  your microphone for it, and it no longer takes a virtual cable by itself. A quiet microphone, or a short gap in its sound
+  while the PC is busy, no longer loses the message.
+
+New in 0.4.198
+  Squad radio, experimental: add your own picture on the Squad radio page. Move it and zoom, and it shows with your
+  callsign in the overlay while you speak. It replaces the hologram faces of 0.4.197. The station, and anyone without a
+  picture, gets a voice wave. Your picture goes to the players in your squad session, and is kept on their PCs for the next
+  time. Untick "Share my picture with my squad" to keep it to yourself. You can block or remove anyone's picture. The
+  overlay is now called "Radio speakers". It is optional, and you can switch off the pictures or the words.
+
+New in 0.4.197
+  Squad radio, experimental: a new overlay, "Radio faces" (Overlays page). While somebody speaks on the radio, a hologram
+  face moves with the voice, next to the name and the words: you, squadmates who use your bot, and the station. If your
+  station listens in the voice channel, it also shows who is talking there. Pick your face and the station's on the Squad
+  radio page: headset, flight helmet, officer's cap, goggles, android or no gear, in six colours. Squadmates bring their own.
+
+New in 0.4.196
+  Squad radio: the listening bot missed people. If Discord didn't tell it whose sound it was, it heard nothing of them, and
+  words could come out torn. Both are fixed, and it joins again by itself if it can't open the sound.
+  Your station shows live what the bot hears: whose sound arrives, whose microphone is off, and why a message wasn't passed
+  on. "Show the words it hears" adds what the recogniser understood. The bot tells the channel first; the words are only on
+  that page, are never saved, and are gone when the bot leaves.
+  Squad radio, experimental: four radio effects, each with its own strength. Key clicks and hiss, a weak signal with static
+  and dropouts, a helmet with breathing, and a cockpit (or wind, on foot) in the background. There is one set for "in ship"
+  and one for "on foot"; you switch on the page or with a key. If you like, the kind of call adds an alarm or a weak signal.
+  Your real voice: hold a key and talk, and your bot says it in the Discord channel with these effects when you let go.
+  Squadmates in your squad session can do the same through your bot. Mute yourself in Discord meanwhile, or your friends
+  hear you twice. Your voice is saved nowhere.
+
+New in 0.4.195
+  Squad radio, experimental: expressive voices. Besides the built-in Kokoro voices you can let CosyVoice 3 or CosyVoice
+  300M Instruct speak your calls, from a server that you run yourself (Squad radio page > Voice engine; the steps are in
+  cosyvoice\COSYVOICE.txt). Pick one emotion for every line (calm, tactical, urgent or damaged), or let the AI direct:
+  lines it writes then bring their own emotion, a hint how they sound, and a [sigh], [cough] or [quick_breath] here and
+  there. If the server is slow or off, Kokoro says the line. Nothing from the game decides how a line sounds.
+
+New in 0.4.194
+  Squad radio, experimental: your station can listen in the voice channel. Say its name first, "Command, tell Viper to hold
+  position", and your bot passes the message on to everybody. Speech becomes text on your PC, with the recogniser from the
+  Copilot page (Parakeet or Nemotron hear the name best), and the local AI (best Gemma) words it. If the AI changes what was
+  said, or there is none, the station repeats what it heard. The bot tells everybody in the channel first and greets those
+  who come later; "Command, ignore me" makes it stop hearing you. Nothing is recorded or saved. Only switch it on if
+  everybody in the channel agrees. Discord doesn't officially support bots that hear a channel, so this may stop working.
+
+New in 0.4.193
+  Squad radio, experimental: your calls can come out of your own Discord microphone, together with your real voice, so
+  your friends hear them from you. No bot is needed. It uses the free VB-CABLE (vb-audio.com/Cable), which you install
+  yourself; the Squad radio page shows the steps. Only your microphone and the calls you press go into it, never the
+  copilot. VerseLink must run for Discord to hear you that way, and it never signs in to your Discord account. Windows only.
+  A command post or a station can answer your calls in its own voice: one answer to one call, ready-made, your own, or
+  written by the local AI for you to read first. On Discord your bot says the answers, also to squadmates who use your bot.
+
+New in 0.4.192
+  Squad radio, experimental (Copilot page > Squad radio): radio calls on your own keys, such as "under attack", "need
+  support", "on my way" or your own lines. One press says one line, in the voice and with the callsign you pick. Choose
+  who hears it: only you, or your squad in a Discord voice channel. For Discord you make a free bot once and paste its
+  key; the page shows how. VerseLink runs the bot itself while it is open. Friends in your squad session can send their
+  own calls through your bot, if you allow it. Lines are ready-made for five characters, your own, or written by the local
+  AI for you to read first. Nothing goes out by itself, and nothing from the game is ever put into a call.
+  It needs the neural voices (Copilot page) on the PC that runs the bot.
+
+New in 0.4.191
+  Two more recognisers for voice commands: Parakeet and Nemotron, both by NVIDIA, both English and running on this PC.
+  Pick one on the Copilot page under Speech recognition, then press Download (about 480 and 460 MB, once). They are
+  better at whole sentences: questions, your own words and kill words. For short commands Moonshine is as good and far
+  lighter: 190 MB of memory, against about 940 MB for Parakeet and 760 MB for Nemotron. Until the one you picked is
+  downloaded, the app goes on with the one you had. Your taught voice stays when you switch.
+
+New in 0.4.190
+  Only one VerseLink runs at a time. Start it again while it is open, also from another folder or as another
+  version, and it asks: "Show the one that's running", "Close it and start this one", or Cancel. The one that
+  closes saves its recap first. Closing the window only hides VerseLink in the tray by the clock, which is how
+  a second copy could start without you noticing.
+
+New in 0.4.189
+  Roleplay (Copilot page, off until you switch it on): when something happens to your ship or suit, a card over the
+  game suggests what to say to the other pilots, with your real numbers, and how to act it. Three kinds: report your
+  status, ask for support, give an order. Fill in your callsign, who you report to and your group, and pick a
+  character: soldier, smuggler, rescue pilot, hauler, explorer, or describe your own. Press "Show the cards over the
+  game" once, then place the card like any overlay. You read the card out yourself: nothing is sent to anyone.
+  After push-to-talk, say "report card", "support card", "order card", "small talk card", "another line" or "close card".
+  With the local AI (Gemma is best) a character you describe gets its own sayings, and "Let the local AI vary the
+  wording" changes the lines. Wording that loses or changes a fact is thrown away and you get the ready-made line.
+
+New in 0.4.188
+  Kill words (Copilot page, off until you switch it on): while you track a contract, the copilot listens without a
+  key for your words, such as "splash one" or "target down". Each one counts as a kill and gets a short "nice one".
+  Anything else it ignores without a word. Choose your own words there; the count is also on the Dashboard's
+  Contract panel, in Recap and in Stats. The sound is checked on this PC and thrown away.
+  Clips: after 3 kills the copilot offers to keep a clip and names your recorder's key (Ctrl+Shift+S in AMD
+  Software). VerseLink never presses that key in the game, because the game uses those keys too. To have it pressed
+  for you, set F13 in the Gallery (Black box settings) and in AMD Software, then say "save clip" after a kill.
+  Montage (Gallery > Make a montage): puts the kills from your saved clips into one video, with streak words, a kill
+  counter, a title and your own music if you like. It plays once while it is made, so keep the window in view.
+
+New in 0.4.187
+  Exploration: the box for a new screenshot opens in the middle of the screen, no longer half behind the menu.
+
+New in 0.4.186
+  Contracts: the game sometimes sends an objective without its number, as in "Waves Defeated: %ls". VerseLink
+  now leaves that code out, on every page, in overlays and in what the copilot says.
+
+New in 0.4.185
+  Black box: "Save the last minute" now finds the video your recorder saved with it, also when that video
+  is only a few seconds long or was finished a little later. Before, it could be off by 3 seconds at most.
+  If none is found, "Use the newest video" in the replay picks it with one press.
+  Choosing the "Star Citizen" folder inside AMD's own folder no longer gives a warning.
+
+New in 0.4.181
+  Performance Mode, for PCs with little to spare while the game runs. Switch it on in Settings (first group) or on the
+  Boost page. No animations, simple vitals, fewer updates a second on the Dashboard, and every overlay uses its light
+  version. Your own choices stay saved and come back when you switch it off.
+  Closed to the tray, the Dashboard stops drawing. Alerts, voice, overlays and your music go on.
+
+New in 0.4.178
+  Black box replay, new look: your own game footage fills the window and the stats lie on top of it.
+  The drawn ship scene is gone. "Stats" chooses what shows and where (bottom, top, sides or off),
+  "Graphs" chooses the lines under the video, and F or the last button is full screen.
+  The timeline shows small pictures from your video, and the replay starts where your video starts.
+  Without a video you see the stats only, and why no video was found.
+  Away from a planet the height is no longer shown as a huge number, in replays and on the
+  Dashboard. The replay has a Change video folder button.
+
+New in 0.4.149
+  Planets have a new Ground view, the first one you see: thick mist covers everything nobody has mapped, and the ground
+  you have explored shows clearly through it, with a soft light around. The game gives heights only, so the colours of the
+  ground are a guess. Ground that was measured at sea level is drawn as water there.
+  Heatmap is one click away. Its colours are much stronger now, and a mapped area stays in one piece; in 0.4.148 it broke
+  up into little specks.
+
+New in 0.4.148
+  Turning a planet on the map is much lighter on the computer, above all on a big screen. While it moves it is drawn a
+  little coarser if your graphics card needs that, and sharp again as soon as you let go.
+  Ground you haven't been to lies under haze now on every kind of planet: dust on rocky and barren worlds, clouds, sand
+  or snow on the others. The border is uneven instead of a bright line, and the haze clears slowly when you open a planet
+  or uncover new ground.
+  Marked a station as a moon or planet by mistake? Pick it in the list above the map and change "This is a" in the box at
+  the top right of the map. The app also asks first now before it turns a place into a moon or planet.
+
+New in 0.4.146
+  The glow around a big planet fades out softly now; it ended in a faint straight-edged box before.
+  The light that wanders over the hologram stations also moves when Windows has its animations turned off. To stop it, set
+  Animations to Off in the app's settings.
+
+New in 0.4.145
+  Stations on the space map are holograms now: simple see-through shapes with glowing edges, blue, and orange in Pyro. A
+  band of light wanders over them.
+  There are two sorts: a normal station, and an asteroid station that is built into a rock. The game doesn't tell which one
+  it is, so every station starts as a normal one: click it on the map and pick "Asteroid station" under "This is a", or say
+  "save asteroid station" when you save it.
+  A friend with an older version sees a shared asteroid station as "Other" until they update.
+
+New in 0.4.143
+  The stars on the space map are smaller. From afar a star is a small point of light, also in Nyx, where few places are
+  known yet and the map is closer. It grows as you zoom in on it, up to a full sun with its surface.
+
+New in 0.4.142
+  Flying through a jump point always ends at a jump point: you come out of the one that leads back. If you haven't
+  found it yet, it stands at the edge of the system with a dashed ring and a question mark ("To Nyx ?"): only the
+  route is known, not the place. Type /showlocation there and save it as a jump point, and the real one replaces it.
+  These also open the way to every star system joined to the one you look at.
+  Galaxy and star system are one zoom now: the star, its planets and the jump points stand in the same spot in both,
+  and one view fades into the other, on the way in and out.
+
+New in 0.4.141
+  Stations and wrecks on the map of space are detailed models now: hull plating, lit windows, landing pads and
+  trusses, or a freighter torn in two with bent ribs, burnt metal and plates drifting around it. The star of the
+  system lights them and they cast real shadows. There are two kinds of station; its name decides which one a place
+  gets and its colours. All our own shapes; they don't show how the place looks in the game.
+  They are drawn on the graphics card, only when the map changes. Without WebGL 2 the simple drawings stay.
+
+New in 0.4.140
+  Galaxy: zoom out of the map of space, or press "Galaxy", and you see all star systems and the jump routes between
+  them, in 3D. Drag to turn, the wheel zooms, a click flies in. The three open routes (Stanton, Pyro, Nyx) are drawn
+  from the start, a fact typed in by hand; no star map is copied, and how the systems stand is our own drawing.
+  Routes you jumped shine brighter, with lights moving along them (the app notices that the star system changes while
+  you are in a ship). Jump points on your map, also those from friends, add their lines. "Add a line" puts in a star
+  system or a route before you have been there. Your jumps stay on this PC and are never shared.
+  Jump points: click one, then click it again or press "Fly through", and you fly through it into the other star
+  system. The map comes out at the jump point there and zooms out. If the name doesn't say where it leads, the app
+  asks once. The buttons beside "Galaxy" do the same without a jump point on your map.
+  True sizes: stations, wrecks and jump points stay a small sign until you are close, and planets are only as big as
+  they are. Zooming in stops when a place fills the map.
+  The star has the name of its system, grows as you zoom in and shows its surface. It no longer disappears.
+
+New in 0.4.139
+  Map of space in 3D: press "3D" above the map, or drag with the right mouse button (or Shift and the left one),
+  to look at the star system from the side and turn it. The round arrows, Orbit and N (back to straight above) are
+  at the bottom right, as on the planets. A thin line shows how far a place is over or under the net.
+  Fly in to a station, a wreck, an asteroid area or a jump point and turn around it: they are solid now. Our own
+  drawings; they don't show how the place looks in the game.
+  Jump points are a wide cloud drawn in by a small bright mouth. In Pyro they are orange, and so are the nebulas
+  and the space dust there; in the other systems they are blue. From afar a jump point is a small light.
+  Stations, wrecks and jump points are closer to true size next to each other (our estimate, the game gives no sizes).
+  Zooming in with the wheel holds on to the place you began on, also when it lies far from the middle.
+  Painting a field is always from straight above.
+
+New in 0.4.138
+  Exploration: pictures of places. Type /showlocation and press the game's own screenshot key. VerseLink sees the
+  new picture and offers to put it on the map. It becomes a round pin, on planets and in the space view; move the
+  mouse over it for the picture, what is there, the position and what you did there. Click it for more.
+  Icons say what is at a place: kinds of trees, grass, swamp, water, mountain with or without snow, sand, rock,
+  cave; in space asteroids, gas clouds, station, wreck, planet. "Show places with" above the map finds them.
+  Gemma 4 can look at your pictures on your own PC, choose the icons and write a line about the place. It needs
+  one more download (1 GB) and about 5 GB of memory while it looks. While you play it waits for "Describe with
+  AI". It makes mistakes: dashed icons are the ones to confirm with a press, and in space that is all of them.
+  Gallery: every screenshot shows where it was taken, if you typed /showlocation within 3 minutes of it, with "Put
+  on the map". Otherwise you can pick its place on a planet yourself.
+  Sharing: a file for friends can take the pictures along. "Cut" chooses the part that shows, so chat and player
+  names stay out. Check every picture before you send it.
+  "Post on Discord" sends a place with its picture, position and code to your channel, or to a channel of its own
+  for places. You see the post first, and nothing is sent until you press Post. No heights, nothing from telemetry.
+  The planet map opens in Heatmap. The Realistic look and painting forests, sand or swamps are gone; you can
+  still mark water. What you painted before isn't deleted, only no longer shown.
+  Space view: a station close to a planet now stands on the side where it really is when you zoom out. Before it
+  could jump to the other side of the planet.
+
+New in 0.4.137
+  Exploration map, four looks (switch at the top of the map, on this PC only):
+    Realistic: zoom in and the ground looks like from the air: forests, open forest, pines, palms, bushes,
+    grass, sand, rock, snow, swamp, water, lava, buildings and cave entrances. Trees get fewer higher up, then
+    come grass, rock and snow; swamps show only in the lowlands. That follows the heights you measured.
+    Heatmap: colours by height, now also over painted ground (water stays).
+    Height lines: green valleys to orange peaks with black lines of the same height.
+    Simple 2D: flat colours, no mountains and no pictures. The least work for your PC.
+  New to paint: open forest, pine forest and palms. Friends need 0.4.137 too to see those on a shared map.
+  Ground you haven't been to lies under clouds and storms, on desert planets under a sandstorm, with a soft
+  border. Rocky and barren worlds have no weather and stay dark. Simple 2D shows no weather.
+  Mountains keep their shape while you zoom: a peak could shrink or get a hole. How close you can zoom in
+  has a limit, further out where measured heights lie far apart.
+  The map is drawn again only when something on it changes, so an open map at rest costs next to nothing.
+
+New in 0.4.136
+  Black box shortcut (Gallery): pick one from a list that you won't press by accident in the game, such as
+  Ctrl+Alt+F10, or press your own. Set the same one in your recorder. Ctrl+Shift+S gets a warning: those
+  keys are also held while you move.
+  Video folder: "Change folder" is now beside it. Only the folder you choose is searched, and the Gallery
+  says so when AMD Software saves somewhere else.
+  Only videos that look like a recorder's (a date or the game's name in the file name, or in a Star
+  Citizen folder) are attached by themselves. Any other can still be picked in the replay.
+  Each replay you save says how: the button, your voice or the shortcut.
+
+New in 0.4.135
+  Map of space: much more room. The map is taller, the star, planets, moons and stations are drawn much
+  smaller from afar and grow as you zoom in, and the orbits around the star are clear rings. From afar only
+  the names stand on the map; the coordinates of a place show when you hover over it or zoom in.
+
+New in 0.4.134
+  Map of space: space you haven't been to lies under a slow haze of space dust, marked "Uncharted". It clears
+  around the places you've been to and along your journeys, also while you travel, and a new place opens bit
+  by bit. Painted fields clear it too. The dust stands still when Animations are switched Off.
+
+New in 0.4.133
+  Your spots remember what happened there: missions and objectives finished, kills that an objective counts
+  ("Eliminate hostiles 3/5"; the game has no other count), how often you were attacked, downed or killed. Hover over a spot on the Exploration map, or open its Details in the list. It starts
+  counting with this version, a mission counts while it's the tracked one, and it stays on this PC. The game
+  doesn't say who attacked you; on foot a hard fall counts as an attack too.
+
+New in 0.4.132
+  Exploration map: type /showlocation and the map flies in to where you are, on a planet or in space (with
+  "Automatic" switched on, below the map). Zoom out again with the mouse wheel; you stay in the middle until
+  you drag the map. "Centre on me" does the same from anywhere: from the other side of the planet, from
+  another planet or from the map of space it flies over and zooms in on you.
+  Map of space: after /showlocation the page asks whether an asteroid field or a nebula is around you. Each
+  yes paints it there and joins it with your last yes, a no marks where it ends, so the field grows into its
+  real shape. "Paint a field" draws or rubs out by hand. Painted fields stay on this PC.
+
+New in 0.4.131
+  Planet map: the height colours now look like a relief map: deep teal for the lowest ground, then green,
+  tan and brown, up to pale peaks. Each type of planet has its own: desert, ice and snow, volcanic, rocky,
+  barren, ocean, city. The app knows the type of the known planets; change it under "Type" on the Exploration
+  page. The button is called "Height colours" now (it was "Heatmap").
+
+New in 0.4.130
+  Planet map: only hills that clearly stand out get a number; where the ground really differs, round heights
+  (like 1,000 m, 2,000 m) stand on the lines of the heatmap. All measured heights stay saved. Ground that hardly
+  differs no longer uses all the colours of the heatmap.
+  Click anywhere on the ground: a pin shows how high it is there. "Set waypoint here" keeps it as your waypoint.
+  The spot you open and your waypoint show their height too.
+  Turn the planet in 3D: drag with the right mouse button (or Shift and the left one) to walk around the place
+  in the middle and to lean the view, or use the buttons at the bottom right. Orbit flies around it by itself,
+  N goes back to the usual view.
+
+New in 0.4.129
+  Live terrain overlay: a scanning look. A curtain of light sweeps over the ground below your ship, waves run
+  out over the land, new ground builds itself up from points to a net to solid ground, and hilltops get their
+  height written. It is only a look: the game still tells just the height straight below you.
+  Overlays page, Live terrain, Look: "Light" leaves the animations out and costs your PC the least.
+  Heights count up from sea level (0). Until you mark water that is the game's own sea level. Type
+  /showlocation at the water and press "I'm at the sea" (or "This is water") on the Exploration page, and
+  every height on that planet counts from there.
+
+New in 0.4.128
+  Fixed: giant holes in the terrain. High over a planet the game gives the height over 0 instead of over
+  the real ground; the app took that as ground. It now measures only below 3 km over the ground, and takes
+  the wrong heights off your maps once, by itself.
+  Fixed: ground you flew over stood like a wall in the empty map. Ground that isn't measured now lies about
+  as high as the measured ground beside it, on the planet and in the live terrain overlay.
+  Copy diagnostics lists the heights of the planet you look at.
+
+New in 0.4.126
+  Live terrain overlay (Overlays page): the ground rises under your ship while you fly low, all in blue,
+  brighter where it is close to your height. It comes up by itself below about 3 km over the ground and
+  hides the rest of the time. The game tells only the height straight below you, so the ground beside
+  your line is worked out: fly back next to it and the two join into hills. It works without
+  /showlocation; to keep the ground on your Exploration map, calibrate the planet and type it.
+  Heatmap: the planet map colours the ground by height, from violet (low) to yellow and white (high), and
+  fades the further a place is from a measured one. It takes the place of the guessed grass and forest.
+  "This is water" (Exploration page, or say it): after /showlocation at a lake, river or sea, water
+  fills the ground there that is about as low as you. Undo is under "Paint the ground".
+  Fixed: in a 3D cave a point in the middle could be called "Entrance"; names no longer cover each other.
+
+New in 0.4.125
+  Exploration has its own page: the map, your saved spots and sharing moved there from Trip.
+  Mountains stand up on the planet itself. Zoom in and the view leans until you look across them, with a
+  line for every step in height. From afar they are drawn higher than they are; the bar under the map
+  says how much. "3D" switches it on and off.
+  Low flying maps hills fast: on a calibrated planet type /showlocation, fly low, and the app measures
+  the ground under you about every 250 m. Type it again every few minutes to keep the way exact.
+  Between your points the app guesses the ground (water, sand, grass, forest, rock, snow) from the
+  heights, how steep it is and the kind of planet. What you paint always wins.
+  Caves in 3D: press "I'm at a cave entrance", then type /showlocation every few steps. The app says how
+  deep you are and joins the places to tunnels; "3D caves" shows them, to turn and look into.
+  "Share this map" can also hold the places where you typed /showlocation, so friends map a planet
+  together. Heights from a ship and the ground you flew over are never in it.
+  Every saved spot in the list has "Ground here", to say what kind of area it is.
+
+New in 0.4.124
+  Planets and moons on the Trip page now open in the same wide map as the star system, with the stars
+  behind. Drag turns the planet, the wheel zooms from the ground out to the star system and into the
+  next planet. Ground you haven't been to is dark with a fine blue net; where you've been it's in colour.
+  "Type" gives each planet its basic look: desert, green, ocean, ice, rock, lava and more.
+  "Paint the ground" marks what is where: water, ice, sand, rock, grass, bushes, forest, swamp, lava or
+  built-up. An island gets water all around, a peninsula lies along a coast. "Share this map" saves a
+  file for friends; a friend's painted map goes under your own paint.
+  Heights: /showlocation on a calibrated planet also notes how high you are. In a ship or vehicle sea
+  level is known by itself; on foot press "I'm at the sea" once at the water. "Heights" shows hills and
+  mountains with height lines. Well below the ground around you, the app asks whether it's a cave.
+  Every spot has "Ground here": what the ground around it is and how far it reaches.
+  Heights and the ground you uncovered stay on this PC. All drawings are ours, not the game's.
+
+New in 0.4.123
+  The space view on the Trip page is now a real space map: a wide, flat chart of the star system seen
+  from above, with stars, a coordinate grid and X / Y / Z under every place, counted from the star like
+  /showlocation. The bar below shows the coordinates under the pointer, yours, and how big a square is.
+  Click a place: the map flies in, the place fades in, and a panel shows its coordinates, your note and
+  screenshot. There you say what it is and set it as your waypoint. Click a planet to open its globe.
+  New types: Planet, Moon, Nebula, Jump point and City, next to Station and Asteroid area. On a planet
+  or moon, "This is a" at the top changes it; anything else moves to the space map with your spots.
+  Asteroid areas and nebulas are huge: pick how far one reaches. Close to a wreck or another place inside,
+  its rocks or clouds fill the background and pass by as you move.
+  Fixed: a lone station (like People's Service Station Delta) was shown as a globe with "calibrate".
+  Stations saved that way move to the space map by themselves. All drawings are ours, not the game's.
+
+New in 0.4.122
+  Explore the map on the Trip page like in old games. It starts dark and clears where you've been.
+  Places: after a quantum trip your next /showlocation puts that place on the map with the game's name.
+  A dashed ring means "about here", where the trip ended; type /showlocation at the place itself and it
+  becomes exact. A list shows places you heard of but haven't mapped. "Discover places" switches it off.
+  Ground: every /showlocation clears a patch, and flying on over a calibrated planet clears a strip,
+  wider the higher you are. The app has no list of places of its own; it all comes from your trips.
+  Zoom out of a planet to its star system; click a planet there, or zoom in on it, to open it. Planets
+  are little globes, stations little stations; tiny from afar, drawn in full close up. New spot types:
+  Station and Asteroid area (rocks around it). All drawings are ours, not the game's.
+  In quantum the map shows the destination, the distance left and about where you are on the way, when
+  the destination is on your map.
+  Dragging moves only your view: the rings and grid now move along, and spots can't be moved.
+  Fixed: Copy diagnostics did nothing after a position in space.
+
+New in 0.4.121
+  The map of space on the Trip page is live. Fly straight and type /showlocation twice, about 10
+  seconds apart: the app then knows where you're heading and moves you along that line at your ship's
+  speed. The orange line shows the way ahead with the times, and the text beside the map says which of
+  your spots you'll pass. When the G meter shows that you turned or you stop and set off again, the map
+  shows a circle you're somewhere in, and asks for a new /showlocation. It's all an estimate.
+  Zoom with the mouse wheel, drag to look around; Fit or Centre on me brings you back.
+  The globe overlay is a map of space too. In space and on foot it comes up at each /showlocation and
+  fades out after 5 minutes; in a ship near a planet it stays. The Overlays page can change that.
+
+New in 0.4.120
+  The missile warning also says how many countermeasures you have left: "Missile incoming. 24 decoys and
+  16 noise left." If you wrote your own text for it, add {countermeasures} where you want the counts.
+  The game doesn't say what type of missile it is, so the warning can't either.
+  Repair and restock reminder: a moment after you land, the copilot says what the ship needs: hull under
+  85 percent, decoys or noise under half, missing missiles, low fuel. Decoys, noise and missiles are now
+  in the pre-flight check too. The game gives no "missiles left" number: the app compares the weapons it
+  lists with the most it has seen on that ship since the app started, so it can miss used missiles.
+  Copilot > Spoken alerts > Repair and restock: switch it off, or press "When" to change the levels.
+
+New in 0.4.119
+  Shield warnings, now on as standard: one side low or down, all shields low or down, and back up. Low
+  warnings keep 8 seconds apart. Quiet in NAV mode, with shields powered off, and while they charge up
+  after that. Copilot > Spoken alerts > Shields: switch it off, or press "When" to change the levels.
+
+New in 0.4.118
+  Finding a waypoint in space: the app now learns which way your ship points and tells you where to turn,
+  for example "42 degrees right, then 51 degrees up". Fly straight and type /showlocation twice, ten
+  seconds apart; pull the nose up about 45 degrees without rolling, fly straight, type it once more.
+  Then turn as told, without rolling, fly straight and type it again to check. Rolled, or it points
+  wrong? Press "Find my direction again" or say "find my direction". It starts over after a quantum jump.
+  Estimated flight path: how far you are and how long the rest takes at your ship's max speed. The game
+  doesn't tell the max speed: type it on the Trip page, or the app uses the fastest it has seen.
+  Long times read as years, weeks, days, hours and minutes, on screen and spoken.
+
+New in 0.4.114
+  The copilot's hologram head is no longer drawn too big on screens scaled above 100%.
+  Lists and boxes that showed black text on black are readable again, in every theme.
+  Black box: "Save the last minute" now finds the video you saved with your recorder up to 5 minutes
+  before, and cuts the replay to the same minute. Before, it only found videos saved after it.
+  If AMD Software or NVIDIA saves to another folder, VerseLink reads that folder from their settings.
+  The Gallery shows where replays and videos are kept, the newest video found, and opens the folders.
+  Your recorder's shortcut (Gallery > Black box settings): set the same one as in AMD Software. Press
+  it in the game and both the video and the replay are saved. "Save the last minute" in VerseLink can
+  press it for you, once, and only while VerseLink is the window in front, never into the game.
+  New voice command: "save the last minute".
+
+New in 0.4.111
+  VerseDeck is now called VerseLink, with a new logo. Your settings, passphrase, layouts, saved spots
+  and recaps are kept, and old shortcuts still open it. Windows sees a new program, so it may ask
+  about the firewall again if you use Tablet access or host squad sessions: tick Private networks and
+  press Allow. Spots shared from VerseDeck 0.4.109 and 0.4.110 can still be added, and the other way.
+  "Are you sure?" questions now look like the rest of the app instead of a grey browser box, and the
+  button says what it does. When something would be deleted, Cancel is the button that Enter presses.
+
+New in 0.4.110
+  Share a whole list (Trip page, Saved locations > Share a list): tick the spots, type the planet once
+  for each group, and send the file yourself, for example on Discord. Your friend opens it with
+  "Add shared spots", sees what's in it and picks. Spots of the same type within 200 m of one they
+  have aren't ticked. No notes, screenshots or telemetry in the file. Needs 0.4.110 on both PCs.
+  Markers in space: type /showlocation away from planets and save it, or say "save space marker". You
+  get distance, degrees off course (from your last two /showlocation) and a map of space from above.
+  The compass and map also show in space now, but only while your waypoint is a marker in space.
+  Nearing a marker in space, the copilot says so, counts down and says "Cut engines now". You do it, or
+  say "engines off": the app never does it by itself. It's an estimate, and rough in a quantum jump.
+  Without engines the ship keeps drifting. Copilot > Spoken alerts > "Marker in space" changes it.
+
+New in 0.4.109
+  Map: near your waypoint (10 km) or a saved spot the globe changes to a flat close-up map, north up,
+  with distance rings, your recent way and the spots around you. The globe zooms, by itself or with
+  + and -. On the Trip page, the Dashboard and the globe overlay (Overlays page: Map, Globe size).
+  Multi-stop trips (Trip page): press "+ Trip" on saved spots, the app puts them in a short order and
+  moves your waypoint on when you arrive (at your next /showlocation). Say "start trip", "next stop",
+  "previous stop" or "end trip". It can go round and round, for mining.
+  Saved spots: search, sort by distance, add a note and one of your own screenshots.
+  Trip history: places, quantum jumps and positions of past sessions, also on the map.
+  Share a spot: a link, a code or a QR picture you send yourself. The link opens your friend's own
+  running VerseLink (0.4.109 or newer) on their PC, which asks before saving. It holds only the
+  position, its time, the type, and the name and planet you type.
+
+New in 0.4.108
+  Turret view: sit down in a turret and the ship picture keeps your ship's type, but shows its
+  turrets instead of the pilot's weapons. Yours is marked in gold with its real number of guns. It
+  goes back by itself when you leave the seat. If the game doesn't say which ship the turret is on,
+  the last ship you were in is drawn, or pick it from the list on the Ship panel.
+  The G-force alert stays quiet for gunners.
+
+New in 0.4.107
+  Choose when each alert speaks: Copilot > Spoken alerts > "When" beside an alert. You can set the
+  values (hull, shields, fuel, health, oxygen, G-force, payments ...), how long something must last
+  and how often it is repeated.
+  Objectives are summed up: "3 objectives completed in 12 minutes." instead of one line for each.
+  Server lag is spoken only when it has lasted 5 minutes, and at most every 15 minutes.
+
+New in 0.4.106
+  G-force alert: quiet in normal hard turns. It speaks only when 9 G or more is held for 3 seconds,
+  and at most once in 2 minutes. Change both numbers under Copilot > Spoken alerts. The game doesn't
+  report a blackout, so this is an estimate; your suit makes a difference too.
+
+New in 0.4.105
+  Say commands in your own words: "enable my lights", "open my doors", "could you open the doors
+  please". This works without the AI. "Don't open the doors" presses nothing.
+  With the local AI and "Talk to it" on, freer sentences work too: "it's too dark out there" gives
+  "Did you mean lights on?". Say yes (or click it) and it is sent. The AI itself never presses
+  anything. The app remembers what you picked for those words (my-voice.json on this PC).
+  Not sure what you meant: it presses nothing and lists up to three commands with what each one does.
+  Say the number or click it.
+
+New in 0.4.104
+  Voice commands: short words like "ping", "fuel" and "lights" are understood far more often, and
+  most commands are recognised much quicker. "Send a ping" works too. One press is still one action:
+  "ping ping ping" pings once.
+  Voice log (Copilot page): shows what you said, which command that was and what the game answered.
+  Untick "Show what I said" to leave your words out.
+  Teach it your voice (Copilot page): read the commands out loud; when the recogniser writes one
+  differently in your voice, the app remembers that on this PC (my-voice.json). Nothing is pressed
+  while you teach, and a word that sounds like another command is refused.
+
+New in 0.4.103
+  Built-in local AI, optional: Copilot page > Local AI. Pick Qwen3.5 0.8B (about 560 MB, light) or
+  Gemma 4 E2B (2.6 GB, better answers) and press Download; you can have both. It runs on this PC and
+  answers questions about your ship and yourself, and writes the session recaps. Ollama still works.
+  Live readout: tokens per second, video memory, memory, graphics card and processor it uses, also
+  in the Dashboard's Copilot panel while the AI is loaded.
+  "Works on": Processor leaves the graphics card to the game. Graphics card is quicker, but takes
+  video memory from the game. The AI unloads after 5 minutes without a question.
+  Talk to it: press push-to-talk and ask, for example "how are my shields?". It needs the built-in
+  recogniser. Commands work as before. A question never presses anything, nor does an answer.
+  Small models make mistakes: check the panels before you trust an answer.
+  If the AI doesn't start, install Microsoft's Visual C++ Redistributable (x64):
+  https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+New in 0.4.102
+  Black box: when you die, go down, crash, lose your ship or take heavy damage, the last minute is
+  saved and offered right away as a replay you can watch like a video. All of them are in the
+  Gallery; the newest 40 are kept, tick "Keep" to hold on to one. "Show an example" plays a made-up one.
+  The cause it names is a guess: the game never says who or what did it.
+  Your own video beside it: in Gallery > Black box settings pick NVIDIA Instant Replay, AMD Instant
+  Replay or Xbox Game Bar. Switch that recorder's replay on before you play and press its key
+  yourself right after something happens. The app finds the file and plays it in step with the replay.
+  It never records video. If a video doesn't play (HEVC or AV1),
+  press "Open in your player".
+  Dashboard: Pre-flight check, G-force and Earnings are new panels under More. The ship panel shows
+  the G-force, and before takeoff what isn't right yet.
+  Stats: Earnings (aUEC per hour by ship and contract) and a Ship logbook (hours, jumps, deaths).
+  Copilot: new alerts for the pre-flight check, G-force, helmet, air, and lag that isn't your PC's
+  fault (needs displayinfo 1, see below). Being hit is said once, after a calm; when your health stops
+  dropping it tells you to heal. "Edit what the copilot says" lets you change or silence every line.
+
+New name (0.4.87)
+  SC Telemetry Dashboard became VerseDeck (and is VerseLink since 0.4.111). Your settings, passphrase, layouts and recaps are kept.
+  Windows sees a new program, so it may ask again about the firewall if you use Tablet access or
+  host squad sessions: tick Private networks and press Allow.
+
+Connect to the game
+  1. In Star Citizen: Options > Comms, FOIP, VR & Head Tracking. Set Game Telemetry to Yes
+     (and Game Telemetry Actions to Yes for the control buttons), then click
+     Game Telemetry Passphrase to copy it.
+  2. Paste the passphrase into the app when asked. It is never logged. Tick "Remember on this PC"
+     to save it encrypted with your Windows account so the app connects by itself next time
+     (forget it on the About page; if you regenerate it in game, paste the new one).
+  3. For FPS / server FPS / ping on the Overlays and Recap pages, type in the game console:
+     server.game.telemetry.debug.displayinfo 1
+
+Saved locations and planet view (Trip page, 0.4.53)
+  The game gives no position by itself. In game chat type /showlocation and press Enter: the game
+  copies your position. Then press "Save location" or "Update position" on the Trip page, or press
+  push-to-talk and say "save location", "save cave", "save mining spot", "save wreck",
+  "save base", "save secret", "save favourite", "save enemy", "save station", "save asteroid area",
+  "location update", "next waypoint" or "previous waypoint". The app never types into the game.
+  - Automatic (0.4.55, tick it on the Trip page): after you type /showlocation the app takes the
+    position by itself, the copilot asks "What is this spot?" (or says the way to your waypoint)
+    and a small card offers the spot types and Skip. Answer by voice
+    ("save cave", "save mining spot"...) or click. While it's on, the app looks at the clipboard
+    about once a second and uses only the game's "Coordinates: x y z" line; anything else you copy
+    is ignored and never kept or sent. Off: the clipboard is read only when you press or say.
+  - Pick a type (location, base, cave, ore, wreck, secret, favourite, enemy, other), set one as your waypoint, and
+    after two updates the app shows distance, how many degrees off course you are, closing speed and
+    time to go. It can't say left or right: the game doesn't say which way you face.
+  - The "waypoint" is the app's own target. The game has no way for apps to place an in-game marker.
+  - Planet view: our own plain globe with a grid, your spots, your last fix and a line to the
+    waypoint. No terrain or outposts (the game's maps are CIG's artwork). Spots go on the globe when
+    /showlocation gives a position measured from the planet's centre; star-system positions taken
+    near a planet drift as it turns and stay in the list only.
+  - Calibrate a planet or moon once (0.4.56): the game gives star-system positions and planets
+    turn, so land or stand still, press "Calibrate" in the Planet view (or say "calibrate planet")
+    and type /showlocation three times about a minute apart. The app works out how that body
+    turns from your own positions; then all your spots there (old ones too) go on the globe and
+    distances to them don't drift. It assumes the body's centre sits at the system's z = 0, which
+    only affects where spots sit north/south on the globe, not distances or the compass.
+  - Compass (0.4.56): a heading tape with your waypoint on it, "12° RIGHT"/"LEFT", distance, speed
+    and arrival time. It turns live with your ship's heading from telemetry; between fixes the
+    app moves you on from your last /showlocation using the ship's heading and speed (only near
+    the planet, not in quantum). On foot there's no heading in telemetry: then it shows distance
+    and degrees off course from your last two fixes. On foot on a calibrated planet (0.4.63): it says
+    which number to face: "FACE 275" means turn until 275 is in the middle of the compass strip
+    at the top of your helmet, then walk (0.4.64: the app's strip looks like the helmet one, with
+    275 boxed). After your next /showlocation it also says how far to turn left or right. If
+    walking toward that number makes the distance grow, the game's numbers run the other way: the
+    app learns that by itself from two /showlocation fixes taken while flying a ship.
+    0.4.65: on foot it shows two numbers, "YOU WENT 220" (orange, the way you walked between
+    your last two /showlocation) and "FACE 269" (green). If "You went" doesn't match what your
+    helmet showed while walking, open "Helmet showed another number?" under the compass, type
+    the helmet number and press Set: the app fixes its numbers to match the game (Reset undoes it).
+    0.4.66: "Getting closer / farther" lists the distance at your last fixes. The helmet check
+    keeps several walks: one walk can fit two ways the numbers might run, so if it says so,
+    walk toward a quite different number (for example 0 or 180) and enter the helmet number again.
+    0.4.67: the compass and globe overlays and the Dashboard "Planet & waypoint" panel show only
+    on or near a planet or moon (on foot: the game's location names a planet or moon; in a ship:
+    the game reports an altitude; never in quantum) and hide everywhere else. Add &always=1 to an
+    overlay's address to keep it on. The Trip page always shows them.
+    0.4.68: option "Globe only while flying to a waypoint" (Dashboard panel checkbox; Overlays
+    page option for the globe, &when=waypoint): the globe shows only in a ship, on or near a
+    planet, with a waypoint set. Calibration: a countdown pill on every page and in the compass
+    and globe overlays shows when to type the next /showlocation (one minute apart), and the
+    copilot says "Type slash show location now. Point 2 of 3".
+    0.4.69: in a ship near a planet the compass shows Altitude, Above ground and Climb (rate of
+    climb or descent), and the globe caption shows them too.
+  - Phones (0.4.70): on a phone the Dashboard puts every panel in one column you scroll
+    (also sideways), text stays at normal size, and the page tabs wrap under the logo.
+  - Button and icon size (0.4.71): the "⤢" box under the logo picks Auto, Small, Normal or Large.
+    Auto = Large on touch screens (phone, tablet: every button at least 44 px, bigger icons and
+    tabs, text at least 100 %) and Normal with a mouse, so the PC looks as before. With Automatic on, every
+    /showlocation updates it and the copilot says it (no "What is this spot?" while a waypoint is set). On the Trip page, the Dashboard's
+    "Planet & waypoint" panel (opens by itself near a planet) and as overlays ("Waypoint
+    compass", "Planet globe") on the Overlays page and over the game.
+  - Saved in bookmarks.json in your data folder. Nothing is shared.
+
+Trade (0.4.36)
+  Commodity prices (where to buy cheapest, where to sell best) and trade routes sorted by profit
+  for your cargo size and budget. "Sell my cargo": list what you carry (the game doesn't report
+  cargo, so you type it) and see the best places to sell it and the stops that take the most.
+  Data comes from UEX (uexcorp.space): reported by players,
+  updated about hourly, so it can be out of date. Only what you pick or type is asked for; nothing
+  from the game (location, ship, cargo) is sent. Needs internet.
+
+Mining (0.4.36)
+  Signature lookup: type the number your scan shows to see which ore and how many rocks (values
+  for patch 4.10, editable). Break calculator: an estimate from rock mass, resistance and your
+  lasers. Where ores are: planets and moons per ore (from UEX). Refinery timers: add a job and the
+  copilot tells you when it's ready (the app must be running). Blueprints: your own checklist.
+  Your refinery jobs and blueprints are saved only on this PC.
+
+Stats (0.4.34)
+  The Stats page keeps lifetime numbers from every session, on this PC only: play time, aUEC
+  earned, distance flown, quantum distance and jumps, deaths, contract kills, top speed. Charts
+  per day (or per week for long ranges) with a pick of what to show, records such as best
+  earning day and longest jump, where your time goes, ships flown most, and a table of every
+  day. The game doesn't report ships destroyed or anything about your target, so "Contract
+  kills" counts targets in objectives like "Eliminate 3/5 hostiles". Stats from sessions before
+  0.4.34 start from the recaps still saved (the last 50). "Reset lifetime stats" clears them.
+
+Top menu fold on scroll (0.4.54)
+  Under the logo: ▴ hides the menu, ⧉ keeps the window on top, and "Fold on scroll" (off by default)
+  lets the menu scroll away on long pages while a thin strip with the page icons stays at the top.
+  Click the strip to jump back up to the full menu.
+
+Dashboard menu (0.4.33)
+  The Dashboard's toolbar (profiles, Arrange, undo, display settings, minimised panels) is folded
+  into the "☰ Menu" button at the top, so panels get the room. Press it to open, again to close.
+
+Tablet access (0.4.33, off by default)
+  Use a tablet or phone on your home Wi-Fi as a touch panel. Open the Tablet page, tick
+  "Let paired devices on my home network open the dashboard", then scan the QR code with the
+  tablet (or open the address shown and type the 6-digit code). Only devices on your own network
+  can connect, each one must be paired once, and nothing goes to the internet. A tablet sees the
+  Dashboard, Trip, Engineering and Vitals pages; each tap on a control presses that one control.
+  Windows may ask to allow the app through the firewall: tick Private networks. Remove a device
+  on the Tablet page at any time.
+
+A theme for on foot (0.4.98)
+  When you leave your seat, the app and the overlays that follow it change to the theme picked in
+  Settings > Look > On foot. It starts as the Star Citizen style; any other theme works too.
+  Back in a seat, your own theme or the look linked to that ship returns. Pressing On foot or Flight
+  on the Dashboard changes the look too. To keep one look everywhere, pick "No change on foot".
+
+The globe in quantum (0.4.97)
+  The globe stays during a quantum jump to a place on a planet or moon, and hides for stations and
+  deep space. The game gives only the destination's name, so the app goes by your saved spots, the
+  planets and moons themselves, and places where an earlier jump ended low over a planet. The first
+  jump to a place it doesn't know yet hides the globe; after that it stays.
+  When you arrive at a planet or moon, the compass and globe ask you to type /showlocation, until
+  you do: the game doesn't give your position after a jump.
+
+Your ship on the globe (0.4.96)
+  In a ship you are a triangle that points where your nose points (on foot a dot: the game doesn't
+  say which way you face). Flying to a waypoint, the overlay globe turns so the arc of the way shows
+  from the side; without a waypoint you stay in the middle.
+  In a quantum jump to a saved spot on the same planet or moon, the globe turns to show the whole
+  jump and the triangle moves along the arc by how much of the distance is done. The game doesn't
+  give your position, so this is an estimate. After the jump, type /showlocation to put it right.
+  The app knows the spot when its name, or the place it was saved at, is the jump's destination.
+
+Fitting more panels on the Dashboard (0.4.100)
+  Next to Flight / On foot, "Layout" lines all open panels up in an even grid: automatic, or 2, 3
+  or 4 columns. Panels that open or close later join the grid by themselves. To make one bigger,
+  use its arrows or drag its edge: the others keep their places and the layout becomes "My own".
+  Pick "My own" to go back to your own places. Flight and On foot each keep their own choice.
+  Drag a panel onto the left or right side of another to put them side by side, onto its top or
+  bottom to put it above or below, or onto its middle to swap. The narrower arrow on a panel that
+  fills the whole row brings the next panel up beside it.
+
+Resizing Dashboard panels (0.4.95)
+  Panels next to each other share a border. Drag any edge of a panel, or its corner: it gets wider,
+  narrower, taller or shorter, and the panel beside, above or below it gives or takes exactly that
+  much. The rest of the board stays where it is. Ctrl+Z undoes it. With "Moving panels: Freeform" in
+  Settings, making a panel smaller leaves the space empty instead.
+
+The globe follows you, and more spot types (0.4.94)
+  The planet globe overlay turns as you fly, so you stay in the middle. Between /showlocation your
+  position is an estimate from the ship's heading and speed; each new /showlocation puts it right.
+  Spots on the far side show small at the edge, in the direction you'd go to reach them.
+  New spot types: Base, Secret, Favourite and Enemy. Every type has its own icon and colour on the
+  globe, in the list and in the "What is this spot?" card. Change a saved spot's type in the list.
+
+Settings, and your ship on the Dashboard (0.4.93)
+  Settings have their own section: the Settings button on the Dashboard, or the Settings tab on any
+  page. They open beside the Dashboard, so you see each change at once.
+  The Dashboard's Ship panel now shows the same ship drawings as Engineering, from above, with the
+  side view under it while you're landed.
+  The glow of the vitals gauges no longer gets cut off at the edges, in all four styles.
+  The ship triangle now sits on the line in the quantum travel overlay and pop-up.
+
+Vitals styles (0.4.92)
+  Settings > Vitals style: Life-support canisters, Organ holograms, Under
+  the microscope, or Neon rings (light, for low-end PCs). Next to it, "Still" keeps the same pictures
+  without movement: only the level goes down with the number. Settings shows what the picked style
+  costs on your PC. Without 3D graphics the app uses Neon rings by itself.
+
+Match my ship (0.4.92)
+  Engineering > Match my ship: link a theme or your own colour to the ship you're in, to another ship,
+  or to every ship of a maker. The app, and overlays that follow it, wear it while you're in that ship.
+  The game doesn't tell the app what colour a cockpit is, so you pick it.
+
+Ship control buttons (0.4.91)
+  Buttons keep their size and place when they show an answer such as "Unavailable" after a press.
+
+Flight and On foot (0.4.90)
+  With Auto ticked the Dashboard follows the game. Pressing Flight or On foot shows that layout only
+  until you next sit in or leave a seat. To keep one layout, untick Auto first.
+
+Bright background pictures (0.4.89)
+  A bright Dashboard background is darkened by itself until the text is easy to read, and the Holo
+  Glass panels get darker over it. To set it yourself, move "Background dim" (Settings, or the Gallery page); tick Auto to go back.
+
+Overlay themes (0.4.88)
+  Overlays over the game and in OBS use the app's theme (Settings).
+  To give them another one, pick it under "Overlay theme" on the Overlays page. Each overlay can
+  also have its own theme; for OBS that is part of its address (&theme=amber), so copy it again.
+
+Overlays over the game (0.4.33, one monitor)
+  On the Overlays page tick "Show over the game" on any overlay. It appears in its own
+  see-through window above Star Citizen; clicks go through it to the game. To move them, press
+  Ctrl+Shift+O in game (change it on the Overlays page: "Move hotkey"), or use "Move and resize"
+  on the Overlays page or the tray menu. No Alt+Tab is needed.
+  Since 0.4.203 this opens one arranging screen over the game. It shows every overlay at its real
+  size with an example in it. Drag to move (they snap to the screen's edges and middle and to each
+  other; hold Alt for no snapping). Drag the corner or turn the mouse wheel to change the size. The
+  list picks one that lies under another, "Take off" removes it, and Undo takes a change back.
+  Keys: arrows move (Ctrl: one pixel), Shift + arrows change the size, Tab picks the next, Enter or
+  the hotkey goes back to the game. Your ship gets no mouse or keyboard meanwhile, so stop first.
+  Streak and mapping alerts (since 0.4.184): big words for low flying streaks, new titles and
+  mapped sections, and a card with your totals when a streak of 3 or more ends. It replaces the
+  box of mapper numbers; those are on the Exploration page under Mapper.
+  Set the game to Borderless window mode: nothing can show over exclusive Fullscreen. The
+  overlays are this app's own windows; nothing is added to or changed in the game.
+
+Dashboard
+  The app opens on the Dashboard: trip, ship, systems, vitals, location, contract, session,
+  performance, copilot and squad on one page. Drag a panel by its title to put it anywhere
+  (it snaps to a fine grid; panels it lands on move down) and by its bottom-right corner to
+  resize it, or by any edge (double-click the corner to fit the content). The title bar buttons change the
+  width, collapse or hide it, and "Details" opens the full page. The ⛶ button shows the panel's
+  whole detail page right inside it (press again to go back); "Show all details" does that for
+  every panel and "Compact all" puts everything back. With "Text follows panel size" ticked,
+  text in a panel grows when you make the panel bigger. "Text size" makes text and
+  panels bigger or smaller on every page; Auto fits the window. "Page width" uses the whole
+  width of a wide or ultrawide monitor (Auto does that on screens 2200 px wide or more); panels
+  keep their places and stretch with it.
+  "Animations" follows the Windows setting or can be set On or Off; the heartbeat always moves
+  unless Animations is Off.
+  "Height: Fit to window" (the default) makes the whole Dashboard fill the window with no
+  page scrolling: panels grow or shrink together, but never below the height where their
+  main values stay readable, and text never gets smaller than 85%. If the window is too
+  small for everything, the least important panels (last in your Arrange order) are put
+  away for now and named in a note; make the window bigger or let the page scroll to see
+  them. "Free (page scrolls)" is the old behaviour. "Settings" opens animations,
+  text size, page width and height.
+  Flight / on-foot mode (chip at the top, choices in Settings): on foot, the Ship,
+  Controls, Systems and Trip panels minimise; in a ship, Ship, Controls, Systems, Trip and
+  Vitals stay open and the other panels (Location, Contract, Session, Performance, Squad,
+  Copilot) minimise. Vitals is shown in both. "Which panels minimise" lets you choose per mode;
+  ▾ on a minimised panel opens it until the mode changes. It only changes what's shown.
+  Weapons panel (Dashboard and Engineering): your current ship's weapons, each with a small
+  picture of its type (cannon, repeater, gatling, scattergun, mass driver, missiles) coloured by
+  damage (laser blue, neutron green, distortion purple, ballistic amber, missiles red), ready or
+  off, the active weapon group and your decoys and noise. The game only reports each weapon's
+  name, so the type and damage are guessed from it. The ship schematic draws one mount per
+  weapon the game reports, in the same colours (grey when off). The game doesn't say where each
+  weapon sits, so guns sit right on the hull edge at fixed hardpoints in mirrored pairs (up to 10
+  plus one under the nose before they double up); missiles sit under the hull. Hover a hardpoint
+  for details: type, power, ready to fire, active group, ship weapons power, weapons system
+  state, gimbals and staggered fire. The Weapons list counts missiles and torpedoes the game lists.
+  EMP, quantum dampener (QED) and interdiction: the game decides which actions apps may press,
+  and the SDK doesn't list them in advance. If your game offers any of these, they show up by
+  themselves under "Combat systems (offered by the game)" in Controls, with their own icons.
+  Each press sends one tap; holding a button down (e.g. to charge) isn't done by the app.
+  Voice bar (Dashboard Copilot panel and Copilot page): a live line shows what push-to-talk is
+  doing (listening, then the phrase it heard). When it isn't sure it shows big numbered tiles
+  (1, 2, 3) for 30 seconds: press push-to-talk and say the number, or click a tile. "Phrases you
+  can say" lists every phrase with a search box; clicking one puts it in the box (press Send).
+  Quantum travel pop-up (Dashboard, on by default; Settings): while in quantum the
+  Dashboard shows a full-window warp view with destination, ETA and distance; on arrival it says
+  "Arrived at …" and goes back to the Dashboard. Click or Esc closes it for that jump.
+  Pop-up style (Settings → Quantum pop-up): Warp (star streaks), Plain trip (a route
+  line with your ship moving along it, no stars) or Off.
+  Pop-up see-through (Settings): how much of the Dashboard shows through the pop-up,
+  from solid to mostly see-through (default 30%).
+  Quantum fuel range: the game reports only the fuel level, so the app learns how far each ship
+  goes on a tank from your own jumps (kept on this PC) and then shows "≈ 480 Gm · ≈ 15 jumps"
+  in the Trip panel and the pop-up. It shows after the first jump with each ship.
+  Refuel or service beacon: apps can only press actions the game offers. If it offers a beacon,
+  refuel or distress action, it appears under "Service and refuel (offered by the game)" in Controls.
+  Contract panel: giver, time left, objectives, and for kill objectives ("Eliminate 3/5") one mark
+  per enemy, crossed out when down. The game sends no reward, blueprint or enemy list, so those
+  can't be shown. Copilot cheers (Copilot page, on by default): "Another one bites the dust! 4 of
+  5" when a kill objective counts up, "Objective complete", and "Payment received: plus N aUEC".
+  Overlay layouts (Overlays page): Session stats, Performance and Ship can be shown as a Grid,
+  One line or a Column. The choice goes into the overlay's address (&layout=line), and the
+  suggested OBS width × height updates to match. It's the overlay's layout, not a resolution.
+  Quantum trip overlay (Overlays page): destination, progress bar, ETA and distance left.
+  It is invisible unless you are in quantum travel, shows "Arrived at ..." for 4 seconds,
+  then hides again. Card 520 × 170 or One line 900 × 64.
+  Top menu: the connection status is a small pill above the logo; under the logo are the version
+  and two small buttons: ▴ hides the logo and page tabs, leaving a thin strip ("▾ Menu" on it
+  shows them again, remembered), ⧉ keeps the window on top, and Spectrum ↗ opens RSI Spectrum
+  in your browser (these stay on the strip too). Every page tab has an icon; on the thin strip
+  the icons alone switch pages (hover one for its name).
+  The connection status is a fixed-size pill, so "Reconnecting" never moves the tabs.
+  Text size Auto now shrinks down to 65 % in small windows so everything still fits.
+  Animated copilot overlay (Overlays page): the copilot flies in when it speaks, then leaves
+  ("Always show the copilot" keeps it). "Look: 3D hologram head" swaps the drone icon for a
+  realistic glowing point-cloud head with voice bars either side; its jaw opens while it talks
+  (&style=head, &headsize=170 sets its height in pixels). While the desktop app is speaking
+  aloud, the overlay waits for the sound: each sentence's words, mouth and bars start when that
+  sentence starts playing, and the mouth follows the real loudness of the neural voice. The mouth follows the
+  words being said, timed from the text, not the sound itself. Alerts turn it amber.
+  Always on top: "📌 Pin on top" at the top of every page (desktop app) or "Always on top" in the
+  tray menu keeps the window above the game and other windows. It is remembered.
+  Turrets: when you sit in a turret (gunner seat or turret mode), or a weapon's name says
+  "turret", the schematic shows a turret dome with one barrel per gun, and the Weapons list
+  shows a small turret diagram with each of its guns (up to 4) drawn in its own colour.
+  Spectrum ↗ (top bar) opens RSI Spectrum in your normal browser: you sign in on RSI's own site,
+  never inside this app.
+  Minimised panels (by the mode or by ▾) move to a "Minimised" strip above the panels; click
+  one to open it. The open panels move up and widen into the freed space. Your saved layout
+  is not changed, so everything goes back when the panels open again.
+  "Arrange…" lays the Dashboard out for you: start from a preset (Combat, Hauling and trading,
+  Exploration, Mining and salvage, Squad play, Streaming and performance, Everything), put the
+  panels in order of importance with ▲ ▼ and pick Large, Medium, Small or Hidden for each.
+  Important panels go bigger and nearer the top left. Your order is saved with the profile.
+  Ctrl+Z (or "Undo") takes back the last move, resize or other layout change, up to 50 steps;
+  Ctrl+Y or Ctrl+Shift+Z (or "Redo") puts it back. ◂ and ▸ on a panel make it narrower or
+  wider; panels can be made as small as 1/8 of the width.
+  Layouts save by themselves to the chosen profile; "Save as new profile" makes another
+  (for example Combat, Hauling, Mining) to switch between.
+
+Engineering page
+  The ship schematic with the control buttons right below it; on the right, compact
+  "Needs attention" lines, small system status chips, weapons and what you're doing.
+  "Your ship" shows a flat drawing of the ship you're in from above, the side and below; press a
+  view to make it the big one. It moves with the game: landing gear, doors, landed or in flight,
+  engines, shield faces, overall hull health and weapon states. "Systems schematic" is the older
+  drawing with a label for each system.
+  Weapons: the drawing shows exactly the guns and racks the game lists for your seat, on the area
+  of the ship where the real ship has them (nose, wings, top turret and so on). Weapons from the
+  ship's standard fit that the game doesn't list for your seat are dimmed; dashed ones are on the
+  other side of the ship. Pick any ship from the list to see its standard fit.
+  There is one design per group (snub, light, medium and heavy fighter, gunship, bomber, salvage,
+  mining, hauler, sub-capital, capital and so on). The designs are our own, not the real ships'
+  shapes. The game reports overall hull health and one state for all doors, not damage per part.
+
+Controls (Engineering page and the Dashboard's Controls panel)
+  Every button has an icon and shows the game's current state. Press "Customise" (or ✎ on the
+  panel) to drag buttons anywhere, rename or add groups, remove buttons, or add any action the
+  game offers. Your arrangement is saved with the Dashboard profile. Each button still sends
+  exactly one action per press; nothing is ever pressed automatically.
+
+Quantum trip
+  A jump shows even when the game doesn't name the target ("Quantum target"), and the line
+  "Game reports" under the trip shows what the game sends about the quantum drive.
+
+Gallery and background
+  The Gallery shows the screenshots you take in the game (it finds the StarCitizen\LIVE\
+  ScreenShots folder, or paste its path). Click one to crop, turn, flip, adjust colours, add a
+  vignette, HUD frame or text, then Save copy (originals are never changed), Download, or
+  Use as Dashboard background (with dim and blur sliders in the Gallery).
+
+Tray icon
+  The app shows an icon by the clock (look under the ^ arrow if Windows hides it). Hover it or
+  right-click it for status: game connection, ship, location, session time and deaths.
+  Closing the window keeps the app running in the tray, so alerts and voice keep working.
+  To end the app, right-click the tray icon and choose Quit.
+  Starting VerseLink while it is already running asks whether to show that one or to close it and start again.
+
+Updates
+  About page > Version and updates shows the version you run. Paste the address where new
+  versions are posted (a latest.json file) and press Save. The app checks it at start and every
+  6 hours, shows "Update available" in the header and the tray, and installs only when you press
+  Update now: it downloads the zip, checks its sha256, replaces the files here and restarts.
+  Or download the new zip yourself, leave it in your Downloads folder, and press
+  Look for zips under "Update from a downloaded zip" (you can pick another folder there).
+  Keep the app in a folder you can write to (for example Documents, not Program Files).
+
+Demo without the game
+  Make a shortcut to "VerseLink.exe" and add  --mock  after the path,
+  or run in a terminal:   scdash.exe --mock   and open http://127.0.0.1:8642/trip/
+
+Voice
+  When it isn't sure what you said, the copilot asks "Did you mean one, gear down, or two,
+  gear up?". Press push-to-talk again and say the number (or "cancel"), or click the option
+  on the Copilot page. Nothing is sent to the game until you pick; options expire after 30 s.
+  The Voice log on the Copilot page shows what every press heard and the closest phrases.
+  Shield levels are only spoken when you ask ("shield status"), unless you tick "Shields" in
+  the Copilot alerts. Even then nothing is said in NAV mode or with shields powered off.
+  Push-to-talk is F9 (change it on the Copilot page; mouse side buttons work too: Mouse4,
+  Mouse5): press it once, wait for the short tone and the "Listening" badge, say one phrase.
+  The app watches the key itself, so it works with the game in front and the game still
+  gets the key too (unbind F9 in the game if it does something there). If nothing happens,
+  open the Copilot page: "Push-to-talk check" shows whether the key was seen, which
+  microphone was used and what went wrong; "Listen now" tries the microphone without the key.
+  Built-in recogniser: on the Copilot page pick a recogniser and press Download once (108 MB from
+  GitHub). It runs on your PC and only checks which phrase from the list you said; if no phrase
+  clearly fits, nothing happens. "Test my mic" tries it without pressing anything in the game.
+  Until it's downloaded, or if you pick "Windows speech", the Windows speech recognizer is used.
+  Better copilot voice: on the Copilot page press "Download voice" once (115 MB from GitHub).
+  It's the Kokoro neural voice, made on your PC (US and UK, male and female voices, speed
+  setting). Until then, or if you pick "Windows voices", the Windows voices speak.
+
+Boost (Boost tab)
+  Power plan: "Use High performance" while you play, "Restore" puts your plan back; or tick
+  the box to switch automatically while the game is connected. Heavy background apps: your
+  own apps using lots of memory or CPU, closed only when you press Close. Links to Windows
+  Game Mode and GPU scheduling settings. "Clear shader cache" empties %LOCALAPPDATA%\Star Citizen
+  (caches only) while the game is closed. Boost never touches the game, its anti-cheat or
+  Windows' own processes, and doesn't "clean" RAM.
+  Your PC: reads your graphics card, video memory, processor, memory, screen and the game's
+  drive, and lists game settings that suit them. You set them in the game yourself: RSI's rules
+  don't allow tools to change game files. What's holding FPS back: shows live whether it's the
+  graphics card, video memory, processor or an FPS limit (needs debug info on in the game:
+  server.game.telemetry.debug.displayinfo 1). Before and after test: measures one minute, so
+  you can see whether a setting helped. Results stay on this PC.
+
+Other files
+  VerseDeck.exe, SC Telemetry Dashboard.exe   the app's old names: they only open VerseLink.exe, so
+                      old shortcuts and updates from older versions keep working
+  scdash.exe          the same dashboard without a window (opens in your browser)
+  WebView2Loader.dll  needed by the app window; WebView2 is built into Windows 10/11
+  onnxruntime*.dll    ONNX Runtime by Microsoft (MIT), runs the neural voice; telemetry off
+  THIRD-PARTY.txt     credits and licences for the voice parts
+  OFL-*.txt           licences for the bundled Rajdhani and Share Tech Mono fonts
+  version.txt         the version of this package (used by "Update from a downloaded zip")
+  LicenseRef-StarCitizen-Developer-Terms.txt   the SDK licence this app is built under
+
+Support and privacy contact
+  For help, bug reports or questions about your data, contact TCF on Discord:
+  https://discord.gg/vxsgeQX8D
+  Never post your Game Telemetry passphrase there. Nobody needs it to help you.
+
+Your data (settings, recaps, the downloaded voice) is in %APPDATA%\sc-telemetry-dashboard. Delete this folder and
+that one to remove the app completely.
+
+Free, non-commercial fan tool. Not made or endorsed by Cloud Imperium Games.

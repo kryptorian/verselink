@@ -1,0 +1,160 @@
+# Radio calls the player triggers with a key. All written by us. No numbers and nothing about the
+# ship: the app never fills these in from the game.
+# [id] name | what the call means (for the AI's wording)
+# S soldier, M smuggler, R rescue pilot, H hauler, E explorer
+
+[attack] Under attack | I am being attacked right now
+S Contact! I am under attack, weapons free.
+S Taking fire. Engaging hostiles.
+M Well, somebody just started shooting at me. Rude.
+M Got company, and they did not come to trade.
+R I'm under attack. Stay clear until I call it safe.
+R Someone is shooting at us. Keep calm, I'm handling it.
+H Oh, come on. They're shooting at me again.
+H I'm being attacked. This was not in the contract.
+E Something out here does not like me. I'm under fire.
+E I've found the locals, and they are hostile.
+
+[support] Need support | I need other pilots to come and help me now
+S Requesting immediate support on my position.
+S I need backup here. All available ships, respond.
+M I could use a friend or three out here. Quickly.
+M Remember that favour you owe me? Now would be good.
+R I need help over here. Anyone close, please respond.
+R Requesting assistance. I can't do this one alone.
+H Could somebody get over here and help me? Please?
+H I haul boxes, I don't fight. Send somebody who does.
+E I'm in over my head. Requesting support.
+E I could use some company out here, the armed kind.
+
+[medic] Need a medic | I am hurt and need a medic
+S Man down. Medic needed at my position.
+S I'm hit. Requesting medical support.
+M I'm leaking a bit. Anybody bring a medic?
+M Need a medic, and no questions asked.
+R I'm the one who needs a medic this time.
+R I'm hurt, but stable. Please send a medic.
+H I'm hurt. Send a medic before I send you the bill.
+H Medic, please. My back was bad enough before this.
+E I got too close. I need a medic.
+E Curiosity got me hurt. Medic, please.
+
+[omw] On my way | I am coming to you now
+S Copy, on my way.
+S Moving to your position now.
+M Keep your boots on, I'm coming.
+M On my way. Try not to touch anything.
+R Hold on, I'm coming to you.
+R On my way. Stay where you are.
+H Yeah, yeah, I'm on my way.
+H Coming to you. She's slow, but she gets there.
+E On my way. Leave some of the view for me.
+E Setting out to you now.
+
+[position] In position | I have arrived and I am ready
+S In position and standing by.
+S On station. Ready on your call.
+M I'm here, and nobody saw me. Probably.
+M In position. Looking very innocent.
+R I'm in position and ready to help.
+R Standing by, right where you need me.
+H I'm here. Parked, more or less.
+H In position. Engine's running, meter's running.
+E I'm in position. It's quite a sight from here.
+E Here and ready. Eyes open.
+
+[engage] Engaging | I am attacking the target now
+S Engaging the target now.
+S Going in. Cover my approach.
+M Time to teach somebody some manners.
+M Going in. What's the worst that could happen?
+R Going in to draw them off you.
+R I'm engaging. Get everyone else out.
+H Fine. I'll do it myself. Going in.
+H Going in. If I dent her, somebody else is paying.
+E Going in for a closer look, guns first.
+E Engaging. I'd rather have been charting.
+
+[break] Breaking off | I am leaving the fight
+S Breaking off. Regroup on me.
+S Disengaging. Cover my exit.
+M I'm leaving before they learn my name.
+M Breaking off. There's no money in dying.
+R I'm pulling out. Everyone follow, stay close.
+R Breaking off. Nobody gets left behind.
+H That's enough of that. I'm getting out of here.
+H Breaking off. I've got a schedule to keep.
+E Breaking off. I'd like to see tomorrow's sky.
+E I'm turning back. Some places want to be left alone.
+
+[copy] Copy that | I understood and I will do it
+S Copy that. Wilco.
+S Understood. Executing.
+M Loud and clear, boss.
+M Got it. I was never here.
+R Copy, I hear you.
+R Understood. I'll take care of it.
+H Yeah, got it.
+H Copy. Adding it to the pile.
+E Copy that. Noted in the log.
+E I hear you. Lovely clear signal.
+
+[negative] Negative | I can't do that
+S Negative. Unable to comply.
+S That's a negative. Holding here.
+M Not a chance, friend.
+M Negative. I like my skin where it is.
+R Negative, I'm needed here.
+R I can't do that safely. Negative.
+H No. And I'm not paid enough to explain it.
+H Negative. Ask somebody with an empty hold.
+E Negative. It doesn't feel right.
+E I can't. There's something here I need to finish.
+
+[clear] All clear | the area is safe now
+S Area secure. All clear.
+S All clear. Weapons tight.
+M All clear. Nobody here but us honest folk.
+M Coast is clear. Bring the goods.
+R All clear. It's safe to come in.
+R We're safe. Everybody take a breath.
+H All clear. Can we get back to work now?
+H It's quiet. Let's move before it changes.
+E All clear. Just us and the stars.
+E Nothing on the horizon. It's peaceful again.
+
+[home] Heading home | I am done and going back to base
+S Mission complete. Returning to base.
+S Heading home. Out.
+M Pockets full, heading home.
+M I'm off home, by the scenic route. No reason.
+R Everyone's safe. I'm heading home.
+R Job done. Going home for some rest.
+H Finally. Heading home.
+H That's my shift. I'm going home.
+E Heading home, with stories to tell.
+E Turning for home. Same sky tomorrow.
+
+[hello] Checking in | I am on the channel and greet the squad
+S On the net and ready for tasking.
+S Checking in. Radio check, over.
+M Evening, troublemakers. I'm on.
+M Guess who's back on the channel.
+R Hello everyone, I'm here if you need me.
+R Checking in. Is everybody all right?
+H I'm on. Coffee first, then talk.
+H Checking in. What are we moving today?
+E Hello out there. Can you hear me?
+E Checking in from somewhere beautiful.
+
+[nice] Good work | I praise my squadmate
+S Good work. Outstanding flying.
+S Clean job. Well done.
+M Now that was worth the ticket.
+M Beautiful. Remind me never to cross you.
+R Well done. I'm proud of you all.
+R Nicely done, and everyone's in one piece.
+H Not bad. Not bad at all.
+H Good work. Drinks are on somebody else.
+E That was a thing of beauty.
+E Wonderful flying. That goes in the log.

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Session recap · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Session recap</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/" class="on">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+  <main class="rc">
+    <section class="card rc-list">
+      <div class="card-head"><span class="eyebrow">Sessions</span><span id="count" class="chip"></span></div>
+      <ul id="sessions" class="sessions"></ul>
+      <p class="note" id="folder-note"></p>
+    </section>
+    <div class="rc-main">
+      <section class="card">
+        <div class="card-head">
+          <div><span class="eyebrow" id="rc-when">Session</span><div id="rc-title" class="ship-name">No session yet</div><div id="rc-sub" class="sub"></div></div>
+          <div class="row"><button id="rc-ai" class="btn" type="button">Write recap with AI</button><button id="rc-del" class="btn" type="button">Delete</button></div>
+        </div>
+        <p id="rc-summary" class="rc-summary"></p>
+        <div id="tiles" class="tiles"></div>
+      </section>
+      <div class="rc-grid">
+        <section class="card"><div class="card-head"><span class="eyebrow">Quantum jumps</span></div><table class="tbl"><thead><tr><th>From</th><th>To</th><th>Distance</th><th>Time</th></tr></thead><tbody id="jumps"></tbody></table></section>
+        <section class="card"><div class="card-head"><span class="eyebrow">Route</span></div><p id="places" class="route-list"></p>
+          <div class="card-head" style="margin-top:14px"><span class="eyebrow">Contracts</span></div><ul id="contracts" class="plain"></ul></section>
+        <section class="card"><div class="card-head"><span class="eyebrow">Performance</span><span class="chip" id="perf-chip"></span></div><div id="perf" class="tiles small"></div>
+          <p class="note">Needs Game Telemetry Debug Info on in the game options (console: server.game.telemetry.debug.displayinfo 1).</p></section>
+      </div>
+    </div>
+  </main>
+  <script type="module" src="recap.js"></script>
+</body>
+</html>
