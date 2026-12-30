@@ -296,3 +296,7 @@ html.perf *:not(.talking .bar) { animation-duration: .001s !important; animation
 .hl-keys { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 15px; }
 .hl-keys span { display: flex; align-items: center; gap: 7px; }
 .hl-keys kbd { padding: 2px 8px; border: 1px solid var(--c); color: var(--c); font: 700 14px var(--sans, inherit); }
+
+/* The body scan (bodyscan.js) */
+body #root > .panel.body-ov { width: max-content; --bs-ok: var(--accent); --bs-good: var(--good); --bs-warn: var(--warn); --bs-bad: var(--bad); }
+body #root > .panel.body-ov[hidden] { display: none; }

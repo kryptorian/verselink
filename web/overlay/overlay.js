@@ -11,6 +11,8 @@ const OVERLAYS = [
   { w: "perf", size: [620, 200], layouts: true, desc: "Client FPS, server FPS, ping and VRAM. Needs Game Telemetry Debug Info on in the game.",
     fields: [["fps", "FPS", 1], ["frametime", "Frame time"], ["gpu", "GPU time"], ["server", "Server FPS", 1], ["ping", "Ping", 1], ["loss", "Packet loss"], ["vram", "VRAM", 1], ["hitches", "Server hitches"], ["shard", "Shard name (helps stream snipers)"]] },
   { w: "ship", size: [460, 210], layouts: true, desc: "Shield ring per face, hull, master mode and quantum ETA.", fields: [] },
+  { w: "body", size: [672, 376], desc: "Your body and suit on foot: health, heart rate, blood oxygen, food, water, body temperature and intoxication, and around you the air, temperature, radiation, pressure and gravity. The figure is lit up to your health, and its lungs, heart, stomach and water turn amber or red when they run low. A still picture: nothing moves, and only a number that changes is drawn again, so it's one of the lightest overlays. Shows only on foot.",
+    selects: [["look", "Look", [["", "Figure, readings on both sides"], ["tall", "Figure, tall: surroundings below"], ["cards", "Readings only, 4 across"], ["row", "Readings only, 6 across"]]]], fields: [["seat", "Also show in a seat"]] },
   { w: "trip", size: [520, 170], layouts: true, desc: "Destination, progress, ETA and distance. Only visible while you're in quantum travel (and \"Arrived\" for a few seconds); invisible the rest of the time.", fields: [["arrived", "Show \"Arrived\" for 4 seconds", 1]] },
   { w: "copilot", size: [700, 240], desc: "An original drone character that talks and shows its answers to your questions and voice commands.", fields: [["alerts", "Also show spoken alerts"], ["always", "Always show the copilot (otherwise it flies in to talk, then leaves)"], ["head", "Look: 3D hologram head that moves its mouth (instead of the drone icon)"]] },
   { w: "compass", size: [440, 250], desc: "Your saved waypoint on a heading tape: how many degrees left or right, distance, speed and arrival time. Turns in a ship on a planet or moon you calibrated (Exploration page); elsewhere it shows distance and degrees off course from your last two /showlocation fixes. Shows only in a ship, or in a ground vehicle on a planet or moon.", selects: [["fx", "Animations", [["", "Full: opens like a hologram, scans at each /showlocation"], ["light", "Light: just fades in and out"], ["off", "Off"]]]], fields: [["dial", "Look: round dial instead of the heading tape"], ["foot", "Also show on foot"]] },
@@ -112,6 +114,7 @@ for (const o of OVERLAYS) {
     const n = o.w === "ship" ? 4 : Math.max(1, checks.filter(([, c]) => c.checked).length);
     if (o.w === "trip") return lay === "line" ? [900, 64] : lay === "column" ? [320, 240] : o.size;
     if (o.w === "compass" || o.w === "globe") return o.w === "compass" && checks[0][1].checked ? [300, 330] : o.size;
+    if (o.w === "body") return { tall: [454, 608], cards: [479, 376], row: [692, 263] }[picks[0][1].value] ?? o.size;
     if (lay === "line") return [Math.min(1920, 190 + n * 180), 70];
     if (lay === "column") return [o.w === "ship" ? 280 : 260, o.w === "ship" ? 380 : 70 + n * 52];
     if (["ship", "terrain", "aim", "ball", "marks", "mapper", "roleplay", "radio", "hail"].includes(o.w)) return o.size;
@@ -141,6 +144,7 @@ for (const o of OVERLAYS) {
     else if (o.w === "trip") { if (!checks[0][1].checked) p.set("arrived", "0"); }
     else if (o.w === "compass") { if (checks[0][1].checked) p.set("look", "dial"); if (checks[1][1].checked) p.set("foot", "1"); }
     else if (o.w === "globe") { if (checks[0][1].checked) p.set("when", "waypoint"); }
+    else if (o.w === "body") { if (checks[0][1].checked) p.set("seat", "1"); }
     else if (o.w === "radio") { for (const [k, c] of checks) if (!c.checked) p.set(k, "0"); }
     else if (checks.length) p.set("show", checks.filter(([, c]) => c.checked).map(([k]) => k).join(","));
     for (const [key, s] of picks) if (s.value) p.set(key, s.value);
@@ -155,7 +159,7 @@ for (const o of OVERLAYS) {
     // The trip, compass and globe overlays hide themselves at times; the preview here always shows them.
     // relay=1: the preview gets its data from this page instead of opening its own stream
     // (browsers allow only 6 connections to the app, and every open stream holds one).
-    const src = `${url}${["trip", "compass", "globe", "terrain", "aim", "ball", "marks", "mapper", "roleplay", "radio", "hail"].includes(o.w) ? "&preview=1" : ""}${card.querySelector(".ov-where .on")?.dataset.s ? "&sample=1" : ""}&relay=1`;
+    const src = `${url}${["body", "trip", "compass", "globe", "terrain", "aim", "ball", "marks", "mapper", "roleplay", "radio", "hail"].includes(o.w) ? "&preview=1" : ""}${card.querySelector(".ov-where .on")?.dataset.s ? "&sample=1" : ""}&relay=1`;
     const note = card.querySelector(".ov-where small");
     if (note) note.textContent = card.querySelector(".ov-where .on").dataset.s ? "Example with made-up places. In the game it shows yours." : "Your own saved places.";
     // Reload the preview with the new address (setting src alone didn't reload it in WebView2/Chrome).

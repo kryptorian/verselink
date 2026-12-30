@@ -1,4 +1,4 @@
-// One OBS overlay, chosen by the URL: ?w=stats | perf | ship | trip | copilot | alerts | compass | globe | terrain | aim
+// One OBS overlay, chosen by the URL: ?w=stats | perf | ship | body | trip | copilot | alerts | compass | globe | terrain | aim
 // Shows only this player's own data, from the app on this PC.
 import { span } from "../when.js";
 import { TAGS, FORM } from "./names.js";
@@ -193,6 +193,28 @@ if (W === "stats") {
     });
     svg.querySelector("text").textContent = v?.shields ? `${Math.round((v.shields.level ?? 0) * 100)}%` : "—";
   } });
+} else if (W === "body") {
+  // The body scan: a still picture, only on foot (or always, ?seat=1).
+  const { BodyScan, SAMPLE } = await import("../bodyscan.js");
+  const panel = el("div", "panel body-ov");
+  root.appendChild(panel);
+  const scan = new BodyScan(panel, { fixed: true, shape: q.get("look") || "wide" });
+  if (q.get("preview") === "1") scan.update(SAMPLE);
+  else {
+    const walking = (f) => /_(ON_FOOT|EVA)$/.test(f.actor?.state?.locomotion ?? "") || !f.vehicle?.state;
+    let frameAt = 0, seenAt = 0;
+    panel.hidden = true;
+    stream({ frame: (f) => {
+      const now = Date.now(), v = f.actor?.vitals, yes = !!v?.health?.max && (q.get("seat") === "1" || walking(f));
+      frameAt = now;
+      if (yes) seenAt = now;
+      // A seat change can flicker for a moment, so it goes away after a second.
+      const show = yes || (!panel.hidden && now - seenAt < 1000);
+      if (panel.hidden === show) panel.hidden = !show;
+      if (yes) scan.update(f);
+    } });
+    setInterval(() => { if (Date.now() - frameAt > 5000 && !panel.hidden) panel.hidden = true; }, 1000);
+  }
 } else if (W === "trip") {
   // Quantum trip: shown only while travelling (and "Arrived" for a few seconds), hidden otherwise.
   const panel = el("div", "panel trip-ov");

@@ -2841,7 +2841,7 @@ async fn ingame_action(State(app): State<St>, Path(action): Path<String>, tablet
         }
         "add" | "remove" => {
             let w = b["w"].as_str().unwrap_or("");
-            if !["stats", "perf", "ship", "trip", "copilot", "alerts", "compass", "globe", "terrain", "aim", "ball", "marks", "mapper", "roleplay", "radio", "hail"].contains(&w) {
+            if !["stats", "perf", "ship", "body", "trip", "copilot", "alerts", "compass", "globe", "terrain", "aim", "ball", "marks", "mapper", "roleplay", "radio", "hail"].contains(&w) {
                 return error(StatusCode::BAD_REQUEST, "Unknown overlay");
             }
             // Only the overlay's own options (letters, numbers, = & , . -), never another address.

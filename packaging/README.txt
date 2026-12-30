@@ -8,6 +8,13 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.207
+  Body scan: one still picture with everything the game reports about you on foot. A figure lit up to your health, with
+  lungs, heart, stomach and water in the colour of their value, and around it health, heart rate, blood oxygen, food,
+  water, body temperature, intoxication, air, outside temperature, radiation, pressure and gravity. Nothing in it is
+  animated. Pick it in Settings > Vitals > Style; Performance Mode uses it by itself. There is also a Body scan overlay
+  (Overlays page) that shows only on foot. The game doesn't report injuries per limb or how full your suit's oxygen is.
+
 New in 0.4.205
   Squad radio, experimental: the station always answers you. When you press your support call it answers you first, and
   then passes the call on. It no longer stays silent in test mode on "Only me", when you press again soon, or when you host

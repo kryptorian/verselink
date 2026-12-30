@@ -9,6 +9,7 @@ import { severity } from "../engineering/schematic.js";
 import { ShipView, turretText } from "../ships/view.js";
 import { shipToDraw, shipPicker } from "../turret.js";
 import { TrendEstimator } from "../vitals/trend.js";
+import { BodyScan } from "../bodyscan.js";
 import { ControlBoard } from "../controls.js";
 import { renderWeapons, inTurretSeat, seatText, weaponsDiag } from "../weapons.js";
 import { mountVoiceBar } from "../voicebar.js";
@@ -59,7 +60,7 @@ const PANELS = [
   { id: "systems", title: "Systems", href: "/engineering/", body: `<div class="d-sys" id="d-sys"></div><p class="sub" id="d-attn"></p>` },
   { id: "vitals", title: "Vitals", href: "/vitals/", body: `
       <div class="d-heart"><span class="heart"><svg viewBox="-4 -4 32 30" aria-hidden="true"><defs><filter id="heart-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><path filter="url(#heart-glow)" d="M12 21s-8-5.2-10.4-10C-.3 6.9 2.4 2 6.6 2c2.3 0 4 1.3 5.4 3.2C13.4 3.3 15.1 2 17.4 2c4.2 0 6.9 4.9 5 9-2.4 4.8-10.4 10-10.4 10z"/></svg></span><canvas id="d-ecg" height="70"></canvas><b id="d-bpm">—</b></div>
-      <div class="d-vitals d-tanks" id="d-vitals"></div><dl class="d-kv"><dt>Body temp</dt><dd id="d-temp">—</dd></dl><p class="bm-alert" id="d-v-alert" hidden></p>` },
+      <div class="d-vitals d-tanks" id="d-vitals"></div><dl class="d-kv"><dt>Body temp</dt><dd id="d-temp">—</dd></dl><p class="bm-alert" id="d-v-alert" hidden></p><div class="d-scan" id="d-scan"></div>` },
   { id: "biomon", title: "Pilot vitals", href: "/vitals/", body: `
       <div class="bm-row"><canvas class="bm-ecg" id="d-bm-ecg"></canvas>
       <span class="bm-heart"><svg viewBox="0 0 20 18" aria-hidden="true"><path d="M10 17L2 9A4.6 4.6 0 0 1 10 3A4.6 4.6 0 0 1 18 9Z"/></svg><b id="d-bm-bpm">—</b></span></div>
@@ -1621,6 +1622,13 @@ const FACE_NAMES = { 1: ["Bubble"], 2: ["Front", "Back"], 4: ["Front", "Back", "
 
 // Vitals as moving gauges (vitalgauges.js); the Pilot vitals panel has a small set of the same.
 let gauges = null;
+// Or, as "Body scan", one still picture of everything about your body and the air around you (bodyscan.js).
+let scan = null;
+function showScan() {
+  const on = gauges.style === "scan";
+  panelEls.vitals.classList.toggle("scan", on);
+  if (on) scan ??= new BodyScan($("d-scan"));
+}
 function buildVitals() {
   gauges = new VitalGauges(() => ({ bpm: ecg.bpm, live: !panelEls.vitals.classList.contains("vitals-idle") }));
   for (const [key, name] of VITALS) {
@@ -1753,6 +1761,7 @@ function setVitalsIdle(idle) {
   if (idle === panelEls.biomon.classList.contains("vitals-idle")) return;
   for (const id of ["biomon", "vitals"]) panelEls[id].classList.toggle("vitals-idle", idle);
   if (idle) {
+    scan?.update(null);
     ecg.bpm = 0;
     $("d-bpm").textContent = $("d-bm-bpm").textContent = "—";
     for (const r of document.querySelectorAll("#d-vitals .d-vital, #d-bm-tanks .d-vital")) {
@@ -1892,6 +1901,7 @@ function onFrame(f) {
   $("d-attn").textContent = !veh ? "Sit in a seat to see the ship's systems." : attn.length ? `Needs attention: ${attn.join(", ")}` : "All systems nominal";
 
   // Vitals
+  if (gauges.style === "scan") scan.update(f);
   const v = f.actor?.vitals;
   const now = performance.now() / 1000;
   let worst = null;
@@ -2148,7 +2158,8 @@ buildPanels();
 $("grid").append(...Object.values(panelEls)); // in the page before anything looks them up
 buildVitals();
 $("vital-style").value = gauges.style;
-$("vital-style").addEventListener("change", (e) => gauges.setStyle(e.target.value));
+$("vital-style").addEventListener("change", (e) => { gauges.setStyle(e.target.value); showScan(); });
+showScan();
 $("vital-motion").value = gauges.motion;
 $("vital-motion").addEventListener("change", (e) => gauges.setMotion(e.target.value));
 // What the picked style costs right now, while the menu is open.
