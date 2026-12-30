@@ -8,7 +8,6 @@
   <script src="/tint.js"></script>
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="../dashboard.css">
-  <link rel="stylesheet" href="/rolecard.css">
   <script src="/hud.js" defer></script>
 </head>
 <body>
@@ -121,32 +120,9 @@
       </section>
 
       <section class="card" id="radio-link">
-        <div class="card-head"><span class="eyebrow">Squad radio</span><span class="chip info">Experimental</span></div>
-        <p class="sub">Radio calls on your own keys: "under attack", "need support", or your own lines, in your voice and callsign. Your squad hears them on Discord from your own microphone or from your own bot, and a command post can answer.</p>
-        <a class="btn small" href="/radio/">Open squad radio</a>
-      </section>
-
-      <section class="card" id="roleplay">
-        <div class="card-head"><span class="eyebrow">Roleplay</span><label class="check"><input type="checkbox" id="rp-on"> Roleplay mode</label></div>
-        <p class="sub">When something happens to your ship or suit, a card over the game suggests what to say to the other pilots, with your real numbers, and how to act it. You read it out yourself: nothing is sent to anyone, and the app can't hear the others.</p>
-        <button id="rp-over" class="btn small" type="button" hidden>Show the cards over the game</button>
-        <div class="inline-form"><label>Your callsign<input id="rp-callsign" maxlength="24" placeholder="Talon two" autocomplete="off"></label><label id="rp-lead-box">You report to<input id="rp-lead" maxlength="24" placeholder="Talon lead" autocomplete="off"></label><label>Your group<input id="rp-group" maxlength="24" placeholder="Talon" autocomplete="off"></label></div>
-        <div class="tag rp-tag">Character</div>
-        <div id="rp-who" class="rp-who" role="group" aria-label="Character"></div>
-        <div id="rp-own-box" class="inline-form" hidden><label>Who are you?<input id="rp-own" maxlength="200" placeholder="an old pirate who has found religion" autocomplete="off"></label></div>
-        <div id="rp-say-box" hidden><p id="rp-writing" class="sub" role="status"></p><div id="rp-says" class="ki-words"></div><button id="rp-write" class="btn small ghost" type="button">Write new ones</button></div>
-        <p id="rp-no-ai" class="sub" hidden>This needs the local AI (above), best with Gemma. Until it is there you get the ready-made lines.</p>
-        <div class="rp-ex"><div class="card-head"><span class="tag" id="rp-what">Example</span><button id="rp-next" class="btn small ghost" type="button">Next example</button></div><div id="rp-card"></div></div>
-        <div class="toggles rp-opts">
-          <label class="check"><input type="checkbox" id="rp-leads"> I lead the group: calls go to everyone, and orders come first in a fight</label>
-          <label class="check"><input type="checkbox" id="rp-chat"> Small talk after ten quiet minutes in flight</label>
-          <label class="check"><input type="checkbox" id="rp-ai"> Let the local AI vary the wording <em class="sub">(Gemma does this best; words that lose a fact are thrown away)</em></label>
-        </div>
-        <div class="inline-form"><label>A card stays for<select id="rp-stay"><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option></select></label><label>At most one card every<select id="rp-gap"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label></div>
-        <p class="sub">Something more serious may bring a card sooner.</p>
-        <div class="inline-form rp-ask"><button class="btn small" type="button" data-show="report">Report card</button><button class="btn small" type="button" data-show="support">Support card</button><button class="btn small" type="button" data-show="order">Order card</button><button class="btn small" type="button" data-show="chat">Small talk card</button><button class="btn small" type="button" data-show="another">Another line</button></div>
-        <p class="sub">You can say these after push-to-talk too, and "close card".</p>
-        <p id="rp-msg" class="sub" role="status"></p>
+        <div class="card-head"><span class="eyebrow">Squad radio and roleplay</span></div>
+        <p class="sub">Both are on the Squad page now: talk with your squad, put calls on your keys, and set your callsign, your character and the roleplay cards.</p>
+        <a class="btn small" href="/org/#talk">Talk with your squad</a> <a class="btn small" href="/org/#me">My character</a>
       </section>
 
       <section class="card" id="kills">

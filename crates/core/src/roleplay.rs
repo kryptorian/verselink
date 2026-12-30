@@ -131,7 +131,7 @@ impl Call {
     }
 }
 
-/// What the player can ask for by voice or on the Copilot page.
+/// What the player can ask for by voice or on the Squad page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
     Card(Call),
@@ -858,7 +858,7 @@ fn faithful(card: &Card, t: &str) -> bool {
 
 // ---------------------------------------------------------------- examples
 
-/// Made-up moments for the Copilot page and the overlay's preview, in the player's settings.
+/// Made-up moments for the Squad page and the overlay's preview, in the player's settings.
 pub fn samples(c: &Settings, own: &Own) -> Vec<Value> {
     let v = |pairs: &[(&'static str, &str)]| -> Vars { pairs.iter().map(|(k, v)| (*k, (*v).to_owned())).collect() };
     let mut desk = Desk::with(own.clone());

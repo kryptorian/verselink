@@ -69,7 +69,7 @@ pub(super) fn hears(app: &App, id: &str) -> bool {
     app.radio.squad_voice.lock().unwrap().wants(id) >= Wants::App
 }
 
-fn in_line(sound: &[f32], rate: u32) -> Option<String> {
+pub(super) fn in_line(sound: &[f32], rate: u32) -> Option<String> {
     clip::pack(sound, rate).map(|b| base64::engine::general_purpose::STANDARD.encode(b))
 }
 
@@ -87,6 +87,12 @@ pub(super) fn also_here(app: &App, sound: &[f32], rate: u32) {
     if app.radio.settings().app_wants() == Wants::All {
         play(app, sound, rate);
     }
+}
+
+/// The sound that came with something the host told.
+pub(super) fn opened(v: &Value) -> Option<(Vec<f32>, u32)> {
+    let b = v["clip"].as_str().filter(|b| b.len() <= clip::MAX * 4 / 3 + 4)?;
+    base64::engine::general_purpose::STANDARD.decode(b).ok().and_then(|b| clip::unpack(&b))
 }
 
 fn play(app: &App, sound: &[f32], rate: u32) {
@@ -208,8 +214,12 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnVoice {
             let (sound, rate, b) = tokio::task::spawn_blocking(move || clip::unpack(&b).map(|(s, r)| (s, r, b))).await.ok().flatten().filter(|(s, r, _)| seconds(s, *r) >= SHORTEST).ok_or("There was nothing to hear.")?;
             let name = crate::radio::tidy(&head.callsign, 24);
             let head = Sent { callsign: if name.is_empty() { handle.clone() } else { name }, ..head };
+            let head_only = head.only;
             let raw = head.raw && head.text.trim().is_empty();
             let c = if head.text.trim().is_empty() { Sent { callsign: head.callsign, effect: head.effect, fx: head.fx.cleaned(), look: head.look.cleaned(), ..Default::default() } } else { head.checked()? };
+            if raw && head_only {
+                return asked::only(&app, (id, c.callsign), crate::listen::to_16k(&sound, rate, 1));
+            }
             // The station understands the voice as it was; the squad hears it with its effects.
             let (sound, b, clear) = if raw {
                 let clear = crate::listen::to_16k(&sound, rate, 1);
@@ -240,13 +250,12 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnVoice {
 /// A voice that came from the host, for this player: played after those before it. False: it has none, or isn't wanted.
 pub(super) fn arrived(app: &St, who: &str, look: &crate::radio::Look, v: &Value, shown: Value) -> bool {
     let s = app.radio.settings();
-    let Some(b) = v["clip"].as_str().filter(|b| b.len() <= clip::MAX * 4 / 3 + 4) else { return false };
-    if s.app_wants() < if v["bot"] == true { Wants::All } else { Wants::App } || s.app.muted(v["by"].as_str().unwrap_or("")) {
+    if !v["clip"].is_string() || s.app_wants() < if v["bot"] == true { Wants::All } else { Wants::App } || s.app.muted(v["by"].as_str().unwrap_or("")) {
         return false;
     }
     // Late is worse than never: the player still sees who spoke.
     let Some(place) = Place::take(&app.radio.coming, BEHIND) else { return false };
-    let Some((sound, rate)) = base64::engine::general_purpose::STANDARD.decode(b).ok().and_then(|b| clip::unpack(&b)) else { return false };
+    let Some((sound, rate)) = opened(v) else { return false };
     let (app, who, look) = (app.clone(), who.to_owned(), look.clone());
     let how = match (v["station"] == true, shown["text"] == "") {
         (true, _) => "answer",

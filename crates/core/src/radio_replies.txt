@@ -88,3 +88,81 @@ C Agreed. That was fine work.
 C Command seconds that. Well done.
 T We saw nothing, but it sounded great.
 T Good to hear, pilots. Keep it up.
+
+[contact]
+C Copy, contact. Keep your distance until you know who it is.
+C Understood. All wings, eyes open.
+T Copy, pilot. All traffic, be advised of a contact.
+T We hear you. Report if they get any closer.
+
+[down]
+C Copy, target down. Good shooting.
+C Understood. Check your surroundings.
+T Copy that, pilot. The channel is yours.
+T Noted. All traffic, keep clear for now.
+
+[regroup]
+C All wings, you heard it. Form up.
+C Copy. Close up and stay together.
+T Copy, pilot. Your wing has been told.
+T Understood. Mind your spacing out there.
+
+[thanks]
+C That is what a squad is for.
+C Noted, and well said.
+T Always good to hear that on this channel.
+T Copy, pilot. Pass it on.
+
+[standby]
+C Copy, standing by.
+C Understood. Take the time you need.
+T Standing by, pilot.
+T Copy. We'll wait for you.
+
+[ready]
+C Copy, ready. Wait for the rest of your wing.
+C Understood. Go on your leader's mark.
+T Copy, pilot. Have a smooth jump.
+T Noted. Safe travels, everyone.
+
+[takeoff]
+C Copy, you're lifting off. Call in when you're up.
+C Understood. Good flying.
+T Copy, pilot. Watch for traffic on the way up.
+T Understood. Have a good flight.
+
+[landing]
+C Copy, you're landing. Call in when you're down.
+C Understood. Mind the ground.
+T Copy, pilot. Take it slow on the way in.
+T Understood. Welcome, whenever you're down.
+
+[fuel]
+C Copy, fuel. Your wing will wait for you.
+C Understood. Refuel first, then rejoin.
+T Copy, pilot. Any tanker on this channel, please respond.
+T Noted. Take care of that before you go far.
+
+[status]
+C All wings, report in, please.
+C You heard the pilot. Status, one after the other.
+T Station control is here and listening.
+T All pilots on this channel, please report.
+
+[orders]
+C Copy. Stand by for orders.
+C Understood. Hold there, your orders are coming.
+T Your mission command has the orders, pilot. We only have the coffee.
+T Copy, pilot. Stand by on this channel.
+
+[smalltalk]
+C Enjoy the quiet while it lasts.
+C Command is listening, and pretending not to.
+T We could listen to that all day, pilot.
+T Keep talking. It's a long shift here too.
+
+[cargo]
+C Copy, cargo aboard. Move when ready.
+C Understood. Keep it in one piece.
+T Copy, pilot. Safe transport.
+T Noted. Fly gently with that.

@@ -165,6 +165,7 @@ fn start_speech(running: Arc<Running>, hush: Arc<AtomicBool>) {
                         }
                     }
                 }
+                Ok(ev) if ev.kind == "radio_mouth" => talk_on_radio(running.clone(), None),
                 // A radio call that only the player hears (radio.rs).
                 Ok(ev) if ev.kind == "radio_play" => {
                     while let Some(wav) = running.radio_sound() {
@@ -706,8 +707,12 @@ fn watch_push_to_talk(app: &AppHandle, running: Arc<Running>, voice: Arc<Voice>)
                 let r = r.clone();
                 tauri::async_runtime::spawn(async move { r.radio_hail(a).await });
             }
+            Some(scdash_core::RadioKey::Direct) => {
+                let r = r.clone();
+                tauri::async_runtime::spawn(async move { r.radio_direct().await });
+            }
             Some(scdash_core::RadioKey::Place) => r.radio_switch_place(),
-            Some(scdash_core::RadioKey::Talk(_)) => talk_on_radio(r.clone(), p.vk),
+            Some(scdash_core::RadioKey::Talk(_)) => talk_on_radio(r.clone(), Some(p.vk)),
             None => {}
         }
         #[cfg(target_os = "linux")]
@@ -752,8 +757,8 @@ fn watch_push_to_talk(app: &AppHandle, running: Arc<Running>, voice: Arc<Voice>)
     }
 }
 
-/// The player's own voice for the radio: the microphone is open only while they hold their key.
-fn talk_on_radio(running: Arc<Running>, vk: u32) {
+/// The player's own voice for the radio: the microphone is open only while they hold their key, or the button on the Squad page.
+fn talk_on_radio(running: Arc<Running>, vk: Option<u32>) {
     static TALKING: AtomicBool = AtomicBool::new(false);
     if TALKING.swap(true, Ordering::SeqCst) {
         return;
@@ -763,7 +768,7 @@ fn talk_on_radio(running: Arc<Running>, vk: u32) {
         r.radio_talking(serde_json::json!({ "phase": "opening" }));
         let sound = scdash_winvoice::record_while(
             &r.radio_mic().input,
-            &|| scdash_winvoice::held(vk).unwrap_or(false),
+            &|| vk.map_or_else(|| r.radio_mouth(), |vk| scdash_winvoice::held(vk).unwrap_or(false)),
             20.0,
             &mut |mic| {
                 r.radio_blip(false);

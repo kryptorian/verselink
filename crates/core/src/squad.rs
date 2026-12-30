@@ -563,6 +563,7 @@ struct After {
 /// What somebody spoke, for one squadmate: with the sound only if they want it, and never their own.
 fn for_one(v: &Value, id: &str, wants: Wants) -> Value {
     let mut v = v.clone();
+    v.as_object_mut().map(|o| o.remove("not"));
     if v["clip"].is_string() && (v["from"] == id || wants < if v["bot"] == true { Wants::All } else { Wants::App }) {
         v.as_object_mut().map(|o| o.remove("clip"));
     }
@@ -593,7 +594,7 @@ async fn h_heard(State(s): State<Shared>, headers: HeaderMap, Query(q): Query<Af
             let after = q.after.filter(|a| *a <= h.heard_n);
             // The newest voices first: what no longer fits, or is old after a lost connection, goes without its sound.
             let mut room = VOICES;
-            let mut new: Vec<Value> = h.heard.iter().rev().filter(|(n, ..)| after.is_some_and(|a| *n > a)).map(|(_, v, t)| {
+            let mut new: Vec<Value> = h.heard.iter().rev().filter(|(n, v, _)| after.is_some_and(|a| *n > a) && !v["not"].as_array().is_some_and(|l| l.iter().any(|x| *x == id))).map(|(_, v, t)| {
                 let long = v["clip"].as_str().map_or(0, str::len);
                 let fits = t.elapsed() < LATE && long <= room;
                 let v = for_one(v, &id, if fits { wants } else { Wants::Nothing });

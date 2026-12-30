@@ -96,7 +96,7 @@ async fn reword(app: &App, card: &Card, c: &Settings) -> Option<Card> {
 pub(super) async fn ask(app: &Arc<App>, what: Ask) -> Result<(), String> {
     let c = settings(app);
     if !c.on {
-        return Err("Roleplay mode is off. Switch it on on the Copilot page.".into());
+        return Err("Roleplay mode is off. Switch it on on the Squad page, under My character.".into());
     }
     let call = match what {
         Ask::Close => {

@@ -1,8 +1,10 @@
 # Radio calls the player triggers with a key. All written by us. No numbers and nothing about the
 # ship: the app never fills these in from the game.
 # [id] name | what the call means (for the AI's wording)
+# @ group on the Squad page, for the calls below it: fight, answers, flight or roleplay
 # S soldier, M smuggler, R rescue pilot, H hauler, E explorer
 
+@ fight
 [attack] Under attack | I am being attacked right now
 S Contact! I am under attack, weapons free.
 S Taking fire. Engaging hostiles.
@@ -39,6 +41,7 @@ H Medic, please. My back was bad enough before this.
 E I got too close. I need a medic.
 E Curiosity got me hurt. Medic, please.
 
+@ answers
 [omw] On my way | I am coming to you now
 S Copy, on my way.
 S Moving to your position now.
@@ -63,6 +66,7 @@ H In position. Engine's running, meter's running.
 E I'm in position. It's quite a sight from here.
 E Here and ready. Eyes open.
 
+@ fight
 [engage] Engaging | I am attacking the target now
 S Engaging the target now.
 S Going in. Cover my approach.
@@ -87,6 +91,7 @@ H Breaking off. I've got a schedule to keep.
 E Breaking off. I'd like to see tomorrow's sky.
 E I'm turning back. Some places want to be left alone.
 
+@ answers
 [copy] Copy that | I understood and I will do it
 S Copy that. Wilco.
 S Understood. Executing.
@@ -111,6 +116,7 @@ H Negative. Ask somebody with an empty hold.
 E Negative. It doesn't feel right.
 E I can't. There's something here I need to finish.
 
+@ fight
 [clear] All clear | the area is safe now
 S Area secure. All clear.
 S All clear. Weapons tight.
@@ -123,6 +129,7 @@ H It's quiet. Let's move before it changes.
 E All clear. Just us and the stars.
 E Nothing on the horizon. It's peaceful again.
 
+@ flight
 [home] Heading home | I am done and going back to base
 S Mission complete. Returning to base.
 S Heading home. Out.
@@ -135,6 +142,7 @@ H That's my shift. I'm going home.
 E Heading home, with stories to tell.
 E Turning for home. Same sky tomorrow.
 
+@ roleplay
 [hello] Checking in | I am on the channel and greet the squad
 S On the net and ready for tasking.
 S Checking in. Radio check, over.
@@ -158,3 +166,163 @@ H Not bad. Not bad at all.
 H Good work. Drinks are on somebody else.
 E That was a thing of beauty.
 E Wonderful flying. That goes in the log.
+
+@ fight
+[contact] Contact spotted | I see an enemy but nobody is shooting yet
+S Contact spotted. Eyes on the target.
+S Unknown ship ahead. Weapons ready.
+M Somebody's out here with us, and they aren't waving.
+M Company ahead. I don't know them, so I don't like them.
+R Heads up, I see somebody. Stay close to me.
+R Unknown ship out here. Let's be careful.
+H There's a ship ahead. Tell me it's a customer.
+H I see somebody. My cargo says we turn around.
+E Something is moving out here, and it isn't a rock.
+E I see a ship I don't know. Watching it.
+
+[down] Target down | the target is destroyed
+S Target down. Next.
+S Hostile destroyed. Continuing.
+M One less person who wants my cargo.
+M Target down. They should have taken the deal.
+R Target down. Is anybody hurt?
+R That one is over. Check on each other, please.
+H Got them. That's going on the invoice.
+H Target down. Can I go back to flying boxes now?
+E Target down. I'd rather have talked.
+E It's done. The sky is quiet again.
+
+[regroup] Form up on me | I want the squad to come together at my position
+S All wings, form up on me.
+S Regroup on my position. Tight formation.
+M Everybody to me, and act natural.
+M Come here, all of you. I have a plan. Sort of.
+R Everyone to me, please. I want to see you all in one piece.
+R Let's come together. Form up on my side.
+H Get over here, all of you. I'm the big slow one.
+H Form up on me. Mind the paint.
+E Gather around me. The view is worth it.
+E Form up on me, and look at that sky.
+
+@ answers
+[thanks] Thank you | I thank my squadmate for the help
+S Appreciated. I owe you one.
+S Thank you for the assist.
+M I owe you a drink. Don't tell the others.
+M Thanks. I'll forget I ever saw you.
+R Thank you. You made the difference.
+R I'm glad you were there. Thank you.
+H Thanks. I'd tip you if I could afford it.
+H Much obliged. You just saved my deposit.
+E Thank you. I'll name a rock after you.
+E That was kind. Thank you.
+
+[standby] Stand by | wait a moment, I am busy
+S Stand by. Tied up at the moment.
+S Hold that thought. Stand by.
+M Give me a moment, I'm being clever.
+M Stand by. My hands are full.
+R One moment, please. I'll be right with you.
+R Stand by. I haven't forgotten you.
+H Hang on, hang on. I only have two hands.
+H Stand by. Something's rattling again.
+E A moment, please. I'm looking at something.
+E Stand by. I'm nearly done here.
+
+@ flight
+[ready] Ready to jump | I am ready to travel with the squad
+S Ready to jump on your mark.
+S Systems set. Waiting for the word.
+M Ready when you are. Sooner is better.
+M I'm set. Nobody follow us, please.
+R I'm ready. Is everybody aboard?
+R Ready to go. Let's stay together.
+H Ready. Everything's strapped down. Mostly.
+H Good to go. She's warmed up and complaining.
+E Ready. I can't wait to see what's there.
+E Course is set. Let's go and look.
+
+[takeoff] Taking off | I am leaving the ground or the station
+S Lifting off now.
+S Wheels up. On my way out.
+M Leaving before anybody counts the crates.
+M Taking off. Quietly, for once.
+R I'm lifting off. Everybody stay clear.
+R Taking off now. See you up there.
+H Taking off. Hold on to your coffee.
+H Up we go. Come on, old girl.
+E Lifting off. Goodbye, ground.
+E Up and away. This never gets old.
+
+[landing] Landing | I am about to land
+S On final approach. Landing now.
+S Coming in to land. Keep the pad clear.
+M Coming in. Hide anything you don't want seen.
+M Landing. I was here all day, if anybody asks.
+R I'm landing. Have somebody meet me, please.
+R Coming down gently. Mind your heads.
+H Coming in to land. No promises about the gear.
+H Landing. Somebody move that forklift.
+E Setting down here. I want a closer look.
+E Coming in to land. What a place.
+
+[fuel] Need fuel | I need to refuel soon
+S Fuel is getting low. I need a refuel.
+S I have to refuel before we continue.
+M I'm running on fumes and charm.
+M Need fuel. Preferably without paperwork.
+R I need fuel soon, or somebody will be rescuing me.
+R I have to refuel. Please don't leave without me.
+H She's thirsty again. I need fuel.
+H Fuel stop. And no, I'm not paying for everybody.
+E I looked around too long. I need fuel.
+E I need to refuel, or I'll be living out here.
+
+@ roleplay
+[status] Report status | I ask everybody how they are doing
+S All wings, report your status.
+S Status report. Keep it short.
+M So, who's still in one piece?
+M Talk to me, people. What did I miss?
+R How is everybody? Please check in.
+R Status, please. Tell me if you're hurt.
+H Everybody all right? Anybody lose any cargo?
+H Report in. Good news first, if there is any.
+E How are you all doing out there?
+E Tell me what you see, everyone.
+
+[orders] Ask for orders | I ask Command what to do next
+S Standing by for orders.
+S Command, what's our next objective?
+M So, boss, where's the money?
+M What's the plan? Is there a plan?
+R Who needs us next?
+R I'm free. Where can I help?
+H What's next? And does it pay?
+H Waiting for instructions. The meter is running.
+E Where to now? Somewhere new, I hope.
+E I'm ready for the next horizon.
+
+[smalltalk] Small talk | I make friendly conversation on a quiet flight
+S Quiet out here. I don't trust it.
+S My old sergeant would have hated this silence.
+M Did I ever tell you how I lost my first ship?
+M It's too quiet. Somebody say something incriminating.
+R When this is over, I'm sleeping for a week.
+R You all did well today. I mean it.
+H My back hurts, my seat squeaks, and I love this job.
+H I had a sandwich here somewhere.
+E Look at that. Nobody has ever seen it from here.
+E Do you ever wonder who flew this route first?
+
+[cargo] Cargo aboard | the cargo is loaded and secured
+S Cargo secured. Ready to move.
+S Loading complete. Hatch closed.
+M The goods are aboard. What goods? Exactly.
+M All loaded. Nobody ask what's in the blue one.
+R Supplies are aboard. Somebody is waiting for these.
+R Everything is loaded. Let's get it to them.
+H Loaded, strapped and signed for.
+H Cargo's in. My back is out.
+E The samples are aboard. Please don't open them.
+E All packed. Room for a few souvenirs, too.

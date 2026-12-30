@@ -1,6 +1,7 @@
 // The command screen: everybody in the squad, what they answered to a call for support, who said what
 // to whom, and where those are who chose to share it. Three looks: two show where, the third, Roleplay, leaves every location out. What it shows comes
 // from what players typed, picked or said, never from the game.
+import { pretty } from "/keys.js";
 import { ask } from "/dialog.js";
 import { sample, sampleLoad, sampleLoads } from "./sample.js";
 import { deck, bridge, radar, show } from "./map.js";
@@ -210,9 +211,9 @@ function renderCall(c, rows) {
 /** Private calls: the player's own, and for Command all of them. */
 function links() {
   const l = v.line, end = (n, t) => h("button", { type: "button", class: "k-do", onclick: () => act("line", { call: n, yes: false }) }, t), out = [];
-  if (l && !l.yes) out.push(h("div", { class: "k-link ask" }, h("span", {}, `Command wants to connect you with ${l.with}.`), h("button", { type: "button", class: "k-do", onclick: () => act("line", { call: l.n, yes: true }) }, "Accept"), end(l.n, "Not now")));
-  else if (l) out.push(h("div", { class: `k-link${l.on ? " on" : ""}` }, h("span", {}, l.on ? `Private call with ${l.with}. ${v.talkKey ? `Hold ${v.talkKey} to talk.` : "Set a talk key on the Squad radio page."}` : `Waiting for ${l.with} to accept.`), end(l.n, l.on ? "Hang up" : "Cancel")));
-  for (const x of v.lines ?? []) if (x.n !== l?.n) out.push(h("div", { class: `k-link${x.on ? " on" : ""}` }, h("span", {}, x.on ? `${list(x.names)} are in a private call.` : `Asking ${list(x.names)} to talk.`), end(x.n, "End")));
+  if (l && !l.yes) out.push(h("div", { class: "k-link ask" }, h("span", {}, l.asks ? `${l.with} wants to talk with you directly.` : `Command wants to connect you with ${l.with}.`), h("button", { type: "button", class: "k-do", onclick: () => act("line", { call: l.n, yes: true }) }, "Accept"), end(l.n, "Not now")));
+  else if (l) out.push(h("div", { class: `k-link${l.on ? " on" : ""}` }, h("span", {}, l.on ? `Direct call with ${l.with}. ${v.talkKey ? `Hold ${pretty(v.talkKey)} to talk.` : "Set a talk key on the Squad page, under My calls."}${v.overheard ? " The others hear scraps of it." : ""}` : `Waiting for ${l.with} to accept.`), end(l.n, l.on ? "Hang up" : "Cancel")));
+  for (const x of v.lines ?? []) if (x.n !== l?.n) out.push(h("div", { class: `k-link${x.on ? " on" : ""}` }, h("span", {}, x.on ? `${list(x.names)} talk directly.` : `Asking ${list(x.names)} to talk.`), end(x.n, "End")));
   return out;
 }
 const since = (c) => { const s = Math.max(0, Math.floor((Date.now() - c.atMs) / 1000)); return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)} h`; };
@@ -315,7 +316,7 @@ function render() {
     $("calls").replaceChildren();
     $("empty").replaceChildren(...(v.role === "none"
       ? [h("h2", {}, "No squad session yet"), h("p", {}, "Host or join one on the Squad page. This screen then shows everybody, who asked for support, who comes and who is nearest."), h("div", { class: "row" }, h("a", { class: "btn primary", href: "/org/" }, "Open the Squad page"), h("button", { class: "btn", type: "button", onclick: example }, "See an example"))]
-      : [h("h2", {}, "The host's VerseLink is too old"), h("p", {}, "They need 0.4.212 or newer for this screen. Calls for support still work, on the Squad radio page."), h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: example }, "See an example"))]));
+      : [h("h2", {}, "The host's VerseLink is too old"), h("p", {}, "They need 0.4.212 or newer for this screen. Calls for support still work, on the Squad page."), h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: example }, "See an example"))]));
     return;
   }
   if (sys && !v.pilots.some((p) => p.share?.system === sys) && !v.systems.includes(sys)) sys = "";

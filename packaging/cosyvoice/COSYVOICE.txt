@@ -17,7 +17,7 @@ Steps
        python verselink_cosyvoice.py --model_dir pretrained_models/Fun-CosyVoice3-0.5B
        python verselink_cosyvoice.py --model_dir pretrained_models/CosyVoice-300M-Instruct
      Keep that window open. If it asks for python-multipart, run: pip install python-multipart
-  4. In VerseLink open Squad radio > Voice engine, pick the same model, and press "Test the server".
+  4. In VerseLink open Squad > My character > Voice engine, pick the same model, and press "Test the server".
 
 Good to know
   CosyVoice 3 speaks like the Kokoro voice you picked: VerseLink sends it a sentence from that voice, never a

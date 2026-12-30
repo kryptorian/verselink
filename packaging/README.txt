@@ -8,6 +8,26 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.231
+  The Squad page is new: squad, squad radio and roleplay in one place, in four parts.
+  Talk: your squad as a ring around whoever asks for support. Who comes stands in the inner ring, joined to them; everybody
+  else further out with their answer. Your quick calls with their keys on the left, your answers below, and on the right who
+  hears your voice, a button to hold and talk, and what was said.
+  Calls and keys: pick a call, then press its key or click it on the drawn keyboard. Number pad signs work too, "Give me a
+  ready-made set" fills the free keys, and keys the game often uses are marked. 13 new calls for fighting, flying and roleplay.
+  My character: voice, picture, radio sound and the roleplay cards, which were on the Copilot page.
+  Squad and setup: host or join, who hears you, the Discord bot and your station.
+  Direct calls: once somebody comes to you, or you to them, one of you asks for a direct call with a key or a button. Command
+  isn't needed for it. The other one accepts, and you hear each other live while you hold your talk key.
+  Distant chatter: the rest of the squad hears that two pilots talk, far away, with a word here and there. The host's PC
+  makes the chatter and sends only that, so the full words go to nobody else, but both pilots see that scraps get through.
+  Each player sets how loud it is, down to off, and the host can switch it off for the session.
+  Only Command: talk to the station alone. The squad doesn't hear you; the station's answer is spoken to everybody.
+  Overlay "Squad calls" (was "Support hails"): now also who comes, the direct call, and your quick calls while you hold
+  your talk key.
+  Everybody, the host too, needs 0.4.231 for direct calls without Command, the chatter and Only Command. The relay needs no
+  update.
+
 New in 0.4.229
   Squad command screen, Roleplay look without Performance Mode: the waves move smoothly while somebody speaks. The turning beam and
   the glow of the table took as much of the graphics card as the waves themselves and could hold them up; they now make room

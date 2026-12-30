@@ -75,13 +75,13 @@ pub fn model(id: &str) -> Option<&'static Model> {
     MODELS.iter().find(|m| m.id == id)
 }
 
-enum Engine {
+pub(crate) enum Engine {
     Moonshine(scdash_tts::stt::Moonshine),
     Nemo(scdash_tts::nemo::Nemo),
 }
 
 impl Engine {
-    fn load(m: &Model, runtime: &Path, dir: &Path) -> Result<Self, String> {
+    pub(crate) fn load(m: &Model, runtime: &Path, dir: &Path) -> Result<Self, String> {
         use scdash_tts::nemo::{Kind, Nemo};
         Ok(match m.id {
             "parakeet" => Self::Nemo(Nemo::load(runtime, dir, Kind::Parakeet)?),
@@ -90,7 +90,7 @@ impl Engine {
         })
     }
 
-    fn transcribe(&mut self, audio: &[f32]) -> Result<String, String> {
+    pub(crate) fn transcribe(&mut self, audio: &[f32]) -> Result<String, String> {
         match self {
             Self::Moonshine(m) => m.transcribe(audio),
             Self::Nemo(m) => m.transcribe(audio),

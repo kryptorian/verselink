@@ -1,6 +1,6 @@
 //! The station that listens (ears.rs): it tells the people in the channel, hears those it has told,
 //! and passes on what is said to it. What people say is never logged or saved. The player can have
-//! it shown on the Squad radio page while the bot is there, and the bot tells the people that first.
+//! it shown on the Squad page while the bot is there, and the bot tells the people that first.
 
 use super::*;
 use crate::{

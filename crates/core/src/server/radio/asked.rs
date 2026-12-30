@@ -94,6 +94,11 @@ pub(super) fn message(names: &[String], said: &str) -> Option<String> {
     names.iter().find_map(|n| ears::for_station(n, said))
 }
 
+/// The same with the station's name in front, if it isn't there.
+pub(super) fn with_name(app: &App, said: &str) -> String {
+    if message(&names(app), said).is_some() { said.to_owned() } else { format!("{}, {}", called(app), said.trim()) }
+}
+
 /// Something to pass on to everybody, not only to answer.
 pub(super) fn for_all(message: &str) -> bool {
     message.split_whitespace().count() > 1 && !ears::check(message) && !ears::wants_out(message) && !hail::wants_support(message)
@@ -129,6 +134,17 @@ pub(super) async fn view(app: &App) -> Value {
         return json!({ "by": "host", "name": called(app) });
     }
     json!({ "by": "here", "name": called(app), "no": listening::missing(app) })
+}
+
+/// A squadmate speaks to the station alone. Nobody hears them, so it says if it can't answer.
+pub(super) fn only(app: &St, who: (String, String), sound: Vec<f32>) -> Result<(), String> {
+    let s = app.radio.settings().station;
+    if !(s.on || s.listen) || !here(app) {
+        return Err("The station can't understand voices now.".into());
+    }
+    app.radio.asked.open.lock().unwrap().insert(who.0.clone(), Instant::now() + OPEN);
+    heard(app, who, sound);
+    Ok(())
 }
 
 /// A squadmate's voice on the host's PC, without its effects. `who`: their id in the session and their callsign.

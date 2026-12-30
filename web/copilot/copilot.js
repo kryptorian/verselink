@@ -6,7 +6,6 @@ import { setupAi } from "./ai.js";
 import { setupTeach } from "./teach.js";
 import { setupMusic } from "./playlists.js";
 import { setupKills } from "./kills.js";
-import { setupRoleplay } from "./roleplay.js";
 import { ask } from "/dialog.js";
 
 const $ = (id) => document.getElementById(id);
@@ -27,7 +26,7 @@ const ALERTS = [
   ["cheers", "Cheers: \"another one bites the dust\" when a kill objective counts up, a summary of finished objectives, contracts, payments"],
   ["killWords", "Kill words: praise when you call out a kill, and \"save clip\". Keeps the microphone open while you track a contract"],
 ];
-let messages = [], limits = [], renderKills = null, renderRole = null, onRoleCard = null;
+let messages = [], limits = [], renderKills = null;
 let settings = null;
 // Linux has no built-in speech engine: other texts, and only the app's own recogniser.
 let linux = false;
@@ -81,7 +80,6 @@ function render() {
   }
   if (focus) box.querySelector(`[data-id="${focus}"]`)?.focus();
   renderKills?.();
-  renderRole?.();
   $("limits-reset").hidden = !Object.keys(settings.alerts.limits ?? {}).length;
   renderWords();
   $("voice-show").checked = settings.voiceShow;
@@ -415,10 +413,8 @@ async function main() {
   setupMusic({ api, linux: () => linux });
   setupAi({ api, save, settings: () => settings });
   renderKills = setupKills({ api, save, settings: () => settings });
-  renderRole = setupRoleplay({ api, save, settings: () => settings, onCard: (f) => { onRoleCard = f; } });
 
-  const es = connectTelemetry({ onSay: addLog });
-  es.addEventListener("roleplay", (e) => onRoleCard?.(JSON.parse(e.data)));
+  connectTelemetry({ onSay: addLog });
   setupPttCheck();
   setupVoiceLog();
 }

@@ -2210,7 +2210,7 @@ html.perf *, html.perf *::before, html.perf *::after, html.perf dialog::backdrop
 .ki-words .chip { cursor: pointer; background: none; font: inherit; font-size: 13px; }
 .d-called { margin-top: 8px; font-size: 14px; } .d-called span { flex: 1; }
 
-/* Roleplay (Copilot page) */
+/* Roleplay (Squad page) */
 .rp-tag { margin-top: 16px; } .rp-who { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; } .rp-who .on { background: var(--cyan); border-color: var(--cyan); color: #04121a; text-shadow: none; }
 #rp-lead-box[hidden], #rp-own-box[hidden], #rp-over[hidden] { display: none; }
 .rp-ex { margin: 16px 0; max-width: 560px; } .rp-ex .rk { font-size: 17px; } .rp-ex .rk .rk-say { font-size: 24px; } .rp-ex .rk :is(.rk-why, .rk-tip), .rp-ex .rk-top em { font-size: 16px; }

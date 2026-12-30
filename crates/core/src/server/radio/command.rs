@@ -92,7 +92,8 @@ pub(super) async fn room(app: &St, who: &str) -> Value {
         json!({ "id": p.id, "name": p.name, "host": p.host, "app": p.app, "away": p.away, "voice": p.voice, "share": b.room.shared(&p.key), "control": b.room.control.as_deref() == Some(&p.key) })
     }).collect();
     let (line, lines) = private::view(app, who, commands);
-    let mut v = json!({ "line": line, "lines": lines, "connects": true, "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
+    let pairs: Vec<Value> = private::pairs(app).iter().map(|p| json!([id(&p[0]), id(&p[1])])).collect();
+    let mut v = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": app.radio.settings().app.overheard, "connects": true, "only": true, "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
     if commands {
         let app: Vec<(String, String)> = all.iter().filter(|p| p.app).map(|p| (p.key.clone(), p.name.clone())).collect();
         v["log"] = b.room.log(&app);
@@ -226,9 +227,10 @@ fn cleaned(v: Value) -> Value {
         "answers": rows(&c["answers"], 64).iter().map(|a| json!({ "who": id(&a["who"]), "name": text(&a["name"], 24), "what": text(&a["what"], 10) })).collect::<Vec<_>>(),
     })).collect();
     let line = &v["line"];
-    let line = if line["n"].is_u64() { json!({ "n": line["n"], "with": text(&line["with"], 40), "on": line["on"] == true, "yes": line["yes"] == true }) } else { Value::Null };
+    let line = if line["n"].is_u64() { json!({ "n": line["n"], "with": text(&line["with"], 40), "on": line["on"] == true, "yes": line["yes"] == true, "asks": line["asks"] == true }) } else { Value::Null };
     let lines: Vec<Value> = rows(&v["lines"], 40).iter().map(|l| json!({ "n": l["n"].as_u64(), "names": names(&l["names"]), "on": l["on"] == true })).collect();
-    let mut out = json!({ "line": line, "lines": lines, "connects": v["connects"] == true, "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
+    let pairs: Vec<Value> = rows(&v["pairs"], 40).iter().map(|p| json!([id(&p[0]), id(&p[1])])).collect();
+    let mut out = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": v["overheard"] == true, "connects": v["connects"] == true, "only": v["only"] == true, "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
         "notes": rows(&v["notes"], 60).iter().map(|n| json!({ "n": n["n"].as_u64(), "text": text(&n["text"], 200), "all": n["all"] == true, "atMs": n["atMs"].as_i64() })).collect::<Vec<_>>() });
     if v["log"].is_array() {
         out["heard"] = json!(v["heard"].as_u64());
@@ -296,15 +298,23 @@ pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool)
         return Ok(());
     }
     if act == "connect" {
-        if from != SELF && app.radio.hails.board.lock().unwrap().room.control.as_deref() != Some(from) {
-            return Err("Only the host and the station controller can do that.".into());
-        }
+        let any = from == SELF || app.radio.hails.board.lock().unwrap().room.control.as_deref() == Some(from);
         let all = roster(app).await;
         let find = |k: &str| {
             let p = all.iter().find(|p| p.id == text(k)).ok_or("They aren't here any more.")?;
             if !p.app || p.away { Err(format!("{} isn't in VerseLink now.", p.name)) } else { Ok((p.key.clone(), p.name.clone())) }
         };
-        private::connect(app, find("a")?, find("b")?)?;
+        let (a, b) = (find("a")?, find("b")?);
+        // Two pilots may do it themselves once one of them comes to the other's support.
+        let calls = app.radio.hails.board.lock().unwrap().calls();
+        let helps = |x: &str, y: &str| calls.iter().any(|c| c["done"].is_null() && c["who"] == x && c["answers"].as_array().is_some_and(|l| l.iter().any(|w| w["who"] == y && w["what"] == "coming")));
+        if !any && !(from == a.0 || from == b.0) {
+            return Err("Only the host and the station controller can do that.".into());
+        }
+        if !any && !helps(&a.0, &b.0) && !helps(&b.0, &a.0) {
+            return Err("You can talk directly once one of you is on the way to the other. Before that, Command can connect you.".into());
+        }
+        private::connect(app, a, b, from)?;
         spread(app);
         return Ok(());
     }
@@ -354,6 +364,19 @@ pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool)
 }
 
 // ---------------------------------------------------------------- the player's own position
+
+/// Whom the player can talk with directly: the one who comes to them, or to whom they come. Their own id first.
+pub(super) fn partner(app: &App) -> Option<(String, String)> {
+    let v = app.radio.hails.cmd.now.lock().unwrap();
+    let me = v["me"].as_str()?;
+    let comes = |c: &Value, id: Option<&str>| c["answers"].as_array()?.iter().rev().find(|a| a["what"] == "coming" && id.is_none_or(|i| a["who"] == i))?["who"].as_str().map(str::to_owned);
+    v["calls"].as_array()?.iter().rev().filter(|c| c["done"].is_null()).find_map(|c| if c["who"] == me { comes(c, None) } else { comes(c, Some(me)).and(c["who"].as_str().map(str::to_owned)) }).map(|to| (me.to_owned(), to))
+}
+
+/// The host's VerseLink can do this.
+pub(super) fn knows(app: &App, what: &str) -> bool {
+    app.radio.hails.cmd.now.lock().unwrap()[what] == true
+}
 
 /// The player agreed, in this session.
 pub(in crate::server) fn sharing(app: &App) -> bool {

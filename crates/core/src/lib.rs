@@ -21,6 +21,7 @@ pub mod json;
 pub mod kills;
 pub mod limits;
 pub mod listen;
+pub mod farradio;
 pub mod live;
 pub mod lists;
 pub mod mapper;

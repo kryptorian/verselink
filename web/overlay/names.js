@@ -14,7 +14,7 @@ export const TAGS = {
   marks: ["Quick marks list", "#ffe27a"],
   mapper: ["Streak and mapping alerts", "#7fe08a"],
   radio: ["Radio speakers", "#8fd0ff"],
-  hail: ["Support hails", "#ffb547"],
+  hail: ["Squad calls", "#ffb547"],
   roleplay: ["Roleplay cards", "#ffb08a"],
   alerts: ["Alert ticker", "#f4f7fb"],
 };

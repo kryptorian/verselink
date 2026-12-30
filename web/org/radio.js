@@ -1,24 +1,36 @@
-// Squad radio (experimental): the player's calls, their voice, and their Discord bot.
-// Nothing on this page reads the game.
-import { combo } from "/keys.js";
+// The Squad page's radio: the player's calls and keys, their voice, how it travels, the station and the Discord bot.
+// Talk (talk.js) and the keyboard (calls.js) use what is exported here. Nothing on this page reads the game.
+import { combo, pretty, cap } from "/keys.js";
+export { pretty, cap };
 import { ask } from "/dialog.js";
 
-const $ = (id) => document.getElementById(id);
-const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-let v = null, about = null, channels = null, waiting = null;
+export const $ = (id) => document.getElementById(id);
+export const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+/** What /api/radio said last. */
+export let v = null;
+let about = null, channels = null, waiting = null;
 
-async function api(action, body) {
+export async function api(action, body) {
   const r = await fetch(action ? `/api/radio/${action}` : "/api/radio", body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
   if (r.headers.get("content-type") === "audio/wav") return r.blob();
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || `Error ${r.status}`);
   return d;
 }
-const say = (id, text = "", good = false) => { $(id).textContent = text; $(id).classList.toggle("good", good); };
+let fade = 0;
+export const say = (id, text = "", good = false) => {
+  $(id).textContent = text; $(id).classList.toggle("good", good);
+  if (id === "msg") { clearTimeout(fade); if (text) fade = setTimeout(() => say("msg"), good ? 4000 : 9000); }
+};
+const seen = [];
+/** Runs `f` whenever the page is drawn again. */
+export const onRender = (f) => { seen.push(f); if (v) f(); };
+/** What the server answered to something that another part of the page did. */
+export const took = (x) => { v = x; render(); };
 
 // One change after the other: each starts from what the last one saved.
 let queue = Promise.resolve(), refused = "";
-function put(change, box = "msg") {
+export function put(change, box = "msg") {
   queue = queue.then(async () => {
     const s = structuredClone(v.settings);
     change(s);
@@ -27,7 +39,7 @@ function put(change, box = "msg") {
   });
   return queue;
 }
-const putCall = (id, change) => put((s) => { const c = s.calls.find((c) => c.id === id); if (c) change(c); });
+export const putCall = (id, change) => put((s) => { const c = s.calls.find((c) => c.id === id); if (c) change(c); });
 
 function route() {
   const s = v.settings, on = v.bot?.phase === "on";
@@ -40,7 +52,7 @@ function route() {
   if (s.out === "app") return v.inApp.no ?? "Everybody in your squad session hears your calls in VerseLink. This needs no Discord.";
   if (on) return "Your bot says your calls in the voice channel.";
   if (v.squad.role === "member" && !v.bot) return v.squad.radio ? "Your calls go to the bot of your squad's host." : "The host of your squad session hasn't opened their bot yet.";
-  return "Your bot isn't in a voice channel yet, so calls go nowhere. Set it up on the right, or join the squad session of a friend who has one.";
+  return "Your bot isn't in a voice channel yet, so calls go nowhere. Set it up under Squad and setup, or join the squad session of a friend who has one.";
 }
 
 // Where the station's answers are heard now.
@@ -195,7 +207,7 @@ $("line").onchange = () => { const t = $("line").value; put((s) => { s.look.line
 for (const id of ["share_pic", "mates_pics"]) $(id).onchange = () => { const on = $(id).checked; put((s) => { s[key(id)] = on; }, "pic-msg"); };
 
 let playing = null;
-const hear = (id, button) => listen("hear", { id }, button);
+export const hear = (id, button) => listen("hear", { id }, button);
 async function listen(what, body, button, box = "msg") {
   playing?.pause();
   button.disabled = true;
@@ -209,31 +221,62 @@ async function listen(what, body, button, box = "msg") {
   button.disabled = false;
 }
 
-function setKey(id) {
-  waiting = waiting === id ? null : id;
-  api("hold", { on: waiting !== null }).catch(() => {});
+/** The keys that aren't calls: what they do, and where they are kept. */
+export const SPECIAL = {
+  coming: ["On my way", (s) => [s.hails, "coming"]],
+  hold: ["Hold on", (s) => [s.hails, "hold"]],
+  no: ["Can't come", (s) => [s.hails, "no"]],
+  direct: ["Direct call", (s) => [s.hails, "direct"]],
+  talk: ["Hold to talk", (s) => [s, "talkKey"]],
+  place: ["In ship or on foot", (s) => [s.places, "key"]],
+};
+/** Which key belongs to what: "F5" -> [id, name]. */
+export function taken(s = v.settings) {
+  const out = new Map();
+  for (const c of s.calls) if (c.key) out.set(c.key, [c.id, c.name]);
+  for (const [id, [name, at]] of Object.entries(SPECIAL)) { const [o, k] = at(s); if (o[k]) out.set(o[k], [id, name]); }
+  return out;
+}
+/** Puts a key on a call or on one of the others. Whoever had that key loses it, but not the key to talk. A kind of call that isn't among the player's yet ("k:fuel") joins them. */
+export async function setTo(id, key) {
+  const had = key && taken().get(key), name = (i) => SPECIAL[i]?.[0] ?? v.settings.calls.find((c) => c.id === i)?.name ?? v.kinds.find((k) => `k:${k.id}` === i)?.name ?? "This call";
+  if (had && had[0] === "talk" && id !== "talk") return say("msg", `You hold ${key} to talk. Pick another key.`);
+  await put((s) => {
+    if (had && had[0] !== id) { if (SPECIAL[had[0]]) { const [o, k] = SPECIAL[had[0]][1](s); o[k] = ""; } else s.calls.find((c) => c.id === had[0]).key = ""; }
+    if (SPECIAL[id]) { const [o, k] = SPECIAL[id][1](s); o[k] = key; }
+    else if (`${id}`.startsWith("k:")) s.calls.push({ id: 0, kind: id.slice(2), name: "", words: "ready", key });
+    else { const c = s.calls.find((c) => c.id === id); if (c) c.key = key; }
+  });
+  if (!$("msg").textContent) say("msg", key ? `${name(id)} is on ${pretty(key)} now.${had && had[0] !== id ? ` ${had[1]} has no key any more.` : ""}` : `${name(id)} has no key now.`, true);
+}
+
+let off = 0;
+/** The next key pressed is for this. null: none. */
+export function waitFor(id) {
+  if (waiting === id) return;
+  waiting = id;
+  clearTimeout(off);
+  if (id !== null) off = setTimeout(() => waitFor(null), 20_000);
+  // The old keys rest meanwhile.
+  api("hold", { on: id !== null }).catch(() => {});
   render();
 }
+export const waits = () => waiting;
 addEventListener("keydown", (e) => {
-  if (waiting === null) return;
+  if (waiting === null || e.key === "Tab" || e.key === "Enter" || e.key === " ") return;
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName) && e.target.type !== "checkbox") return;
   e.preventDefault();
-  const id = waiting;
-  const done = (key) => {
-    waiting = null; api("hold", { on: false }).catch(() => {});
-    if (["coming", "hold", "no"].includes(id)) put((s) => { s.hails[id] = key; }, "ha-msg");
-    else if (id === "talk") put((s) => { s.talkKey = key; });
-    else if (id === "place") put((s) => { s.places.key = key; });
-    else putCall(id, (c) => { c.key = key; });
-  };
-  if (e.key === "Escape") return setKey(id);
+  const id = waiting, done = (key) => { waitFor(null); setTo(id, key); };
+  if (e.key === "Escape") return waitFor(null);
   if (e.key === "Backspace" || e.key === "Delete") return done("");
   const k = combo(e);
   if (k) done(k);
 }, true);
+const setKey = (id) => waitFor(waiting === id ? null : id);
 
 const WORDS = { ready: "Ready-made lines", own: "My own lines", ai: "Written by the AI" };
 // The words of a call, or of the station's answer to it (f: the names of its three fields).
-function linesBox(c, f, list, what, ready) {
+export function linesBox(c, f, list, what, ready) {
   const words = make("select", { ariaLabel: `Words for ${what}` });
   for (const [k, t] of Object.entries(WORDS)) if (k !== "ready" || ready) words.add(new Option(t, k));
   words.value = c[f.words];
@@ -266,29 +309,6 @@ function linesBox(c, f, list, what, ready) {
   }
   return { lines, tools };
 }
-function callRow(c) {
-  const name = make("input", { className: "ra-name", value: c.name, maxLength: 40, ariaLabel: "Name of this call" });
-  name.onchange = () => { const t = name.value; putCall(c.id, (x) => { x.name = t; }); };
-  const key = make("button", { type: "button", className: `btn small ra-key${waiting === c.id ? " wait" : ""}`, textContent: waiting === c.id ? "Press a key" : c.key || "Set key", title: "Esc cancels, Backspace takes the key away" });
-  key.setAttribute("aria-label", `Key for ${c.name}: ${c.key || "none"}`);
-  key.onclick = () => setKey(c.id);
-  const listen = make("button", { type: "button", className: "btn small", textContent: "Listen", title: "Hear it here. Nobody else does." });
-  listen.onclick = () => hear(c.id, listen);
-  const send = make("button", { type: "button", className: "btn small", textContent: "Send", disabled: v.settings.out === "me" && !v.desktop });
-  send.onclick = () => api("press", { id: c.id }).then((r) => say("msg", `Said: ${r.said}`, true)).catch((e) => say("msg", e.message));
-
-  const box = linesBox(c, { words: "words", own: "lines", ai: "ai" }, v.examples[c.id] ?? [], c.name, !!c.kind);
-  const tools = box.tools;
-  const answer = v.settings.station.on ? linesBox(c, { words: "reply", own: "replies", ai: "ai_replies" }, v.answers[c.id] ?? [], `the answer to ${c.name}`, true) : null;
-  const gone = make("button", { type: "button", className: "ra-x right", textContent: "Remove" });
-  gone.onclick = () => put((s) => { s.calls = s.calls.filter((x) => x.id !== c.id); });
-  tools.append(gone);
-  const li = make("li", {}, make("div", { className: "ra-top" }, name, key, listen, send), box.lines, tools);
-  if (answer) li.append(make("div", { className: "ra-answer" }, make("span", { className: "tag", textContent: `${v.settings.station.name} answers` }), answer.lines, answer.tools));
-  li.dataset.id = c.id;
-  return li;
-}
-
 function fill(sel, list, value, none) {
   sel.replaceChildren(...(none ? [new Option(none, "")] : []), ...list.map((x) => new Option(x.name ?? x.label, x.id)));
   sel.value = list.some((x) => x.id === value) ? value : none ? "" : sel.value;
@@ -357,12 +377,12 @@ function renderTalk(t) {
   if (phase === "level") { level = t.level; $("talk-level").style.width = `${level * 100}%`; return; }
   $("talk-now").hidden = !s.talkKey;
   $("talk-now").dataset.phase = phase;
-  $("talk-text").textContent = { opening: "Opening your microphone…", open: `Listening on ${t?.mic}. Talk now.`, processing: "Processing…", sent: { me: "Done. Only you heard it.", bot: "Done. Your bot says it in the channel.", host: "Done. Your host's bot says it.", app: "Done. Your squad hears it in VerseLink.", station: "Nobody in a squad hears you yet, so only your station listens.", call: "Only the pilot in your call heard it." }[t?.to], error: t?.why }[phase]
+  $("talk-text").textContent = { opening: "Opening your microphone…", open: `Listening on ${t?.mic}. Talk now.`, processing: "Processing…", sent: { me: "Done. Only you heard it.", bot: "Done. Your bot says it in the channel.", host: "Done. Your host's bot says it.", app: "Done. Your squad hears it in VerseLink.", station: v.only ? "Done. Only your station heard it." : "Nobody in a squad hears you yet, so only your station listens.", call: "Only the pilot in your call heard it." }[t?.to], error: t?.why }[phase]
     ?? (!v.desktop ? "The key works in the VerseLink program, not in a browser." : !v.keys ? "Keys can't be watched on this PC right now." : `Ready. Hold ${s.talkKey} and talk.`);
   if (phase !== "open") $("talk-level").style.width = "0";
   // What the station made of the player's own words. Only here, and gone with the next message.
   const name = v.inApp.station.name, said = t?.heard ? `I understood: “${t.heard}” ` : "";
-  $("talk-heard").textContent = phase !== "sent" ? "" : { yes: `${said}${name} answers.`, no: `${said}To talk to the station, start with “${name}”.`, unclear: "The station understood no words. Speak a little louder or closer to the microphone.", deaf: v.inApp.station.no ?? "The speech recogniser didn't start, so the station can't answer.", host: `If it began with “${name}”, the station answers.` }[t?.station] ?? "";
+  $("talk-heard").textContent = phase !== "sent" ? "" : { yes: `${said}${name} answers.`, no: `${said}To talk to the station, start with “${name}”.`, unclear: "The station understood no words. Speak a little louder or closer to the microphone.", deaf: v.inApp.station.no ?? "The speech recogniser didn't start, so the station can't answer.", host: v.only ? "The station answers." : `If it began with “${name}”, the station answers.` }[t?.station] ?? "";
 }
 
 const MOODS = { calm: "Calm", tactical: "Tactical", urgent: "Urgent", damaged: "Damaged" };
@@ -384,26 +404,10 @@ function renderEngine() {
   else say("en-msg", now ? `${now.error} Kokoro speaks instead.` : "");
 }
 
-// Calls for support: who asks, who comes.
-const HAIL = { coming: "on the way", hold: "hold on", no: "can't come" };
-function hailRow(h) {
-  const b = (text, body, first) => { const e = make("button", { type: "button", className: `btn small${first ? " primary" : ""}`, textContent: text }); e.onclick = () => hail(body, e); return e; };
-  const said = h.answers.filter((a) => !a.me || (h.test && h.mine)), who = `${h.test ? "Test: " : ""}${h.mine ? "Your call for support" : `${h.name} needs support`}`;
-  const notes = h.done ? [{ over: h.mine ? "You ended it." : "They no longer need it.", nobody: "Nobody could come.", gone: "It's over." }[h.done]]
-    : h.mine ? [...said.map((a) => `${a.name} ${a.what === "hold" ? "asks you to hold on" : a.what === "coming" ? "is on the way" : "can't come"}.`), ...(said.length ? [] : ["No answer yet."]),
-      h.spot ? "Your position goes to those who come." : v.settings.hails.spot ? "Type /showlocation in the game chat, so that those who come can find you." : "Your position isn't sent."]
-      : [h.my === "coming" ? (h.where ? "You're on the way. Their position is your waypoint." : "You're on the way. They haven't sent a position yet.") : h.my === "hold" ? "You asked them to hold on." : h.my === "no" ? "You can't come." : h.spot ? "You get their position when you come." : "",
-        ...said.map((a) => `${a.name}: ${HAIL[a.what]}.`)];
-  const li = make("li", { className: h.done ? "done" : h.mine ? "mine" : "" }, make("b", { textContent: who }), make("small", { textContent: new Date(h.atMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }));
-  if (h.words) li.append(make("p", { textContent: `“${h.words}”` }));
-  for (const n of notes) if (n) li.append(make("p", { className: "sub", textContent: n }));
-  if (!h.done) li.append(make("div", { className: "row" }, ...(h.mine ? [b("I'm fine now", { do: "over" })]
-    : [["coming", "On my way"], ["hold", "Hold on"], ["no", "Can't come"]].filter(([k]) => k !== h.my).map(([k, t], i) => b(t, { do: "answer", id: h.id, answer: k }, i === 0 && !h.my))), ...(h.voice && !h.mine ? [b("That's me", { do: "me", id: h.id })] : [])));
-  return li;
-}
-async function hail(body, button) {
+// Calls for support. Talk shows them; here only their settings, and in test mode the answers to one's own.
+export async function hail(body, button) {
   if (button) button.disabled = true;
-  try { v = await api("hail", body); say("ha-msg"); if (body.do === "ask") $("ha-words").value = ""; } catch (e) { say("ha-msg", e.message); }
+  try { v = await api("hail", body); say("ha-msg"); say("msg"); } catch (e) { say(body.do === "test" ? "ha-msg" : "msg", e.message); }
   if (button) button.disabled = false;
   render();
 }
@@ -411,12 +415,8 @@ function renderHails() {
   const { hails } = v.hails, open = hails.filter((h) => !h.done), k = v.settings.hails;
   $("ha-chip").hidden = !open.length;
   $("ha-chip").textContent = `${open.length} open`;
-  // A test is both: the player's own call, and one to answer.
-  $("ha-list").replaceChildren(...hails.flatMap((h) => h.test ? [h, { ...h, mine: false }] : [h]).map(hailRow));
   if (document.activeElement !== $("ha-discord")) $("ha-discord").value = v.settings.discordName;
   $("ha-test").checked = v.hails.test;
-  $("ha-ask").hidden = open.some((h) => h.mine);
-  for (const [id, what] of [["coming", "On my way"], ["hold", "Hold on"], ["no", "Can't come"]]) keyButton($(`ha-${id}`), id, k[id], what);
   $("ha-spot").checked = k.spot;
   if (!$("ha-msg").textContent && !v.canHail) say("ha-msg", "Nobody would hear you yet. Join or host a squad session, or let your bot join a voice channel.");
   else if (v.canHail && $("ha-msg").textContent.startsWith("Nobody would hear")) say("ha-msg");
@@ -433,19 +433,21 @@ function renderInApp() {
   $("ia-station").classList.toggle("ra-warn", !!st.no);
   $("ia-station").classList.toggle("note", !st.no);
   if (document.activeElement !== $("ia-volume")) $("ia-volume").value = a.volume;
+  if (document.activeElement !== $("ia-far")) $("ia-far").value = a.far;
+  $("ia-overheard").checked = a.overheard;
   $("ia-chip").hidden = !!x.no;
   $("ia-chip").textContent = "Ready";
   $("ia-chip").className = "chip safe";
-  $("ia-now").textContent = x.no ?? (v.settings.out === "app" ? "Your calls and your talk key go here now." : "To speak here, pick “My squad, in VerseLink” under “Who hears it”.");
+  $("ia-now").textContent = x.no ?? (v.settings.out === "app" ? "Your calls and your talk key go here now." : "To speak here, pick “My squad, in VerseLink” under “How your calls and your voice travel”.");
   $("ia-mates-box").hidden = !x.mates.length;
   $("ia-mates").replaceChildren(...x.mates.map((n) => {
     const off = muted(n), b = make("button", { type: "button", className: "btn small", textContent: off ? "Unmute" : "Mute", ariaLabel: `${off ? "Unmute" : "Mute"} ${n}` });
     b.onclick = () => put((s) => { s.app.muted = off ? s.app.muted.filter((m) => m.toLowerCase() !== n.toLowerCase()) : [...s.app.muted, n]; }, "ia-msg");
-    return make("li", { className: off ? "bad" : "" }, make("i"), make("span", { textContent: n }), make("small", { textContent: off ? "You don't hear their messages" : "" }), b);
+    return make("li", { className: `mate${off ? " bad" : ""}` }, make("i"), make("span", { textContent: n }), b, ...(off ? [make("small", { textContent: "You don't hear their messages" })] : []));
   }));
 }
-for (const k of ["hear", "bot"]) $(`ia-${k}`).onchange = () => { const on = $(`ia-${k}`).checked; put((s) => { s.app[k] = on; }, "ia-msg"); };
-$("ia-volume").onchange = () => { const n = +$("ia-volume").value; put((s) => { s.app.volume = n; }, "ia-msg"); };
+for (const k of ["hear", "bot", "overheard"]) $(`ia-${k}`).onchange = () => { const on = $(`ia-${k}`).checked; put((s) => { s.app[k] = on; }, "ia-msg"); };
+for (const k of ["volume", "far"]) $(`ia-${k}`).onchange = () => { const n = +$(`ia-${k}`).value; put((s) => { s.app[k] = n; }, "ia-msg"); };
 
 let testing = false;
 function render() {
@@ -482,19 +484,11 @@ function render() {
   renderInApp();
   $("no-voice").hidden = v.voiceReady || (s.out === "squad" && v.squad.role === "member" && !v.bot);
   $("no-keys").hidden = v.keys || !v.desktop;
-  $("no-keys").textContent = "Keys can't be watched on this PC right now, so the calls only work with the Send buttons.";
-  // Not while the player types in the list.
-  if (!$("calls").contains(here) || !["INPUT", "TEXTAREA"].includes(here.tagName)) $("calls").replaceChildren(...s.calls.map(callRow));
-  if (!$("add").options.length) fill($("add"), [{ id: "", name: "One of my own" }, ...v.kinds], "");
-  $("seen").replaceChildren(...(v.seen.length ? v.seen.map((e) => make("li", {},
-    make("span", { textContent: e.text || "Own voice" }), make("small", { textContent: new Date(e.atMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }),
-    make("small", { textContent: `${e.who ? `${e.who}, ` : ""}${{ me: "only you", mic: "through your microphone", squad: "on Discord", host: "through your host's bot", answer: "from the station", relay: "passed on", voice: "on Discord", app: "in VerseLink", "voice app": "in VerseLink", "voice me": "only you", "voice host": "through your host's bot", notice: "told the channel" }[e.how]}` })))
-    : [make("li", { className: "empty", textContent: "No calls yet." })]));
-
+  $("no-keys").textContent = "Keys can't be watched on this PC right now, so the calls only work with a click on Talk.";
   const phase = v.bot?.phase ?? "off";
   $("bot-chip").textContent = { off: v.hasKey ? "Not in a channel" : "Not set up", connecting: "Joining…", on: "In the channel" }[phase];
   $("bot-chip").className = `chip ${phase === "on" ? "safe" : phase === "connecting" ? "info" : ""}`;
-  $("setup").hidden = v.hasKey;
+  $("bot-steps").hidden = v.hasKey;
   $("has-key").hidden = !v.hasKey;
   $("join").textContent = phase === "off" ? "Join the channel" : "Leave the channel";
   $("join").classList.toggle("primary", phase === "off");
@@ -504,11 +498,12 @@ function render() {
     : "The key can't be saved safely on this PC, so VerseLink forgets it when it closes. Anyone who has it controls the bot, so don't share it.";
   if (about) {
     $("bot-name").textContent = `Bot: ${about.name}`;
-    $("invite").href = about.invite;
-    $("invite").hidden = false;
+    $("bot-invite").href = about.invite;
+    $("bot-invite").hidden = false;
     fill($("guild"), about.servers, s.guild, about.servers.length ? "Pick a server" : "Invite it first");
     fill($("channel"), channels ?? [], s.channel, "Pick a channel");
   }
+  for (const f of seen) f();
 }
 
 async function loadBot() {
@@ -544,11 +539,9 @@ $("st-words").onchange = async () => {
   render();
 };
 for (const k of ["name", "role", "voice"]) $(`st-${k}`).onchange = () => part("station", k, $(`st-${k}`).value);
-for (const k of ["coming", "hold", "no"]) $(`ha-${k}`).onclick = () => setKey(k);
 $("ha-spot").onchange = () => part("hails", "spot", $("ha-spot").checked, "ha-msg");
 $("ha-discord").onchange = () => now("discordName", $("ha-discord").value, "ha-msg");
 $("ha-test").onchange = () => hail({ do: "test", on: $("ha-test").checked });
-$("ha-ask").onsubmit = (e) => { e.preventDefault(); hail({ do: "ask", words: $("ha-words").value }, e.submitter); };
 $("talk-key").onclick = () => setKey("talk");
 $("place-key").onclick = () => setKey("place");
 for (const b of $("place").children) b.onclick = () => part("places", "on_foot", b.dataset.foot === "1");
@@ -581,10 +574,6 @@ $("en-try").onclick = async () => {
 };
 $("squad").onchange = () => now("squad", $("squad").checked, "bot-msg");
 for (const b of $("out").children) b.onclick = () => put((s) => { s.out = b.dataset.out; });
-$("add-go").onclick = () => {
-  const kind = $("add").value;
-  put((s) => { s.calls.push({ id: 0, kind, name: "", words: kind ? "ready" : "own" }); }).then(() => $("calls").lastElementChild?.querySelector(kind ? ".ra-key" : "textarea")?.focus());
-};
 $("guild").onchange = () => { const g = $("guild").value; channels = []; put((s) => { s.guild = g; s.channel = ""; }, "bot-msg").then(loadBot); };
 $("channel").onchange = () => now("channel", $("channel").value, "bot-msg");
 $("again").onclick = () => { about = null; loadBot(); };
@@ -610,9 +599,9 @@ $("forget").onclick = async () => {
   render();
 };
 
-const load = () => queue = queue.then(async () => { try { v = await api(); render(); } catch { /* restarting */ } });
+export const load = () => queue = queue.then(async () => { try { v = await api(); render(); } catch { /* restarting */ } });
 let soon = 0;
-const es = new EventSource("/api/stream");
+export const es = new EventSource("/api/stream");
 es.addEventListener("radio", () => { clearTimeout(soon); soon = setTimeout(load, 80); });
 es.addEventListener("radio_talk", (e) => { if (v) { const t = JSON.parse(e.data); if (t.phase !== "level") v.talking = t; renderTalk(t); } });
 // F11 would also switch the browser to full screen.

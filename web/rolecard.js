@@ -1,5 +1,5 @@
 // A roleplay card: what happened, what to say on the radio about it, and how to act it.
-// Used by the overlay and by the example on the Copilot page. rolecard.css is its look.
+// Used by the overlay and by the example on the Squad page. rolecard.css is its look.
 const ICONS = {
   report: '<circle cx="12" cy="10" r="2.2"/><path d="M12 13v8M8 21h8M7.500 14.500a6.400 6.400 0 0 1 0-9M16.500 5.500a6.400 6.400 0 0 1 0 9M4.500 17.500a10.600 10.600 0 0 1 0-15M19.500 2.500a10.600 10.600 0 0 1 0 15"/>',
   support: '<path d="M12 3l9 5v5c0 4-4 7-9 8-5-1-9-4-9-8V8z"/><path d="M12 8v7M8.500 11.500h7"/>',

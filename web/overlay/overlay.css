@@ -295,9 +295,20 @@ html.perf *:not(.talking .bar) { animation-duration: .001s !important; animation
 .hl .hl-name { font-size: 27px; font-weight: 700; line-height: 1.2; }
 .hl .hl-words { margin-top: 4px; font-size: 18px; line-height: 1.35; }
 .hl .hl-note, .hl .hl-who { margin-top: 6px; font-size: 16px; line-height: 1.35; color: #cfdae6; }
-.hl .hl-who { font-weight: 700; color: #ffb547; } .hl .hl-who.coming { color: #5ff0a0; } .hl .hl-who.no { color: #cfdae6; font-weight: 400; }
+.hl .hl-who { font-weight: 700; color: #ffb547; } .hl .hl-who.coming { color: #5ff0a0; } .hl .hl-who.hold { color: #c3a6ff; } .hl .hl-who.no { color: #cfdae6; font-weight: 400; }
 .hl-keys { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 12px; font-size: 15px; }
 .hl-keys span { display: flex; align-items: center; gap: 7px; }
+.hl [hidden] { display: none; }
+.hl-keys .coming, .hl-hex.coming { --c: #5ff0a0; } .hl-keys .hold, .hl-hex.hold { --c: #c3a6ff; } .hl-keys .no, .hl-hex.no { --c: #ff8a80; } .hl-keys .dir, .hl-hex.dir, .hl-card.dir { --c: #ffcf7d; } .hl-keys .ask, .hl-hex.ask { --c: #ffb547; } .hl-keys .rp { --c: #c3a6ff; } .hl-hex.none { --c: #7f95a8; }
+.hl-card.quick { --c: #8fdcff; } .hl-card.quick .hl-keys { display: grid; grid-template-columns: 1fr 1fr; margin: 0; font-size: 17px; }
+.hl-ring, .hl-two { position: relative; height: 150px; margin-top: 10px; } .hl-two { height: 84px; }
+.hl-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.hl-ring :is(ellipse, line) { fill: none; stroke: #2f6f94; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.hl-ring .in { stroke: #5ff0a0; fill: rgba(95, 240, 160, .1); } .hl-ring line.coming { stroke: #5ff0a0; stroke-width: 2.5; } .hl-ring line.hold { stroke: #c3a6ff; stroke-dasharray: 5 5; }
+.hl-hex { position: absolute; display: grid; place-items: center; width: 40px; height: 44px; transform: translate(-50%, -50%); background: var(--c); color: #071018; font: 700 15px var(--sans, inherit); text-shadow: none; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.hl-hex.big { width: 58px; height: 64px; font-size: 20px; }
+.hl-wave { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.rad.far { opacity: .75; }
 .hl-keys kbd { padding: 2px 8px; border: 1px solid var(--c); color: var(--c); font: 700 14px var(--sans, inherit); }
 
 /* Your body and the air around you (bodycards.js) */

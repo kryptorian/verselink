@@ -108,7 +108,7 @@ function stream(handlers) {
 
 function listen(take) {
   const es = new EventSource("/api/stream");
-  for (const kind of ["frame", "say", "speech", "overlaytheme", "nav", "sky", "explored", "marks", "mapper", "roleplay", "radio_speaker", "radio_talk", "hail"]) es.addEventListener(kind, (e) => take(kind, e.data));
+  for (const kind of ["frame", "say", "speech", "overlaytheme", "nav", "sky", "explored", "marks", "mapper", "roleplay", "radio_speaker", "radio_talk", "radio_live", "command", "hail"]) es.addEventListener(kind, (e) => take(kind, e.data));
 }
 
 if (W === "stats") {
@@ -469,7 +469,7 @@ if (W === "stats") {
   const away = () => { box.classList.remove("on"); stopT = setTimeout(() => { small.stop(); big.stop(); }, 500); };
   const show = (m) => {
     clearTimeout(gone); clearTimeout(stopT);
-    const colour = m.bad ? "#ff7a6b" : m.station ? "#ffb547" : "#3fe0ff", image = m.station || q.get("pics") === "0" ? "" : m.look?.image;
+    const colour = m.bad ? "#ff7a6b" : m.far ? "#9fb4c6" : m.station ? "#ffb547" : "#3fe0ff", image = m.station || q.get("pics") === "0" ? "" : m.look?.image;
     box.style.setProperty("--who", colour);
     const use = (has) => {
       wave = has ? small : big;
@@ -481,8 +481,9 @@ if (W === "stats") {
     if (image) pic.src = image.startsWith("data:") ? image : `/api/radio/picture/${image}`;
     use(!!image);
     name.textContent = m.who || "Pilot";
-    role.textContent = m.look?.line || (m.station ? "Station" : "Squad");
-    text.textContent = q.get("words") === "0" && !m.state ? "" : m.text ?? "";
+    box.classList.toggle("far", !!m.far);
+    role.textContent = m.far ? "Far away" : m.look?.line || (m.station ? "Station" : "Squad");
+    text.textContent = m.far ? `Talks with ${m.with}` : q.get("words") === "0" && !m.state ? "" : m.text ?? "";
     text.hidden = !text.textContent;
     box.classList.add("on");
   };
@@ -491,7 +492,7 @@ if (W === "stats") {
     if (m) {
       busy = true;
       show(m);
-      if (m.levels?.length) wave.speakLevels(m.levels, m.step || 40, m.ms); else wave.speak(m.text, m.ms);
+      if (m.levels?.length) wave.speakLevels(m.levels, m.step || 40, m.ms); else if (m.far) wave.speakNow(.25); else wave.speak(m.text, m.ms);
       lineT = setTimeout(next, m.ms + 250);
       return;
     }
@@ -539,60 +540,8 @@ if (W === "stats") {
     if (BOARD) { show(lines[0]); wave.speakNow(0.4); } else loop();
   } else stream({ radio_speaker: speaker, radio_talk: talk });
 } else if (W === "hail") {
-  // Calls for support: who asks, the keys to answer, who comes, and how far it is.
-  const { dist } = await import("../navview.js");
-  const box = el("div", "hl");
-  root.appendChild(box);
-  let now = null, nav = null, back = null, was = "";
-  const card = (h, keys, station) => {
-    const c = el("div", `hl-card${h.mine ? " mine" : ""}${h.done ? " done" : ""}`), p = (cls, t) => { if (t) { const e = el("p", cls); e.textContent = t; c.append(e); } };
-    const g = nav?.guidance, far = g && g.target === `${h.name} needs support` && !g.frames_differ ? dist(g.distance_m) : null;
-    p("hl-top", h.test && h.mine ? "Test: your call" : h.test ? "Test: support requested" : h.mine ? "Your call for support" : h.done ? "Call for support" : h.my === "coming" ? "You're on the way" : "Support requested");
-    if (!h.mine) p("hl-name", h.name);
-    if (!h.done) p("hl-words", h.words);
-    if (h.done) p("hl-note", { over: h.mine ? "Call ended." : "No longer needs support.", nobody: h.mine ? "Nobody can come right now." : "Nobody could come.", gone: "The call is over." }[h.done]);
-    else if (h.mine) {
-      for (const a of h.answers) p(`hl-who ${a.what}`, `${a.name} ${{ coming: "is on the way", hold: "asks you to hold on", no: "can't come" }[a.what]}`);
-      if (!h.answers.length) p("hl-note", "Waiting for an answer…");
-      p("hl-note", h.spot ? "Position sent to those who come" : keys.spot ? "Type /showlocation in chat to show them where you are" : "");
-    } else if (h.my === "coming") p("hl-note", h.where ? (far ? `${far} away. It's your waypoint.` : "Their position is your waypoint.") : "No position from them yet");
-    else if (h.my === "hold") p("hl-note", "You asked them to hold on");
-    if (!h.mine && !h.done && h.my !== "coming") {
-      const row = el("div", "hl-keys"), set = [["coming", "On my way"], ["hold", "Hold on"], ["no", "Can't come"]].filter(([k]) => keys[k] && k !== h.my);
-      for (const [k, t] of set) { const i = el("span"), b = el("kbd"); b.textContent = keys[k]; i.append(b, t); row.append(i); }
-      if (set.length) c.append(row); else p("hl-note", `Say “${station}, on my way” or “${station}, hold on”`);
-    }
-    return c;
-  };
-  const draw = () => {
-    // Whoever can't come isn't asked any more.
-    const list = (now?.hails ?? []).flatMap((h) => h.test ? [h, { ...h, mine: false }] : [h]).filter((h) => h.mine || h.my !== "no").slice(-3).reverse(), key = JSON.stringify([list.map((h) => ({ ...h, where: h.where?.n })), now?.keys, nav?.guidance?.target, Math.round((nav?.guidance?.distance_m ?? 0) / 10)]);
-    if (key === was) return;
-    was = key;
-    box.replaceChildren(...list.map((h) => card(h, now.keys, now.station)));
-    box.classList.toggle("on", !!list.length);
-  };
-  const EXAMPLE = [{ id: 1, name: "Viper", words: "Engine is dead, I'm on Daymar", mine: false, my: null, spot: true, answers: [], done: null }];
-  const show = (v) => {
-    clearTimeout(back);
-    if (!v.demo) { now = v; draw(); return; }
-    const real = now;
-    now = { ...v, hails: EXAMPLE }; draw();
-    back = setTimeout(() => { now = real; draw(); }, 8000);
-  };
-  const load = () => fetch("/api/radio").then((r) => r.json()).then((v) => v.hails).catch(() => null);
-  if (q.get("preview") === "1") {
-    const set = await load() ?? { keys: {}, station: "Command" };
-    const looks = [EXAMPLE[0], { ...EXAMPLE[0], my: "coming", where: { n: 1 } }, { id: 2, name: "You", mine: true, words: "", spot: false, answers: [{ name: "Raven", what: "coming" }, { name: "Odin", what: "hold" }], done: null }];
-    let i = 0;
-    const next = () => { now = { ...set, hails: [looks[i++ % looks.length]] }; draw(); };
-    next(); if (!BOARD) setInterval(next, 4000);
-  } else {
-    stream({ hail: show, nav: (d) => { nav = d; draw(); } });
-    nav = await fetch("/api/nav").then((r) => r.json()).catch(() => null);
-    const v = await load();
-    if (v && !now) show(v);
-  }
+  const { mountSquad } = await import("./squad.js");
+  await mountSquad({ el, root, stream, keys: q.get("keys") ?? "", preview: q.get("preview") === "1", still: BOARD, gap: FX === "full" ? 33 : 80 });
 } else if (W === "terrain") {
   // The ground rises under your ship while you fly low.
   const { mountFlyover } = await import("./flyover.js");

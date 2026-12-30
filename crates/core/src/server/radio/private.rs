@@ -1,10 +1,12 @@
 //! A private call between two squadmates: Command connects them, both accept, and from then on each hears
 //! the other live while they hold their talk key, and nobody else does. The voice goes through the squad session
 //! (and the relay, if there is one), never straight from PC to PC, so nobody learns anybody's address.
-//! The host's PC passes it on without playing, showing or keeping it. Nothing here reads the game.
+//! The host's PC passes it on without playing, showing or keeping it. The rest of the squad may hear it as radio
+//! chatter from far away with a few words in it (farradio.rs), made on the host's PC, so that the full words go to
+//! nobody else. Nothing here reads the game.
 
 use super::*;
-use crate::{hail::SELF, live, squad::{LookError, RadioLink}};
+use crate::{farradio::{chatter, Overheard}, hail::SELF, live, radiofx::TALK_RATE, squad::{LookError, RadioLink}};
 
 /// Without an answer the question goes away, and a call that nobody speaks in ends.
 const ASKED: Duration = Duration::from_secs(45);
@@ -15,11 +17,15 @@ struct End {
     key: String,
     name: String,
     yes: bool,
+    /// What the others will hear of them.
+    said: Overheard,
 }
 
 struct Link {
     n: u64,
     ends: [End; 2],
+    /// One of the two asked for it themselves.
+    by: Option<usize>,
     /// When it was asked, and then when somebody last spoke.
     at: std::time::Instant,
 }
@@ -62,13 +68,18 @@ pub struct Heard {
 /// For one player's screen, and for whoever speaks for Command.
 pub(super) fn view(app: &App, who: &str, commands: bool) -> (Value, Value) {
     let c = app.radio.private.all.lock().unwrap();
-    let mine = c.1.iter().find_map(|l| l.of(who).map(|i| json!({ "n": l.n, "with": l.ends[1 - i].name, "on": l.on(), "yes": l.ends[i].yes })));
+    let mine = c.1.iter().find_map(|l| l.of(who).map(|i| json!({ "n": l.n, "with": l.ends[1 - i].name, "on": l.on(), "yes": l.ends[i].yes, "asks": l.by == Some(1 - i) })));
     let all: Vec<Value> = c.1.iter().map(|l| json!({ "n": l.n, "names": [l.ends[0].name, l.ends[1].name], "on": l.on() })).collect();
     (json!(mine), if commands { json!(all) } else { Value::Null })
 }
 
-/// Command connects two pilots of the session.
-pub(super) fn connect(app: &App, a: (String, String), b: (String, String)) -> Result<(), String> {
+/// Who is in a call with whom, for everybody's screen.
+pub(super) fn pairs(app: &App) -> Vec<[String; 2]> {
+    app.radio.private.all.lock().unwrap().1.iter().filter(|l| l.on()).map(|l| [l.ends[0].key.clone(), l.ends[1].key.clone()]).collect()
+}
+
+/// Two pilots of the session are asked to talk with each other. `by`: the one of them who asks has accepted with that.
+pub(super) fn connect(app: &App, a: (String, String), b: (String, String), by: &str) -> Result<(), String> {
     if a.0 == b.0 {
         return Err("Pick two different pilots.".into());
     }
@@ -80,7 +91,9 @@ pub(super) fn connect(app: &App, a: (String, String), b: (String, String)) -> Re
     }
     c.0 += 1;
     let n = c.0;
-    c.1.push(Link { n, ends: [a, b].map(|(key, name)| End { key, name, yes: false }), at: std::time::Instant::now() });
+    let by_key = by;
+    let by = [&a.0, &b.0].iter().position(|k| *k == by);
+    c.1.push(Link { n, by, ends: [a, b].map(|(key, name)| End { yes: key == by_key, key, name, said: Default::default() }), at: std::time::Instant::now() });
     Ok(())
 }
 
@@ -118,19 +131,98 @@ pub(super) fn left(app: &St) {
 }
 
 /// On the host's PC: a piece of somebody's voice goes to the one they are in a call with, and to nobody else.
-fn pass(app: &App, from: &str, b: Vec<u8>) -> bool {
-    let to = {
+/// The others get only what `chatter` leaves of it.
+fn pass(app: &St, from: &str, b: Vec<u8>) -> bool {
+    let all = app.radio.settings().app.overheard;
+    let (to, far) = {
         let mut c = app.radio.private.all.lock().unwrap();
         let Some((l, i)) = c.1.iter_mut().filter(|l| l.on()).find_map(|l| l.of(from).map(|i| (l, i))) else { return false };
         l.at = std::time::Instant::now();
-        l.ends[1 - i].key.clone()
+        let far = if all { l.ends[i].said.take(&b).map(|s| (s, [&l.ends[i], &l.ends[1 - i]].map(|e| (e.key.clone(), e.name.clone())))) } else { None };
+        (l.ends[1 - i].key.clone(), far)
     };
+    if let Some((voice, [who, with])) = far {
+        let app = app.clone();
+        tokio::spawn(async move { overheard(&app, voice, who, with).await });
+    }
     if to == SELF {
         hear(app, &b);
     } else {
         app.radio.squad_voice.lock().unwrap().live(&to, b);
     }
     true
+}
+
+/// The rest of the squad hears that these two talk, and a few words of it.
+async fn overheard(app: &St, voice: Vec<f32>, who: (String, String), with: (String, String)) {
+    let Ok(sound) = tokio::task::spawn_blocking(move || chatter(&voice)).await else { return };
+    let (own, handle) = match &*app.squad.lock().await {
+        Squad::Host(h) => (h.self_id.clone(), h.state().members.into_iter().find(|m| if who.0 == SELF { m.is_host } else { m.id == who.0 }).map(|m| m.handle).unwrap_or_default()),
+        _ => return,
+    };
+    if who.0 != SELF && with.0 != SELF && !app.radio.settings().app.muted(&handle) {
+        far(app, &who.1, &with.1, sound.clone());
+    }
+    let id = |k: &str| if k == SELF { own.clone() } else { k.to_owned() };
+    let look = faces::known(app, &who.1);
+    let long = seconds(&sound, TALK_RATE).as_millis() as u64;
+    faces::tell(app, &who.1, &look, json!({
+        "far": true, "with": with.1, "not": [id(&who.0), id(&with.0)], "by": handle, "station": false, "text": "", "ms": long, "after": 0, "step": 40, "levels": [], "clip": inapp::in_line(&sound, TALK_RATE),
+    }));
+}
+
+/// The same on a squadmate's PC, as the host sent it.
+pub(super) fn arrived(app: &St, who: &str, v: &Value) {
+    let s = app.radio.settings();
+    if s.app.muted(v["by"].as_str().unwrap_or("")) {
+        return;
+    }
+    if let Some((sound, rate)) = inapp::opened(v) {
+        far(app, who, &crate::radio::tidy(v["with"].as_str().unwrap_or(""), 40), if rate == TALK_RATE { sound } else { crate::listen::to_16k(&sound, rate, 1) });
+    }
+}
+
+/// Two others are heard far away. It never holds up a call or the station: it has its own way to the ears.
+fn far(app: &St, who: &str, with: &str, sound: Vec<f32>) {
+    let s = app.radio.settings().app;
+    // In a call of their own the player hears only that.
+    if !s.hear || s.far <= 0.0 || app.radio.private.now.lock().unwrap()["on"] == true {
+        return;
+    }
+    let win = TALK_RATE as usize / 25;
+    let levels: Vec<f64> = sound.chunks(win).map(|w| height((w.iter().map(|x| x * x).sum::<f32>() / w.len() as f32).sqrt() * 0.6)).collect();
+    faces::show(app, who, &faces::known(app, who), json!({ "station": false, "far": true, "with": with, "text": "", "ms": seconds(&sound, TALK_RATE).as_millis() as u64, "after": 0, "step": 40, "levels": levels }));
+    note(app, who, with, "far");
+    changed(app);
+    let k = (s.far * s.volume) as f32;
+    let app = app.clone();
+    tokio::spawn(async move {
+        // The player keeps only two seconds waiting, so it goes there bit by bit.
+        let bits: Vec<&[f32]> = sound.chunks(TALK_RATE as usize / 2).collect();
+        let n = bits.len();
+        for (i, b) in bits.into_iter().enumerate() {
+            if app.radio.private.now.lock().unwrap()["on"] == true {
+                break;
+            }
+            app.radio.private.play(Heard { sound: b.iter().map(|x| x * k).collect(), last: i + 1 == n });
+            if i > 0 {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+        }
+    });
+}
+
+impl Calls {
+    fn play(&self, h: Heard) {
+        let mut q = self.heard.lock().unwrap();
+        q.push_back(h);
+        // Nobody plays it (a browser without the program): it must not pile up.
+        while q.len() > 100 {
+            q.pop_front();
+        }
+        drop(q);
+        self.news.notify_one();
+    }
 }
 
 pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnLive {
@@ -150,19 +242,12 @@ fn hear(app: &App, b: &[u8]) {
     app.hub.send("radio_live", &json!({ "who": with, "on": !last, "level": height(rms) }));
     let k = app.radio.settings().app.volume as f32;
     sound.iter_mut().for_each(|x| *x *= k);
-    let mut q = p.heard.lock().unwrap();
-    q.push_back(Heard { sound, last });
-    // Nobody plays it (a browser without the program): it must not pile up.
-    while q.len() > 100 {
-        q.pop_front();
-    }
-    drop(q);
-    p.news.notify_one();
+    p.play(Heard { sound, last });
 }
 
 /// The player's own call as the host tells it. What changed is said to the player alone.
 pub(super) fn follow(app: &St, line: &Value) {
-    let line = if line["n"].is_u64() { json!({ "n": line["n"], "with": crate::radio::tidy(line["with"].as_str().unwrap_or(""), 40), "on": line["on"] == true, "yes": line["yes"] == true }) } else { Value::Null };
+    let line = if line["n"].is_u64() { json!({ "n": line["n"], "with": crate::radio::tidy(line["with"].as_str().unwrap_or(""), 40), "on": line["on"] == true, "yes": line["yes"] == true, "asks": line["asks"] == true }) } else { Value::Null };
     let was = std::mem::replace(&mut *app.radio.private.now.lock().unwrap(), line.clone());
     if was == line {
         return;
@@ -180,11 +265,12 @@ pub(super) fn follow(app: &St, line: &Value) {
     }
     let s = app.radio.settings();
     if line["n"].is_u64() && !same && line["yes"] != true {
-        let how = if s.hails.coming.is_empty() { "Accept on the command screen.".to_owned() } else { format!("Press {} to accept.", s.hails.coming.replace('+', " ")) };
-        app.hub.say(&format!("Command wants to connect you with {}. {how}", name(&line)), "voice");
+        let how = if s.hails.coming.is_empty() { "Accept on the Squad page.".to_owned() } else { format!("Press {} to accept.", s.hails.coming.replace('+', " ")) };
+        let who = name(&line);
+        app.hub.say(&if line["asks"] == true { format!("{who} wants to talk with you directly. {how}") } else { format!("Command wants to connect you with {who}. {how}") }, "voice");
     }
     if line["on"] == true && !(same && was["on"] == true) {
-        let how = if s.talk_key.is_empty() { "Set a talk key on the Squad radio page to speak.".to_owned() } else { format!("Hold {} to talk.", s.talk_key.replace('+', " ")) };
+        let how = if s.talk_key.is_empty() { "Set a talk key on the Squad page to speak.".to_owned() } else { format!("Hold {} to talk.", s.talk_key.replace('+', " ")) };
         app.hub.say(&format!("You're connected with {}. {how}", name(&line)), "voice");
         listen(app, line["n"].as_u64().unwrap_or(0));
     }
@@ -236,6 +322,16 @@ pub(super) async fn key(app: &St, r: crate::hail::Reply) -> Result<bool, String>
     Ok(true)
 }
 
+/// The key for direct calls: accepts one, hangs up, or asks the one who comes, or whom the player comes to.
+pub(super) async fn direct(app: &St) -> Result<(), String> {
+    let l = app.radio.private.now.lock().unwrap().clone();
+    if l["n"].is_u64() {
+        return hails::act(app, json!({ "do": "line", "n": l["n"], "yes": l["yes"] != true })).await;
+    }
+    let (me, to) = command::partner(app).ok_or("Nobody to talk with directly yet. Somebody has to ask for support and somebody has to come.")?;
+    hails::act(app, json!({ "do": "connect", "a": me, "b": to })).await
+}
+
 /// The talk key went down: in a call, what comes now goes to the other alone, and no message is made of it.
 pub(super) fn talk_begins(app: &St) {
     let n = { let l = app.radio.private.now.lock().unwrap(); if l["on"] != true { return } l["n"].as_u64().unwrap_or(0) };
@@ -283,7 +379,7 @@ pub(super) fn talk_ends(app: &App) -> bool {
 }
 
 impl Running {
-    /// The next piece of the other's voice in a private call. Waits for it.
+    /// The next piece of the other's voice in a private call, or of two others far away. Waits for it.
     pub async fn radio_call_sound(&self) -> Heard {
         let p = &self.app.radio.private;
         loop {

@@ -503,6 +503,15 @@ fn reply_to(who: &str, me: &str, message: &str, open: bool, reach: bool) -> (Str
 /// The player held their talk key: are they talking to the station? It understands them on this PC, and keeps nothing.
 /// `after`: their own words are still played here for that long.
 pub(super) fn spoken(app: &St, sound: Vec<f32>, after: Duration) {
+    words_of(app, sound, after, false);
+}
+
+/// The player spoke to the station alone, so it needs no name.
+pub(super) fn spoken_to(app: &St, sound: Vec<f32>) {
+    words_of(app, sound, Duration::ZERO, true);
+}
+
+fn words_of(app: &St, sound: Vec<f32>, after: Duration, named: bool) {
     let app = app.clone();
     tokio::spawn(async move {
         if !app.listen.ready() {
@@ -517,6 +526,7 @@ pub(super) fn spoken(app: &St, sound: Vec<f32>, after: Duration) {
             _ => return asked::was(&app, "", "deaf"),
         };
         asked::understood(&app);
+        let t = if named { asked::with_name(&app, &t) } else { t };
         understood(&app, &t, after.saturating_sub(since.elapsed())).await;
     });
 }

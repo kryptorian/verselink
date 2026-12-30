@@ -27,6 +27,8 @@ pub struct Kind {
     pub id: &'static str,
     pub name: &'static str,
     pub means: &'static str,
+    /// fight, answers, flight or roleplay.
+    pub group: &'static str,
     lines: Vec<(char, &'static str)>,
 }
 
@@ -34,10 +36,13 @@ pub fn kinds() -> &'static [Kind] {
     static K: std::sync::OnceLock<Vec<Kind>> = std::sync::OnceLock::new();
     K.get_or_init(|| {
         let mut out: Vec<Kind> = Vec::new();
+        let mut group = "";
         for l in LINES.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-            if let Some((id, rest)) = l.strip_prefix('[').and_then(|l| l.split_once(']')) {
+            if let Some(g) = l.strip_prefix('@') {
+                group = g.trim();
+            } else if let Some((id, rest)) = l.strip_prefix('[').and_then(|l| l.split_once(']')) {
                 let (name, means) = rest.split_once('|').unwrap_or((rest, rest));
-                out.push(Kind { id, name: name.trim(), means: means.trim(), lines: Vec::new() });
+                out.push(Kind { id, name: name.trim(), means: means.trim(), group, lines: Vec::new() });
             } else if let (Some(k), Some(who)) = (out.last_mut(), l.chars().next()) {
                 k.lines.push((who, l[who.len_utf8()..].trim()));
             }
@@ -96,13 +101,17 @@ pub struct InApp {
     /// Also what the bot says on Discord: for a player who isn't in the channel. Not chosen: whoever talks in VerseLink hears it.
     pub bot: Option<bool>,
     pub volume: f64,
+    /// How loud two others are who talk with each other directly, as chatter far away. 0: not at all.
+    pub far: f64,
+    /// In the session this player hosts, the others hear a direct call as such chatter.
+    pub overheard: bool,
     /// Squadmates who aren't played here, by their name in the session.
     pub muted: Vec<String>,
 }
 
 impl Default for InApp {
     fn default() -> Self {
-        Self { hear: true, bot: None, volume: 0.8, muted: Vec::new() }
+        Self { hear: true, bot: None, volume: 0.8, far: 0.45, overheard: true, muted: Vec::new() }
     }
 }
 
@@ -128,6 +137,8 @@ pub struct Call {
     pub id: u32,
     pub name: String,
     pub key: String,
+    /// Not among the quick calls on the Squad page and the overlay.
+    pub hidden: bool,
     /// A ready-made call, or "" for one of the player's own.
     pub kind: String,
     pub words: Words,
@@ -193,13 +204,15 @@ pub struct Hails {
     pub coming: String,
     pub hold: String,
     pub no: String,
+    /// Accepts a direct call, asks for one, or hangs up.
+    pub direct: String,
     /// While the player's own call is open, a /showlocation they type goes to those who come.
     pub spot: bool,
 }
 
 impl Default for Hails {
     fn default() -> Self {
-        Self { coming: String::new(), hold: String::new(), no: String::new(), spot: true }
+        Self { coming: String::new(), hold: String::new(), no: String::new(), direct: String::new(), spot: true }
     }
 }
 
@@ -350,6 +363,7 @@ impl Settings {
             return Err("Pick a server and a voice channel from the lists.".into());
         }
         self.app.volume = if self.app.volume.is_finite() { self.app.volume.clamp(0.05, 1.0) } else { 0.8 };
+        self.app.far = if self.app.far.is_finite() { self.app.far.clamp(0.0, 1.0) } else { 0.45 };
         self.app.muted = self.app.muted.iter().map(|m| crate::org::clip(m, 40)).filter(|m| !m.is_empty()).take(100).collect();
         self.places = self.places.cleaned();
         self.look = self.look.cleaned();
@@ -459,9 +473,9 @@ impl Settings {
     /// One press of a call, ready to be spoken.
     pub fn sent(&self, c: &Call, line: &str) -> Result<Sent, String> {
         let mood = match c.kind.as_str() {
-            "attack" | "support" | "break" => Emotion::Urgent,
+            "attack" | "support" | "break" | "contact" => Emotion::Urgent,
             "medic" => Emotion::Damaged,
-            "clear" | "home" | "hello" | "nice" => Emotion::Calm,
+            "clear" | "home" | "hello" | "nice" | "thanks" | "takeoff" | "landing" | "smalltalk" | "cargo" => Emotion::Calm,
             _ => Emotion::Tactical,
         };
         let how = self.how(c, line, mood);
@@ -632,6 +646,9 @@ pub struct Sent {
     /// A voice without its effects yet: the host's station understands it, and the host adds them.
     #[serde(default)]
     pub raw: bool,
+    /// Such a voice is for the host's station alone: nobody else hears it, and it needs no name at the start.
+    #[serde(default)]
+    pub only: bool,
 }
 
 impl Sent {
@@ -704,7 +721,7 @@ mod tests {
     /// Telemetry must never reach a call (SDK licence §5): neither file may even look at the game.
     #[test]
     fn calls_cannot_see_the_game() {
-        for src in [include_str!("radio.rs"), include_str!("server/radio.rs"), include_str!("discord_voice.rs"), include_str!("ears.rs"), include_str!("expressive.rs"), include_str!("radiofx.rs"), include_str!("shipsound.rs"), include_str!("server/radio/listening.rs"), include_str!("server/radio/hails.rs"), include_str!("hail.rs")] {
+        for src in [include_str!("radio.rs"), include_str!("server/radio.rs"), include_str!("discord_voice.rs"), include_str!("ears.rs"), include_str!("expressive.rs"), include_str!("radiofx.rs"), include_str!("shipsound.rs"), include_str!("server/radio/listening.rs"), include_str!("server/radio/hails.rs"), include_str!("hail.rs"), include_str!("farradio.rs"), include_str!("server/radio/private.rs")] {
             let code = src.split("#[cfg(test)]").next().unwrap();
             for word in ["last_frame", "\"frame\"", "/vehicle", "/actor", "subscribe()", "app.nav", "app.source", "recap", "tray_lines"] {
                 assert!(!code.contains(word), "{word}");

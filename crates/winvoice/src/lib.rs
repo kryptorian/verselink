@@ -148,6 +148,11 @@ fn vk_of(key: &str) -> Option<u32> {
         return vk_of(d);
     }
     Some(match key {
+        "numpadmultiply" => 0x6A,
+        "numpadadd" => 0x6B,
+        "numpadsubtract" => 0x6D,
+        "numpaddecimal" => 0x6E,
+        "numpaddivide" => 0x6F,
         "mousemiddle" | "mouse3" => 0x04,
         "mouse4" | "xbutton1" => 0x05,
         "mouse5" | "xbutton2" => 0x06,
@@ -691,6 +696,7 @@ mod tests {
         assert_eq!(KeySpec::parse("Ctrl+Shift+V"), Some(KeySpec { vk: 0x56, ctrl: true, shift: true, alt: false }));
         assert_eq!(KeySpec::parse("Mouse5").map(|k| k.vk), Some(0x06));
         assert_eq!(KeySpec::parse("Numpad0").map(|k| k.vk), Some(0x60));
+        assert_eq!(KeySpec::parse("Ctrl+NumpadAdd").map(|k| k.vk), Some(0x6B));
         assert_eq!(KeySpec::parse("Digit7").map(|k| k.vk), Some(0x37));
         assert_eq!(KeySpec::parse("F25"), None);
         assert_eq!(KeySpec::parse("F9+F10"), None);

@@ -1,5 +1,5 @@
 //! Keeps the player's microphone and their radio calls going into the virtual cable while the
-//! player has that switched on (Squad radio page), and says on the page how it is doing.
+//! player has that switched on (Squad page), and says on the page how it is doing.
 //! Only `Running::radio_over_mic` is ever added to the microphone: calls the player triggered.
 
 use std::{

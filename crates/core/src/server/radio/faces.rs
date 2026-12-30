@@ -149,6 +149,11 @@ pub(in crate::server) fn follow(app: &St, id: String, link: RadioLink) {
                         if who.is_empty() || (v["station"] != true && who.eq_ignore_ascii_case(&me)) {
                             continue;
                         }
+                        // Two others talk with each other, far away.
+                        if v["far"] == true {
+                            private::arrived(&app, &who, &v);
+                            continue;
+                        }
                         let look: Look = serde_json::from_value(v["look"].clone()).unwrap_or_default();
                         let levels: Vec<f64> = v["levels"].as_array().into_iter().flatten().take(3000).filter_map(Value::as_f64).map(|x| x.clamp(0.0, 1.0)).collect();
                         let shown = json!({
