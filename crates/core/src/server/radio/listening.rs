@@ -114,6 +114,12 @@ pub(super) fn people(app: &App) -> usize {
     app.radio.hearing.lock().unwrap().people.len()
 }
 
+/// The people the station hears now, with Discord's number.
+pub(super) fn heard_people(app: &App) -> Vec<(u64, String)> {
+    let (h, out) = (app.radio.hearing.lock().unwrap(), app.radio.unheard.lock().unwrap());
+    h.people.iter().filter(|p| h.told.contains(&p.id) && !out.contains(&p.id)).map(|p| (p.id, p.name.clone())).collect()
+}
+
 /// The people the station hears now, by name.
 pub(super) fn heard_names(app: &App) -> Vec<String> {
     let (h, out) = (app.radio.hearing.lock().unwrap(), app.radio.unheard.lock().unwrap());
@@ -364,9 +370,11 @@ impl Desk {
             // Somebody needs support, or answers a call for it.
             let app = self.app.clone();
             let (me, m) = (&*self, message.as_str());
-            if let Some(line) = hails::told(&app, &p, m, |n| async move { me.relay(&n, m).await }).await {
+            if let Some((line, steps)) = hails::told(&app, &p, m, |n| async move { me.relay(&n, m).await }).await {
                 self.became(who, "hail", Some(&words));
-                if let Err(e) = self.say(&line, "relay").await {
+                let r = self.say(&line, "relay").await;
+                hails::voiced(&app, steps, if r.is_ok() { crate::command::Voice::Said } else { crate::command::Voice::Failed });
+                if let Err(e) = r {
                     println!("[radio] the station couldn't speak: {e}");
                 }
                 return;

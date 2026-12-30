@@ -151,7 +151,10 @@ pub(in crate::server) fn follow(app: &St, id: String, link: RadioLink) {
                         }));
                     }
                 }
-                Err(LookError::Never) => break,
+                Err(LookError::Never) => {
+                    hails::left(&app);
+                    break;
+                }
                 Err(LookError::Later) => {
                     drop(app);
                     tokio::time::sleep(EVERY).await;

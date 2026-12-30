@@ -1,0 +1,499 @@
+//! The command screen (web/command) at work: everybody in the session with what they answered and
+//! where they are, if they agreed to share that, and what Command says. The PC that hosts the session
+//! keeps it (command.rs); squadmates get their part along with the calls for support.
+//!
+//! Everybody in the session sees the calls and the shared positions. Only the host, and the one
+//! squadmate they put at the station, see who said what to whom, and can speak for Command.
+//! Positions come only from the player's own /showlocation line, after they agreed on this PC.
+//! Nothing here reads the game.
+
+use super::*;
+use crate::{
+    hail::SELF,
+    nav::Pos,
+};
+
+/// This PC's side of it.
+#[derive(Default)]
+pub(in crate::server) struct Local {
+    /// The player agreed for this session: their star system, and the planet or moon they picked.
+    yes: std::sync::Mutex<Option<(String, String)>>,
+    /// As this player sees it, from the host's or from this PC's own.
+    now: std::sync::Mutex<Value>,
+    /// One at a time, so that the newest is what stays.
+    turn: Mutex<()>,
+    /// What squadmates have been told of last.
+    told: std::sync::Mutex<Value>,
+    /// The newest line of Command that this player was told.
+    noted: std::sync::Mutex<Option<u64>>,
+    load: std::sync::Mutex<Option<crate::pcload::Meter>>,
+}
+
+/// Somebody the calls can be about: known here by `key`, to others by `id`.
+struct Pilot {
+    key: String,
+    id: String,
+    name: String,
+    host: bool,
+    app: bool,
+    away: bool,
+    /// None: the station doesn't listen, so nobody knows.
+    voice: Option<bool>,
+}
+
+/// Everybody in the session, and those who are only in the voice channel.
+async fn roster(app: &St) -> Vec<Pilot> {
+    let (own, listens) = (hails::own_name(app), hails::hears(app));
+    let discord = app.radio.settings().discord_name;
+    let mut heard = if listens { listening::heard_people(app) } else { vec![] };
+    let mut here = |names: &[&str]| {
+        let at = heard.iter().position(|h| names.iter().any(|n| hails::same(n, &h.1)));
+        at.map(|i| heard.remove(i));
+        listens.then_some(at.is_some())
+    };
+    let mut out = Vec::new();
+    match &*app.squad.lock().await {
+        Squad::Host(h) => {
+            let names = app.radio.hails.names.lock().unwrap();
+            for m in h.state().members {
+                let known = names.get(&m.id);
+                let name = if m.is_host { own.clone() } else { known.map(|k| k[0].clone()).unwrap_or_default() };
+                let name = if name.is_empty() { m.handle.clone() } else { name };
+                let in_discord = if m.is_host { discord.as_str() } else { known.map_or("", |k| k[1].as_str()) };
+                let voice = here(&[&name, &m.handle, in_discord]);
+                out.push(Pilot { key: if m.is_host { SELF.into() } else { m.id.clone() }, id: m.id, name, host: m.is_host, app: true, away: m.away && !m.is_host, voice });
+            }
+        }
+        _ => {
+            let voice = here(&[&own, &discord]);
+            out.push(Pilot { key: SELF.into(), id: SELF.into(), name: if own.is_empty() { "You".into() } else { own }, host: true, app: true, away: false, voice });
+        }
+    }
+    for (i, (id, name)) in heard.into_iter().enumerate() {
+        out.push(Pilot { key: format!("d:{id}"), id: format!("v{}", i + 1), name, host: false, app: false, away: false, voice: Some(true) });
+    }
+    out
+}
+
+/// All that this player may see of it.
+pub(super) async fn room(app: &St, who: &str) -> Value {
+    let all = roster(app).await;
+    let b = app.radio.hails.board.lock().unwrap();
+    let commands = who == SELF || b.room.control.as_deref() == Some(who);
+    let id = |key: &str| json!(all.iter().find(|p| p.key == key).map(|p| p.id.as_str()));
+    let mut calls = b.calls();
+    for c in &mut calls {
+        c["who"] = id(c["who"].as_str().unwrap_or(""));
+        for a in c["answers"].as_array_mut().into_iter().flatten() {
+            a["who"] = id(a["who"].as_str().unwrap_or(""));
+        }
+    }
+    let pilots: Vec<Value> = all.iter().filter(|p| p.app || commands).map(|p| {
+        json!({ "id": p.id, "name": p.name, "host": p.host, "app": p.app, "away": p.away, "voice": p.voice, "share": b.room.shared(&p.key), "control": b.room.control.as_deref() == Some(&p.key) })
+    }).collect();
+    let mut v = json!({ "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
+    if commands {
+        let app: Vec<(String, String)> = all.iter().filter(|p| p.app).map(|p| (p.key.clone(), p.name.clone())).collect();
+        v["log"] = b.room.log(&app);
+        v["heard"] = json!(all.iter().filter(|p| p.voice == Some(true)).count());
+    }
+    v
+}
+
+/// Without what changes by itself.
+fn still(v: &Value) -> Value {
+    let mut v = v.clone();
+    for p in v["pilots"].as_array_mut().into_iter().flatten() {
+        if let Some(s) = p["share"].as_object_mut() {
+            s.remove("age");
+            s.remove("at");
+        }
+    }
+    v
+}
+
+/// Positions get the time they were typed, by this PC's clock.
+fn dated(mut v: Value) -> Value {
+    let now = wall_ms();
+    for p in v["pilots"].as_array_mut().into_iter().flatten() {
+        if let Some(age) = p["share"]["age"].as_u64() {
+            p["share"]["at"] = json!(now - age.min(600_000) as i64);
+        }
+    }
+    v
+}
+
+fn keep(app: &St, v: Value, aloud: bool) {
+    let c = &app.radio.hails.cmd;
+    let v = dated(v);
+    if still(&c.now.lock().unwrap()) == still(&v) {
+        return;
+    }
+    // What Command told this player, when no station says it in the channel.
+    let new = v["notes"].as_array().into_iter().flatten().filter_map(|n| n["n"].as_u64()).max().unwrap_or(0);
+    let old = c.noted.lock().unwrap().replace(new);
+    if let Some(old) = old.filter(|_| !aloud && v["commands"] != true) {
+        for n in v["notes"].as_array().into_iter().flatten().filter(|n| n["n"].as_u64() > Some(old)) {
+            app.hub.say(&format!("Command: {}", n["text"].as_str().unwrap_or("")), "voice");
+        }
+    }
+    *c.noted.lock().unwrap() = Some(new.max(old.unwrap_or(0)));
+    hail_place::follow_pilots(app, v["pilots"].as_array().map_or(&[], Vec::as_slice));
+    *c.now.lock().unwrap() = v;
+    let app = app.clone();
+    tokio::spawn(async move { app.hub.send("command", &view(&app).await) });
+}
+
+/// This PC keeps the calls and something changed: its own screen, and the squadmates.
+pub(super) fn spread(app: &St) {
+    let app = app.clone();
+    tokio::spawn(async move { look(&app, true).await });
+}
+
+/// Every second or so while a session is on.
+pub(super) async fn tick(app: &St) {
+    if matches!(&*app.squad.lock().await, Squad::Member(_)) {
+        // The host may be out of reach: an old position goes all the same.
+        let mut v = app.radio.hails.cmd.now.lock().unwrap().clone();
+        let mut old = false;
+        for p in v["pilots"].as_array_mut().into_iter().flatten() {
+            if p["share"]["at"].as_i64().is_some_and(|at| wall_ms() - at > 600_000) {
+                p["share"] = json!({ "system": p["share"]["system"], "on": p["share"]["on"] });
+                old = true;
+            }
+        }
+        if old {
+            keep(app, v, true);
+        }
+        return;
+    }
+    look(app, false).await;
+}
+
+async fn look(app: &St, tell: bool) {
+    let c = &app.radio.hails.cmd;
+    let _mine = c.turn.lock().await;
+    if matches!(&*app.squad.lock().await, Squad::Member(_)) {
+        return;
+    }
+    app.radio.hails.board.lock().unwrap().room.got(SELF);
+    let all = room(app, SELF).await;
+    let mut theirs = still(&all);
+    // Only somebody at the station sees who got what.
+    if app.radio.hails.board.lock().unwrap().room.control.is_none() {
+        theirs["log"] = Value::Null;
+        theirs["heard"] = Value::Null;
+        for p in theirs["pilots"].as_array_mut().into_iter().flatten().filter(|p| p["app"] == false) {
+            *p = Value::Null;
+        }
+    }
+    let changed = std::mem::replace(&mut *c.told.lock().unwrap(), theirs.clone()) != theirs;
+    if tell || changed {
+        app.radio.squad_voice.lock().unwrap().tell(json!({ "hail": true }));
+    }
+    keep(app, all, hails::aloud(app).await);
+}
+
+/// The host's words, as they may be shown.
+fn cleaned(v: Value) -> Value {
+    let text = |v: &Value, n| json!(crate::radio::tidy(v.as_str().unwrap_or(""), n));
+    let rows = |v: &Value, n: usize| v.as_array().into_iter().flatten().take(n).cloned().collect::<Vec<_>>();
+    let names = |v: &Value| json!(rows(v, 64).iter().map(|n| text(n, 40)).collect::<Vec<_>>());
+    let id = |v: &Value| if v.is_string() { text(v, 40) } else { Value::Null };
+    let pilots: Vec<Value> = rows(&v["pilots"], 100).iter().map(|p| {
+        let s = &p["share"];
+        let mut share = Value::Null;
+        if s.is_object() {
+            share = json!({ "system": text(&s["system"], 20), "on": text(&s["on"], 40) });
+            if let Ok(pos) = serde_json::from_value::<Pos>(s["pos"].clone()) {
+                if [pos.x, pos.y, pos.z].iter().all(|v| v.is_finite() && v.abs() < 1e14) {
+                    (share["pos"], share["age"], share["n"]) = (json!(pos), json!(s["age"].as_u64().unwrap_or(0)), json!(s["n"].as_u64().unwrap_or(0)));
+                }
+            }
+        }
+        json!({ "id": id(&p["id"]), "name": text(&p["name"], 40), "host": p["host"] == true, "app": p["app"] == true, "away": p["away"] == true, "voice": p["voice"].as_bool(), "control": p["control"] == true, "share": share })
+    }).collect();
+    let calls: Vec<Value> = rows(&v["calls"], 16).iter().map(|c| json!({
+        "id": c["id"].as_u64(), "who": id(&c["who"]), "name": text(&c["name"], 24), "words": text(&c["words"], 160), "on": text(&c["on"], 40), "atMs": c["atMs"].as_i64(), "spot": c["spot"] == true, "done": c["done"].as_str().map(|d| crate::radio::tidy(d, 10)),
+        "answers": rows(&c["answers"], 64).iter().map(|a| json!({ "who": id(&a["who"]), "name": text(&a["name"], 24), "what": text(&a["what"], 10) })).collect::<Vec<_>>(),
+    })).collect();
+    let mut out = json!({ "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
+        "notes": rows(&v["notes"], 60).iter().map(|n| json!({ "n": n["n"].as_u64(), "text": text(&n["text"], 200), "all": n["all"] == true, "atMs": n["atMs"].as_i64() })).collect::<Vec<_>>() });
+    if v["log"].is_array() {
+        out["heard"] = json!(v["heard"].as_u64());
+        out["log"] = json!(rows(&v["log"], 60).iter().map(|s| json!({
+            "n": s["n"].as_u64(), "call": s["call"].as_u64(), "atMs": s["atMs"].as_i64(), "by": text(&s["by"], 10), "from": text(&s["from"], 40), "to": names(&s["to"]), "text": text(&s["text"], 200), "voice": text(&s["voice"], 10), "got": names(&s["got"]), "not": names(&s["not"]),
+        })).collect::<Vec<_>>());
+    }
+    out
+}
+
+/// What the host's PC sent along with the calls. Null: its VerseLink is too old for this.
+pub(super) fn took(app: &St, v: Value, aloud: bool) {
+    if v.is_object() {
+        let v = cleaned(v);
+        // The player stopped sharing, but that never reached the host.
+        let mine = v["pilots"].as_array().into_iter().flatten().any(|p| p["id"] == v["me"] && p["share"].is_object());
+        if mine && !sharing(app) {
+            let app = app.clone();
+            tokio::spawn(async move {
+                let _ = hails::act(&app, json!({ "do": "unshare" })).await;
+            });
+        }
+        keep(app, v, aloud);
+    } else {
+        *app.radio.hails.cmd.now.lock().unwrap() = Value::Null;
+    }
+}
+
+/// The session is over: nothing of it stays, and the player is asked again in the next one.
+pub(super) fn left(app: &St) {
+    app.radio.hails.board.lock().unwrap().room = Default::default();
+    let c = &app.radio.hails.cmd;
+    *c.yes.lock().unwrap() = None;
+    *c.noted.lock().unwrap() = None;
+    *c.told.lock().unwrap() = Value::Null;
+    *c.now.lock().unwrap() = Value::Null;
+    hail_place::follow_pilots(app, &[]);
+    let app = app.clone();
+    tokio::spawn(async move { app.hub.send("command", &view(&app).await) });
+}
+
+/// One request about it to the PC that keeps it. `loud`: the station can say it in the channel.
+pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool) -> Result<(), String> {
+    let text = |k: &str| v[k].as_str().unwrap_or("").to_owned();
+    let call = v["id"].as_u64().unwrap_or(0) as u32;
+    if matches!(act, "say" | "again" | "close") {
+        let all = roster(app).await;
+        let (line, steps) = {
+            let mut b = app.radio.hails.board.lock().unwrap();
+            if from != SELF && b.room.control.as_deref() != Some(from) {
+                return Err("Only the host and the station controller can do that.".into());
+            }
+            let me = app.radio.settings().station.name;
+            let before = b.room.last();
+            let line = match act {
+                "again" => b.again(call, wall_ms())?.line(&me, hails::hears(app)),
+                "close" => b.close(call, wall_ms())?.line(&me, hails::hears(app)),
+                _ => {
+                    let to = text("to");
+                    let to = if to.is_empty() { vec![] } else { vec![all.iter().find(|p| p.id == to).map(|p| (p.key.clone(), p.name.clone())).ok_or("They aren't here any more.")?] };
+                    let said = crate::radio::tidy(&text("text"), 160);
+                    let line = format!("{}, {me}. {said}", to.first().map_or("All wings", |t| t.1.as_str()));
+                    let call = if b.open(call) { call } else { 0 };
+                    b.room.command(call, to, &said, wall_ms())?;
+                    line
+                }
+            };
+            (line, (before, b.room.last()))
+        };
+        if loud {
+            hails::say(app, line, steps);
+        }
+        hails::spread(app, loud);
+        return Ok(());
+    }
+    {
+        let mut b = app.radio.hails.board.lock().unwrap();
+        match act {
+            "share" => b.room.share(from, &text("system"), &text("on"))?,
+            "unshare" => b.room.unshare(from),
+            _ => {
+                let p: Pos = serde_json::from_value(v["pos"].clone()).map_err(|_| "Bad request")?;
+                b.room.place(from, p, Duration::from_millis(v["age"].as_u64().unwrap_or(0)))?;
+            }
+        }
+    }
+    spread(app);
+    Ok(())
+}
+
+// ---------------------------------------------------------------- the player's own position
+
+/// The player agreed, in this session.
+pub(in crate::server) fn sharing(app: &App) -> bool {
+    app.radio.hails.cmd.yes.lock().unwrap().is_some()
+}
+
+/// The player typed /showlocation: for those who come, for the squad, or both.
+pub(in crate::server) async fn typed(app: &St, pos: Pos, at_ms: i64) {
+    if hails::wants_spot(app) {
+        hails::spot(app, pos, at_ms).await;
+    }
+    if !sharing(app) {
+        return;
+    }
+    match hails::act(app, json!({ "do": "place", "pos": pos, "age": (wall_ms() - at_ms).max(0) })).await {
+        Ok(()) => {
+            let lost = crate::nav::body_local(pos) && app.radio.hails.cmd.yes.lock().unwrap().as_ref().is_some_and(|y| y.1.is_empty());
+            app.hub.say(if lost { "Your squad has your position, but not the planet or moon. Pick it on the Command page." } else { "Your squad has your position." }, "voice");
+        }
+        Err(e) => app.hub.say(&format!("Your position wasn't shared: {e}"), "voice"),
+    }
+}
+
+// ---------------------------------------------------------------- the page
+
+/// The room, and how far everybody is from each call and from the player.
+pub(super) async fn view(app: &St) -> Value {
+    let (role, selfid) = match &*app.squad.lock().await {
+        Squad::None => ("none", None),
+        Squad::Host(h) => ("host", Some(h.state().name)),
+        Squad::Member(m) => ("member", m.view().0.map(|s| s.name)),
+    };
+    let c = &app.radio.hails.cmd;
+    let mut v = c.now.lock().unwrap().clone();
+    let known = v.is_object();
+    if role == "none" || !known {
+        v = json!({ "me": null, "commands": false, "pilots": [], "calls": [], "notes": [] });
+    }
+    v["role"] = json!(role);
+    v["squad"] = json!(selfid);
+    v["ready"] = json!(known);
+    v["station"] = json!(match app.radio.hails.station.lock().unwrap().as_str() {
+        "" => app.radio.settings().station.name,
+        s => s.to_owned(),
+    });
+    v["aloud"] = json!(role == "host" && hails::aloud(app).await);
+    v["sharing"] = c.yes.lock().unwrap().as_ref().map_or(Value::Null, |y| json!({ "system": y.0, "on": y.1 }));
+    v["systems"] = json!(crate::command::SYSTEMS);
+    let nav = app.nav.lock().unwrap();
+    v["talkKey"] = json!(app.radio.settings().talk_key);
+    v["globes"] = json!(nav.globes());
+    v["bodies"] = json!(nav.body_names());
+    v["waypoint"] = json!(hail_place::going(app, &nav));
+    // The caller's position: shared with all, or for this player because they said they come.
+    let coming = app.radio.hails.now.lock().unwrap().clone();
+    let pilots = v["pilots"].as_array().cloned().unwrap_or_default();
+    let spot = |id: &Value| pilots.iter().find(|p| p["id"] == *id && id.is_string()).and_then(|p| Some((hail_place::placed(p)?, p["share"]["system"].as_str().unwrap_or(""))));
+    let mut ends: Vec<(String, (Pos, i64, String), String)> = Vec::new();
+    for c in v["calls"].as_array().into_iter().flatten().filter(|c| c["done"].is_null()) {
+        let k = c["id"].to_string();
+        if let Some(((pos, at, on, _), system)) = spot(&c["who"]) {
+            let on = if on.is_empty() { c["on"].as_str().unwrap_or("") } else { on };
+            ends.push((k, (pos, at, on.into()), system.into()));
+        } else if let Some(h) = coming.iter().find(|h| h["id"] == c["id"] && h["where"].is_object()) {
+            if let Ok(pos) = serde_json::from_value(h["where"]["pos"].clone()) {
+                ends.push((k, (pos, wall_ms(), h["on"].as_str().unwrap_or("").into()), String::new()));
+            }
+        }
+    }
+    if let Some(((pos, at, on, _), system)) = spot(&v["me"]) {
+        ends.push(("me".into(), (pos, at, on.into()), system.into()));
+    }
+    for (row, p) in v["pilots"].as_array_mut().into_iter().flatten().zip(&pilots) {
+        let Some((pos, at, on, _)) = hail_place::placed(p) else { continue };
+        let system = p["share"]["system"].as_str().unwrap_or("");
+        let mut far = serde_json::Map::new();
+        for (k, (epos, eat, eon), esys) in &ends {
+            far.insert(k.clone(), if !esys.is_empty() && esys != system {
+                json!({ "system": esys })
+            } else {
+                nav.between((pos, at, on), (*epos, *eat, eon)).map_or(Value::Null, |(m, about)| json!({ "m": m.round(), "about": about }))
+            });
+        }
+        row["far"] = Value::Object(far);
+    }
+    v
+}
+
+pub(in crate::server) async fn info(State(app): State<St>) -> Json<Value> {
+    if !matches!(&*app.squad.lock().await, Squad::Member(_)) {
+        look(&app, false).await;
+    }
+    Json(view(&app).await)
+}
+
+/// What VerseLink takes of this PC, for the one who hosts: asked for only while the page shows it.
+pub(in crate::server) async fn load(State(app): State<St>) -> Response {
+    let relay = match &*app.squad.lock().await {
+        Squad::Host(h) => h.relay().map(|r| json!({ "connected": r.1.connected, "messages": r.1.messages, "bytes": r.1.bytes })),
+        _ => return error(StatusCode::BAD_REQUEST, "Only the host's PC is measured."),
+    };
+    let me = app.clone();
+    let got = tokio::task::spawn_blocking(move || me.radio.hails.cmd.load.lock().unwrap().get_or_insert_with(crate::pcload::Meter::new).read()).await;
+    let mut v = json!(got.unwrap_or_default());
+    v["relay"] = json!(relay);
+    Json(v).into_response()
+}
+
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+pub(in crate::server) struct Order {
+    id: String,
+    call: u32,
+    to: String,
+    text: String,
+    system: String,
+    on: String,
+    yes: bool,
+}
+
+pub(in crate::server) async fn act(State(app): State<St>, Path(action): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    if !from_this_page(&headers) {
+        return error(StatusCode::FORBIDDEN, "Forbidden");
+    }
+    let b: Order = match parse(&body) {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    match order(&app, &action, b).await {
+        Ok(said) => {
+            let mut v = view(&app).await;
+            v["said"] = json!(said);
+            Json(v).into_response()
+        }
+        Err(e) => error(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+async fn order(app: &St, action: &str, b: Order) -> Result<Option<String>, String> {
+    let c = &app.radio.hails.cmd;
+    if matches!(&*app.squad.lock().await, Squad::None) {
+        return Err("Host or join a squad session first.".into());
+    }
+    if action != "unshare" && matches!(&*app.squad.lock().await, Squad::Member(_)) && !c.now.lock().unwrap().is_object() {
+        return Err("The host's VerseLink is too old for this. They need 0.4.212 or newer.".into());
+    }
+    match action {
+        // Only with the tick, on this PC, and only for this session.
+        "share" => {
+            if !b.yes {
+                return Err("Tick the box first.".into());
+            }
+            let was = c.yes.lock().unwrap().clone();
+            let on = crate::radio::tidy(&b.on, 40);
+            *c.yes.lock().unwrap() = Some((b.system.clone(), on.clone()));
+            if let Err(e) = hails::act(app, json!({ "do": "share", "system": b.system, "on": on })).await {
+                *c.yes.lock().unwrap() = was;
+                return Err(e);
+            }
+        }
+        // Off on this PC at once, whether or not the host can be reached.
+        "unshare" => {
+            *c.yes.lock().unwrap() = None;
+            hails::act(app, json!({ "do": "unshare" })).await.map_err(|e| format!("You no longer share, but the host couldn't be told: {e} It goes as soon as they can, at the latest after 10 minutes."))?;
+        }
+        "go" => {
+            let row = c.now.lock().unwrap()["pilots"].as_array().into_iter().flatten().find(|p| p["id"] == b.id.as_str()).cloned().ok_or("They aren't here any more.")?;
+            let said = hail_place::go(app, &row)?;
+            return Ok(Some(said));
+        }
+        "say" => hails::act(app, json!({ "do": "say", "id": b.call, "to": b.to, "text": b.text })).await?,
+        "again" | "close" => hails::act(app, json!({ "do": action, "id": b.call })).await?,
+        "control" => {
+            let Squad::Host(h) = &*app.squad.lock().await else { return Err("Only the host can put somebody at the station.".into()) };
+            let there = h.state().members.iter().any(|m| m.id == b.id && !m.is_host);
+            if b.yes && !there {
+                return Err("They aren't here any more.".into());
+            }
+            app.radio.hails.board.lock().unwrap().room.control = b.yes.then_some(b.id);
+            spread(app);
+        }
+        _ => return Err("Bad request".into()),
+    }
+    if !matches!(&*app.squad.lock().await, Squad::Member(_)) {
+        look(app, false).await;
+    }
+    Ok(None)
+}

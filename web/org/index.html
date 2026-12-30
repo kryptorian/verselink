@@ -37,7 +37,7 @@
         </div>
         <div class="row"><button class="btn primary" type="submit" id="post">Share status</button><span id="post-msg" class="sub"></span></div>
       </form>
-      <p class="note">Everything is local until you share. You type or pick everything here, including your condition; the app never fills it in from the game. The Star Citizen developer licence keeps game telemetry on your PC, so location, ship and combat data are never sent to a squad or to Discord.</p>
+      <p class="note">Everything is local until you share. You type or pick everything here, including your condition; the app never fills it in from the game. The Star Citizen developer licence keeps game telemetry on your PC, so your ship, place and combat data are never sent to a squad or to Discord. Only a position you type with /showlocation can reach your squad, and only if you agree to that first.</p>
     </section>
 
     <div class="org-side">
@@ -91,7 +91,7 @@
           </div>
           <div id="member-info" class="sub"></div>
           <ul id="members" class="members"></ul>
-          <div class="row"><button class="btn" id="squad-leave" type="button">Leave</button></div>
+          <div class="row"><a class="btn primary" href="/command/">Open the command screen</a><button class="btn" id="squad-leave" type="button">Leave</button></div>
         </div>
         <p id="squad-msg" class="pass-msg"></p>
       </section>
@@ -99,7 +99,7 @@
       <section class="card">
         <div class="card-head"><span class="eyebrow">Squad radio</span><span class="chip info">Experimental</span></div>
         <p class="sub">Say radio calls on Discord, one key press at a time, as yourself or by your bot. A command post can answer.</p>
-        <a class="btn small" href="/radio/">Open squad radio</a>
+        <div class="row"><a class="btn small" href="/radio/">Open squad radio</a><a class="btn small" href="/command/">Open the command screen</a></div>
       </section>
 
       <section class="card">

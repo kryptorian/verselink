@@ -664,7 +664,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
             let (at, count) = (wall_ms(), clipboard_count());
             note_copy(count, at);
             // Also while the player's own call for support is open: that is how those who come find them.
-            let (auto, hail) = (app.nav.lock().unwrap().auto(), radio::hails::wants_spot(&app));
+            let (auto, hail) = (app.nav.lock().unwrap().auto(), radio::hails::wants_spot(&app) || radio::command::sharing(&app));
             if !auto && !hail {
                 primed = false;
                 continue;
@@ -693,7 +693,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
             // Copied again at the same place: new for a call, where the count tells it.
             if let Some(pos) = crate::nav::parse(&text).filter(|_| hail && (count.is_some() || last.as_deref() != Some(text.as_str()))) {
                 let app = app.clone();
-                tokio::spawn(async move { radio::hails::spot(&app, pos, at).await });
+                tokio::spawn(async move { radio::command::typed(&app, pos, at).await });
             }
             if last.as_deref() == Some(text.as_str()) {
                 continue;
@@ -1022,6 +1022,9 @@ fn router(app: St) -> Router {
         .route("/api/music/{action}", post(music_do))
         .route("/api/music/file/{list}/{file}", get(music_file))
         .route("/api/roleplay", get(roleplay::info).post(roleplay::act))
+        .route("/api/command", get(radio::command::info))
+        .route("/api/command/load", get(radio::command::load))
+        .route("/api/command/{action}", post(radio::command::act))
         .route("/api/radio", get(radio::info))
         .route("/api/radio/{action}", post(radio::act).layer(DefaultBodyLimit::max(1024 * 1024)))
         .route("/api/radio/picture/{name}", get(radio::faces::picture))

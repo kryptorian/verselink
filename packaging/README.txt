@@ -8,6 +8,18 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.212
+  Squad command screen: open it from the Squad page. It shows everybody in your squad and your voice channel, who asked
+  for support, who comes, waits or can't, what the station passed on, to whom, and whether it reached them. Two looks:
+  Hologram table and Ship's bridge. "See an example" shows it without a squad. The host also sees what VerseLink takes of
+  the PC. The host can put one squadmate at the station, who then sees and does the same, without the PC's load. Everybody
+  else gets the map, the calls and who is nearest.
+  Sharing your position is optional and off. Press "Position sharing is off", read what is sent, tick and agree; from then
+  on each /showlocation you type goes to your squad for 10 minutes. It never updates by itself, and one press takes it
+  back. With it, the screen ranks who is nearest to a call, Command can ask them with one press, and anyone can set the
+  position as waypoint. Distances to somebody on a planet need that planet calibrated on your PC, unless you are both on it.
+  Everyone in the squad needs 0.4.212 or newer.
+
 New in 0.4.211
   Squads through your own relay. Nobody connects to your PC any more, no port is opened, and squadmates don't see each
   other's address: everyone connects outward to a small relay on your own free Cloudflare account. What passes is

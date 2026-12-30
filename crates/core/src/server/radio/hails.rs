@@ -6,6 +6,7 @@
 use super::*;
 use crate::{
     discord_voice::Person,
+    command::Voice,
     hail::{self, Ask, News, Reply, SELF},
     nav::Pos,
     squad::{LookError, RadioLink},
@@ -19,9 +20,9 @@ const TURN: Duration = Duration::from_millis(800);
 pub(super) struct Hails {
     pub board: std::sync::Mutex<hail::Board>,
     /// As this player sees them, from the board here or from the host's.
-    now: std::sync::Mutex<Vec<Value>>,
+    pub now: std::sync::Mutex<Vec<Value>>,
     /// The host's station, when this player is a squadmate.
-    station: std::sync::Mutex<String>,
+    pub station: std::sync::Mutex<String>,
     /// Their callsigns and names in Discord, by their id in the session.
     pub names: std::sync::Mutex<HashMap<String, [String; 2]>>,
     /// The player tries it alone, since then: their own calls are offered to them, and to nobody else.
@@ -30,6 +31,7 @@ pub(super) struct Hails {
     open: std::sync::Mutex<Option<std::time::Instant>>,
     /// The host's VerseLink can keep a test to itself.
     host_tests: AtomicBool,
+    pub cmd: command::Local,
 }
 
 /// A forgotten test mode would keep a real call from the others.
@@ -39,7 +41,7 @@ fn testing(app: &App) -> bool {
     app.radio.hails.test.lock().unwrap().is_some_and(|t| t.elapsed() < TEST)
 }
 
-fn own_name(app: &App) -> String {
+pub(super) fn own_name(app: &App) -> String {
     app.radio.settings().callsign
 }
 
@@ -48,11 +50,11 @@ async fn in_channel(app: &App) -> bool {
 }
 
 /// The station can be heard saying this: a bot is in the channel, and the squad may use it.
-async fn aloud(app: &App) -> bool {
+pub(super) async fn aloud(app: &App) -> bool {
     in_channel(app).await && (app.radio.settings().squad || !matches!(&*app.squad.lock().await, Squad::Host(_)))
 }
 
-fn hears(app: &App) -> bool {
+pub(super) fn hears(app: &App) -> bool {
     app.radio.ears.lock().unwrap()["phase"] == "on"
 }
 
@@ -68,7 +70,7 @@ pub(super) fn view(app: &App) -> Value {
 }
 
 /// The same name, however it is written: "Viper_99" and "viper 99".
-fn same(a: &str, b: &str) -> bool {
+pub(super) fn same(a: &str, b: &str) -> bool {
     let bare = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
     let a = bare(a);
     !a.is_empty() && a == bare(b)
@@ -120,7 +122,7 @@ pub(super) async fn who(app: &App, p: &Person) -> (String, String) {
 pub(super) fn spread(app: &St, aloud: bool) {
     let v = app.radio.hails.board.lock().unwrap().view(SELF);
     fresh(app, v, aloud);
-    app.radio.squad_voice.lock().unwrap().tell(json!({ "hail": true }));
+    command::spread(app);
 }
 
 /// It is about this player's own call.
@@ -130,14 +132,27 @@ fn own_news(app: &App, n: &News) -> bool {
     !own.is_empty() && *w == crate::radio::tidy(&own, 24)
 }
 
-fn announce(app: &St, news: News) {
+/// `steps`: where these words are in what the command screen shows.
+fn announce(app: &St, news: News, steps: (u64, u64)) {
+    let line = news.line(&app.radio.settings().station.name, hears(app));
+    say(app, line, steps);
+}
+
+/// The station says it in the channel, and the command screen shows whether that worked.
+pub(super) fn say(app: &St, line: String, steps: (u64, u64)) {
+    voiced(app, steps, Voice::Waiting);
     let app = app.clone();
     tokio::spawn(async move {
-        let line = news.line(&app.radio.settings().station.name, hears(&app));
-        if let Err(e) = station_says(&app, &line, "answer").await {
+        let r = station_says(&app, &line, "answer").await;
+        if let Err(e) = &r {
             println!("[radio] the station couldn't speak: {e}");
         }
+        voiced(&app, steps, if r.is_ok() { Voice::Said } else { Voice::Failed });
     });
+}
+
+pub(super) fn voiced(app: &App, steps: (u64, u64), v: Voice) {
+    app.radio.hails.board.lock().unwrap().room.voiced(steps.0, steps.1, v);
 }
 
 /// One request to the PC that keeps the list, from this player or a squadmate.
@@ -147,23 +162,32 @@ async fn handle(app: &St, from: &str, handle: &str, v: Value) -> Result<Value, S
     if from != SELF {
         app.radio.hails.names.lock().unwrap().insert(from.into(), [name.clone(), crate::radio::tidy(v["discord"].as_str().unwrap_or(""), 40)]);
     }
-    let news = {
+    let act = v["do"].as_str().unwrap_or("");
+    if matches!(act, "share" | "unshare" | "place" | "say" | "again" | "close") {
+        command::take(app, from, act, &v, loud).await?;
+        return listed(app, from, loud).await;
+    }
+    if act == "list" {
+        return listed(app, from, loud).await;
+    }
+    let (news, steps) = {
         let mut b = app.radio.hails.board.lock().unwrap();
-        match v["do"].as_str().unwrap_or("") {
-            "list" => return Ok(json!({ "hails": b.view(from), "aloud": loud, "station": app.radio.settings().station.name, "tests": true })),
+        let before = b.room.last();
+        let news = match act {
             "ask" => Some(b.ask(from, Ask { name, ..serde_json::from_value(v.clone()).map_err(|_| "Bad request")? }, wall_ms())?),
             "answer" => {
                 let r: Reply = serde_json::from_value(v["reply"].clone()).map_err(|_| "Bad request")?;
-                b.answer(from, &name, v["id"].as_u64().unwrap_or(0) as u32, "", r)?
+                b.answer(from, &name, v["id"].as_u64().unwrap_or(0) as u32, "", r, wall_ms())?
             }
             "spot" => {
                 let p: Pos = serde_json::from_value(v["pos"].clone()).map_err(|_| "Bad request")?;
                 b.spot(from, p, Duration::from_millis(v["age"].as_u64().unwrap_or(0)))?;
                 None
             }
-            "over" => Some(b.over(from)?),
+            "over" => Some(b.over(from, wall_ms())?),
             _ => return Err("Bad request".into()),
-        }
+        };
+        (news, (before, b.room.last()))
     };
     // The player's own bot speaks about their own call, also when squadmates may not use it.
     if !loud && (from == SELF || news.as_ref().is_some_and(|n| own_news(app, n))) {
@@ -171,9 +195,16 @@ async fn handle(app: &St, from: &str, handle: &str, v: Value) -> Result<Value, S
     }
     spread(app, loud);
     if let (Some(n), true) = (news, loud) {
-        announce(app, n);
+        announce(app, n, steps);
     }
-    Ok(json!({ "hails": app.radio.hails.board.lock().unwrap().view(from), "aloud": loud, "station": app.radio.settings().station.name, "tests": true }))
+    listed(app, from, loud).await
+}
+
+/// All that this player may know of the calls. With it, their PC has everything the station said.
+async fn listed(app: &St, from: &str, loud: bool) -> Result<Value, String> {
+    app.radio.hails.board.lock().unwrap().room.got(from);
+    let room = command::room(app, from).await;
+    Ok(json!({ "hails": app.radio.hails.board.lock().unwrap().view(from), "aloud": loud, "station": app.radio.settings().station.name, "tests": true, "room": room }))
 }
 
 /// What a squad host does with squadmates' calls for support.
@@ -217,6 +248,7 @@ fn took(app: &St, r: Value) {
     *app.radio.hails.station.lock().unwrap() = crate::radio::tidy(r["station"].as_str().unwrap_or(""), 24);
     app.radio.hails.host_tests.store(r["tests"] == true, Ordering::SeqCst);
     fresh(app, r["hails"].clone(), r["aloud"] == true);
+    command::took(app, r["room"].clone(), r["aloud"] == true);
 }
 
 /// The player tries it alone, or no longer does.
@@ -268,6 +300,7 @@ pub(super) async fn refresh(app: &St, link: &RadioLink) -> bool {
 /// The session is over: what came from its host is gone, also the marks.
 pub(in crate::server) fn left(app: &St) {
     app.radio.hails.station.lock().unwrap().clear();
+    command::left(app);
     let v = app.radio.hails.board.lock().unwrap().view(SELF);
     fresh(app, v, true);
 }
@@ -486,44 +519,49 @@ pub(super) async fn understood(app: &St, said: &str, after: Duration) {
     }
 }
 
-/// Somebody told the listening station something about support. What the station says to that, or None: it is another message.
+/// Somebody told the listening station something about support. What the station says to that and where it is on the command screen, or None: it is another message.
 /// `relay`: their words in the station's.
-pub(super) async fn told<F: std::future::Future<Output = String>>(app: &St, p: &Person, message: &str, relay: impl FnOnce(String) -> F) -> Option<String> {
+pub(super) async fn told<F: std::future::Future<Output = String>>(app: &St, p: &Person, message: &str, relay: impl FnOnce(String) -> F) -> Option<(String, (u64, u64))> {
     // On a squadmate's PC the list is the host's, and this bot isn't part of that session.
     if matches!(&*app.squad.lock().await, Squad::Member(_)) {
         return None;
     }
     let ((id, name), me) = (who(app, p).await, app.radio.settings().station.name);
-    let (news, more) = {
+    let (news, more, steps) = {
         let mut b = app.radio.hails.board.lock().unwrap();
-        if hail::done(message) {
-            (b.over(&id).ok()?, false)
+        let before = b.room.last();
+        let (news, more) = if hail::done(message) {
+            (b.over(&id, wall_ms()).ok()?, false)
         } else if hail::wants_support(message) {
             let ask = Ask { name: name.clone(), on: hail_place::named(app, message), said: true, test: id == SELF && testing(app), ..Default::default() };
             match b.ask(&id, ask, wall_ms()) {
                 Ok(n) => (n, hail::says_more(message)),
-                Err(e) => return Some(format!("{}, {me}. {e}", name)),
+                Err(e) => return Some((format!("{}, {me}. {e}", name), (0, 0))),
             }
         } else {
             let r = hail::answer_in(message).filter(|_| b.anything_for(&id))?;
-            match b.answer(&id, &name, 0, message, r).ok()? {
+            match b.answer(&id, &name, 0, message, r, wall_ms()).ok()? {
                 Some(n) => (n, hail::says_more(message)),
-                None => return Some(format!("Copy, {}.", name)),
+                None => return Some((format!("Copy, {}.", name), (0, 0))),
             }
-        }
+        };
+        let steps = (before, b.room.last());
+        b.room.voiced(steps.0, steps.1, Voice::Waiting);
+        (news, more, steps)
     };
     spread(app, true);
     let line = news.line(&me, true);
     if !more {
-        return Some(if matches!(news, News::Off { .. }) || !line.is_empty() { line } else { format!("Copy, {}.", name) });
+        return Some((if matches!(news, News::Off { .. }) || !line.is_empty() { line } else { format!("Copy, {}.", name) }, steps));
     }
     // Their own words too: where they are, how long it takes.
     let words = relay(name.clone()).await;
-    Some(match &news {
+    let line = match &news {
         News::Asked { .. } => line.replacen(&format!("{} requests support.", crate::radio::tidy(&name, 24)), &words, 1),
         News::Coming { to, .. } | News::Hold { to, .. } | News::Off { to, .. } => format!("{to}, {me}. {words}"),
         _ => line,
-    })
+    };
+    Some((line, steps))
 }
 
 /// Watches the open calls, for as long as the app runs.
@@ -534,6 +572,9 @@ pub(in crate::server) fn begin(app: &St) {
         loop {
             tick.tick().await;
             let Some(app) = weak.upgrade() else { break };
+            if !matches!(&*app.squad.lock().await, Squad::None) {
+                command::tick(&app).await;
+            }
             if app.radio.hails.board.lock().unwrap().empty() {
                 continue;
             }
@@ -546,14 +587,19 @@ pub(in crate::server) fn begin(app: &St) {
                 continue;
             }
             let (ids, others) = here(&app).await;
-            let (news, changed) = app.radio.hails.board.lock().unwrap().tick(&ids, others);
+            let (news, changed, steps) = {
+                let mut b = app.radio.hails.board.lock().unwrap();
+                let before = b.room.last();
+                let (news, changed) = b.tick(&ids, others, wall_ms());
+                (news, changed, (before, b.room.last()))
+            };
             if news.is_empty() && !changed {
                 continue;
             }
             let loud = aloud(&app).await || (news.iter().any(|n| own_news(&app, n)) && in_channel(&app).await);
             spread(&app, loud);
             if loud {
-                news.into_iter().for_each(|n| announce(&app, n));
+                news.into_iter().for_each(|n| announce(&app, n, steps));
             }
         }
     });

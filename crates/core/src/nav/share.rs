@@ -12,6 +12,7 @@ pub(super) const FRIEND: &str = "A friend";
 const MARK: &str = "VD1-";
 /// On the mark of somebody who asked for support. Left over from a crash, it goes at the next start.
 pub(super) const HAIL_NOTE: &str = "Asked for support on the squad radio. This mark goes away when that is over.";
+pub(super) const PILOT_NOTE: &str = "A squadmate shares this position. The mark goes away when they stop.";
 /// The app's own address on every PC (Options::port).
 const LINK: &str = "http://127.0.0.1:8642/trip/#spot=";
 
@@ -243,6 +244,9 @@ impl Nav {
     /// A saved spot ready to share. The name and planet are what the player typed for it.
     pub fn share(&self, id: u64, name: &str, body: &str) -> Result<Shared, String> {
         let b = self.saved.bookmarks.iter().find(|b| b.id == id).ok_or("No such bookmark.")?;
+        if b.note == PILOT_NOTE {
+            return Err("That is a squadmate's position. They shared it with this squad only.".into());
+        }
         if b.note == HAIL_NOTE {
             return Err("That is the position of somebody who asked for support. It stays with those who come.".into());
         }
@@ -260,15 +264,38 @@ impl Nav {
         known.filter(|n| said.contains(&plain(n))).max_by_key(|n| n.len()).unwrap_or("").to_owned()
     }
 
+    /// The planets and moons this PC knows by name, for the player to pick from.
+    pub fn body_names(&self) -> Vec<String> {
+        let mut l: Vec<String> = JUMP_ALT_M.iter().map(|(n, _)| (*n).to_owned()).chain(self.saved.spins.keys().cloned()).filter(|n| !is_space(n)).collect();
+        l.sort_by_key(|n| n.to_lowercase());
+        l.dedup();
+        l
+    }
+
+    /// Where the planets and moons are that the player calibrated, with their star system, for a map.
+    pub fn globes(&self) -> Vec<Value> {
+        let system = |n: &str| JUMP_ALT_M.iter().position(|j| j.0 == n).map_or("", |i| if i < 14 { "Stanton" } else if i < 31 { "Pyro" } else { "" });
+        self.saved.spins.iter().filter(|(_, s)| s.cx.hypot(s.cy) > LOCAL_MAX_M).map(|(n, s)| json!({ "name": n, "system": system(n), "x": s.cx, "y": s.cy })).collect()
+    }
+
     /// A mark at the position of somebody who asked for support, for as long as the player is on the way.
     /// `on`: the planet or moon they named themselves. Where it is comes from the numbers and this PC's map.
     pub fn hail_spot(&mut self, name: &str, on: &str, pos: Pos, at_ms: i64) -> Result<u64, String> {
+        self.lent_spot(&format!("{name} needs support"), HAIL_NOTE, on, pos, at_ms)
+    }
+
+    /// A mark at the position that a squadmate shares, for as long as they share it.
+    pub fn pilot_spot(&mut self, name: &str, on: &str, pos: Pos, at_ms: i64) -> Result<u64, String> {
+        self.lent_spot(name, PILOT_NOTE, on, pos, at_ms)
+    }
+
+    fn lent_spot(&mut self, label: &str, note: &str, on: &str, pos: Pos, at_ms: i64) -> Result<u64, String> {
         let low = self.spin_named(pos, "").filter(|(_, s)| !body_local(pos) && Pos { x: pos.x - s.cx, y: pos.y - s.cy, z: pos.z }.len() < s.r_m * 1.05).map(|(n, _)| n.to_owned());
         let body = low.or_else(|| body_local(pos).then(|| clean_body(on, false)));
-        let s = Shared { pos, saved_ms: at_ms, kind: "other".into(), name: clean_name(&format!("{name} needs support")).unwrap_or_else(|| "Support".into()), space: body.is_none(), body: body.unwrap_or_default(), ore: String::new(), by: String::new(), also: Vec::new() };
+        let s = Shared { pos, saved_ms: at_ms, kind: "other".into(), name: clean_name(label).unwrap_or_else(|| "Support".into()), space: body.is_none(), body: body.unwrap_or_default(), ore: String::new(), by: String::new(), also: Vec::new() };
         let id = self.import(std::slice::from_ref(&s))?.0.first().ok_or("It is on the map already.")?.id;
         if let Some(b) = self.saved.bookmarks.iter_mut().find(|b| b.id == id) {
-            (b.by, b.note) = (String::new(), HAIL_NOTE.into());
+            (b.by, b.note) = (String::new(), note.into());
         }
         self.store();
         Ok(id)
@@ -277,6 +304,26 @@ impl Nav {
     /// The numbers are from the middle of a planet or moon, and nobody said which.
     pub fn hail_lost(&self, id: u64) -> bool {
         self.saved.bookmarks.iter().any(|b| b.id == id && body_local(b.pos) && b.body.is_empty())
+    }
+
+    /// How far two typed positions of one star system are apart, each with when it was typed and the planet or
+    /// moon it is on ("" when nobody said), and whether that is only about right. None: this PC's map can't tell.
+    pub fn between(&self, a: (Pos, i64, &str), b: (Pos, i64, &str)) -> Option<(f64, bool)> {
+        let at = |p: (Pos, i64, &str)| (body_local(p.0), p.2.to_lowercase());
+        let (la, lb) = (at(a), at(b));
+        if la.0 && lb.0 && (la.1.is_empty() || lb.1.is_empty()) {
+            return None;
+        }
+        // The names as this PC writes them.
+        let known = |on: &str| self.body_named_in(on);
+        let (na, nb) = (known(a.2), known(b.2));
+        let (na, nb) = (if na.is_empty() { a.2 } else { &na }, if nb.is_empty() { b.2 } else { &nb });
+        if let Some(m) = self.apart(At { pos: a.0, t: a.1, body: na, system: "" }, At { pos: b.0, t: b.1, body: nb, system: "" }) {
+            return Some((m, false));
+        }
+        // From space or another planet: to the planet's middle, which this PC knows once it is calibrated.
+        let middle = |p: Pos, on: &str| if body_local(p) { self.saved.spins.get(on).map(|s| Pos { x: s.cx, y: s.cy, z: 0.0 }) } else { Some(p) };
+        Some((middle(a.0, na)?.sub(middle(b.0, nb)?).len(), true))
     }
 
     /// Saves friends' spots (after the player said yes), all in one go: the ones saved, and how

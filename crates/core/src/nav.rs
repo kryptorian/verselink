@@ -515,7 +515,7 @@ impl Nav {
             }
         }
         saved.spins.retain(|k, _| !is_system_name(k));
-        saved.bookmarks.retain(|b| b.note != share::HAIL_NOTE);
+        saved.bookmarks.retain(|b| b.note != share::HAIL_NOTE && b.note != share::PILOT_NOTE);
         saved.target = saved.target.filter(|t| saved.bookmarks.iter().any(|b| b.id == *t));
         // Spots saved with location names but no planet (older rule): work it out again.
         for b in &mut saved.bookmarks {

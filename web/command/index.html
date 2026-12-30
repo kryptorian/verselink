@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Squad command · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="../dashboard.css">
+  <link rel="stylesheet" href="command.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body class="cmd-page">
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Squad command</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/" class="on">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+  </header>
+  <main class="cmd" id="cmd" data-look="table">
+    <div class="cmdbar">
+      <h2 id="title">Squad command</h2>
+      <div id="calls" class="calls"></div>
+      <div class="bar-end">
+        <button type="button" id="share" class="share"></button>
+        <div class="looks" role="group" aria-label="Look"><button type="button" data-look="table">Hologram table</button><button type="button" data-look="bridge">Ship's bridge</button></div>
+        <button type="button" id="full">Full screen</button>
+      </div>
+    </div>
+    <p id="note" class="cmd-note" role="status"></p>
+    <div id="empty" class="empty-room" hidden></div>
+    <div id="stage" class="stage" hidden>
+      <section class="win" id="win" aria-label="The call"></section>
+      <section class="p-map" id="map-box"><div class="map-head"><h3 id="map-title"></h3><span id="map-sub"></span></div><div id="map"></div></section>
+      <section class="p-list" id="list-box"><h3>Channels</h3><div id="list"></div></section>
+      <section class="p-log" id="log-box"><h3 id="log-title"></h3><div id="log"></div></section>
+      <section class="p-near" id="near-box"><h3 id="near-title"></h3><div id="near"></div></section>
+      <section class="p-load" id="load-box" hidden><h3>This PC, as host</h3><div id="load"></div></section>
+      <section class="p-say" id="say-box">
+        <div class="last" id="last"></div>
+        <div class="acts" id="acts"></div>
+        <form id="say" hidden>
+          <label>To<select id="say-to"></select></label>
+          <label class="grow">Command says<input id="say-text" maxlength="160" autocomplete="off" placeholder="Short, everybody hears it"></label>
+          <button type="submit">Say it</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="agree" class="card arrange agree" aria-labelledby="agree-h">
+    <form method="dialog" id="agree-form">
+      <h2 id="agree-h">Share your position with this squad?</h2>
+      <p class="sub">Optional. Everything else in the squad works without it, and calls for support do too.</p>
+      <dl>
+        <dt>What is sent</dt><dd>Your callsign, the coordinates from /showlocation, the star system and the planet or moon you pick here, and when you typed it.</dd>
+        <dt>When</dt><dd>Only when you type /showlocation yourself. It never updates by itself.</dd>
+        <dt>Who gets it</dt><dd>The pilots in this squad session and Command, through the host's PC. The numbers aren't said or written on Discord. Command may say who is nearest.</dd>
+        <dt>What for</dt><dd>To show who is nearest to a call for support, and to set a waypoint.</dd>
+        <dt>How long</dt><dd>10 minutes, or until you stop sharing or leave. VerseLink keeps no history of it.</dd>
+        <dt>Never sent</dt><dd>Anything from the game's telemetry, such as your ship, speed, heading or health.</dd>
+      </dl>
+      <div class="where"><label>I'm in<select id="agree-system"></select></label><label>On a planet or moon<select id="agree-body"></select></label></div>
+      <label class="check"><input type="checkbox" id="agree-ok"> I've read this and agree to share the positions I type</label>
+      <p class="pass-msg" id="agree-msg"></p>
+      <div class="row"><button class="btn primary" type="submit" id="agree-go">Agree and share</button><button class="btn" type="button" id="agree-no">No, don't share</button></div>
+      <p class="sub">You're asked again in each new squad.</p>
+    </form>
+  </dialog>
+
+  <dialog id="pilot" class="card arrange pilot-box" aria-labelledby="pilot-h"><h2 id="pilot-h"></h2><div id="pilot-in"></div></dialog>
+  <script type="module" src="command.js"></script>
+</body>
+</html>

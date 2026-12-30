@@ -239,6 +239,7 @@ web/trip/           quantum trip page
 web/engineering/    engineering page and 2D ship schematic
 web/vitals/         vitals page
 web/org/            squad and org status page
+web/command/        squad command screen: support calls, who said what, shared positions, two looks
 web/copilot/        copilot settings, voice phrases, local AI, playlists of your own music
 web/recap/          session recaps
 web/gallery/        screenshots, black box list, and the replay player (replay/),

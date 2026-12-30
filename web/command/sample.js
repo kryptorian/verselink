@@ -1,0 +1,44 @@
+// A made-up squad, to look at the command screen without one. Nothing of it is real or leaves this page.
+export function sample() {
+  const now = Date.now(), G = 1e9, S = (s) => now - s * 1000;
+  const at = (x, y, z, s, on = "") => ({ system: "Stanton", on, pos: { x: x * G, y: y * G, z: z * 1000 }, at: S(s), n: 1 });
+  const km = (k, about) => ({ m: k * 1000, about: !!about });
+  const p = (id, name, share, far, o = {}) => ({ id, name, host: false, app: true, away: false, voice: true, control: false, share, far: far ? { 1: far } : undefined, ...o });
+  const pilots = [
+    p("p0", "Eagle One", null, null, { host: true }),
+    p("p1", "Viper", at(-18.93, -2.61, 182, 20, "Daymar"), null),
+    p("p2", "Doc", at(-18.92, -2.61, 900, 70), km(10_400)),
+    p("p3", "Raven", at(-18.88, -2.58, 4000, 180), km(62_000), { control: true }),
+    p("p4", "Nomad", at(-13.1, 2.1, 0, 120), km(7_430_000), { app: false }),
+    p("p5", "Atlas", at(12.85, 0.2, 0, 240), km(31_900_000)),
+    p("p6", "Echo", at(18.6, -22.1, 0, 540), km(42_300_000), { voice: false }),
+    p("p7", "Odin", at(22.4, 37.1, 0, 5), km(57_500_000)),
+    p("p8", "Ghost", null, null, { voice: false }),
+  ];
+  const a = (who, what) => ({ who, what, name: pilots.find((x) => x.id === who).name });
+  let n = 0;
+  const step = (s, by, from, to, text, got = [], not = [], voice = "said") => ({ n: ++n, call: 1, atMs: S(s), by, from, to, text, got, not, voice: by === "pilot" ? "none" : voice });
+  const all = pilots.filter((x) => x.app).map((x) => x.name);
+  return {
+    role: "host", squad: "Friday patrol", ready: true, station: "Command", aloud: true, me: "p0", commands: true, sharing: null, waypoint: null, systems: ["Stanton", "Pyro", "Nyx"], bodies: ["Daymar", "Yela"], talkKey: "F6", heard: 7,
+    globes: [["Hurston", 12.85, 0], ["Crusader", -18.96, -2.66], ["ArcCorp", 18.59, -22.15], ["microTech", 22.46, 37.19]].map(([name, x, y]) => ({ name, system: "Stanton", x: x * G, y: y * G })),
+    pilots, notes: [],
+    calls: [
+      { id: 1, who: "p1", name: "Viper", words: "Engine is dead", on: "Daymar", atMs: S(55), spot: true, done: null, answers: [a("p2", "coming"), a("p3", "coming"), a("p4", "hold"), a("p5", "no"), a("p8", "no")] },
+      { id: 2, who: "p7", name: "Odin", words: "Need a medic", on: "", atMs: S(12), spot: false, done: null, answers: [] },
+    ],
+    log: [
+      step(55, "pilot", "Viper", [], "Engine is dead"),
+      step(54, "station", "", [], "Viper needs support. Who can go?", all.filter((x) => x !== "Echo"), ["Echo"]),
+      step(39, "pilot", "Doc", [], "On the way."),
+      step(38, "station", "", ["Viper"], "Doc is on the way.", ["Viper"]),
+      step(35, "pilot", "Raven", [], "On the way."),
+      step(34, "station", "", ["Viper"], "Raven is on the way.", ["Viper"]),
+      step(30, "pilot", "Nomad", [], "Hold on."),
+      step(29, "station", "", ["Viper"], "Nomad asks you to hold on.", ["Viper"]),
+      step(26, "pilot", "Atlas", [], "Can't come."),
+      step(8, "command", "", ["Doc"], "You're nearest. Bring a repair tool.", ["Doc"]),
+    ],
+  };
+}
+export const sampleLoad = { cpu: { own: 4, rest: 46 }, ram: { own: 1900, rest: 17400 }, ramTotal: 32000, gpu: { own: 1, rest: 88 }, vram: { own: 1300, rest: 9800 }, relay: { connected: true, messages: 4120, bytes: 5_300_000 } };

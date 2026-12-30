@@ -5,6 +5,7 @@ use std::{
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
+pub(super) mod command;
 pub(super) mod faces;
 pub(super) mod hails;
 mod listening;
@@ -1473,6 +1474,111 @@ mod tests {
         }
     }
 
+    /// Shared positions: only after a yes, only what was typed, and gone when they stop. Who said what: only for the station.
+    #[tokio::test]
+    async fn the_command_screen_goes_round() {
+        let ((host, a), (mate, b), (third, c)) = (app("cmd-host").await, app("cmd-mate").await, app("cmd-third").await);
+        for (base, sign) in [(&a, "Boss"), (&b, "Viper"), (&c, "Raven")] {
+            let mut s = json!(Settings::default());
+            s["callsign"] = json!(sign);
+            assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        }
+        let get = async |base: &str| reqwest::get(format!("{base}/api/command")).await.unwrap().json::<Value>().await.unwrap();
+        let does = |base: &str, act: &str, v: Value| send(format!("{base}/api/command/{act}"), v);
+        let wait_for = async |base: &str, what: &str, f: &dyn Fn(&Value) -> bool| {
+            for _ in 0..80 {
+                let v = get(base).await;
+                if f(&v) {
+                    return v;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            panic!("not in time: {what}: {}", get(base).await);
+        };
+        assert_eq!(does(&a, "share", json!({ "yes": true, "system": "Stanton" })).await.0, 400);
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
+        for (base, n) in [(&b, "Vip"), (&c, "Rav")] {
+            assert_eq!(send(format!("{base}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": n })).await.0, 200);
+        }
+        let all3 = |v: &Value| v["pilots"].as_array().is_some_and(|p| ["Boss", "Viper", "Raven"].iter().all(|n| p.iter().any(|p| p["name"] == *n)));
+        for base in [&a, &b, &c] {
+            wait_for(base, "everybody", &all3).await;
+        }
+        let row = |v: &Value, n: &str| v["pilots"].as_array().unwrap().iter().find(|p| p["name"] == n).cloned().unwrap_or_default();
+        let pos = crate::nav::parse("Coordinates: x:-18930439540.0 y:-2610058765.0 z:3210.0").unwrap();
+        let km = |k: f64| Pos { x: pos.x + k * 1000.0, ..pos };
+        // Without a yes nothing goes anywhere, not even when the player types it.
+        assert_eq!(does(&b, "share", json!({ "system": "Stanton" })).await.0, 400);
+        assert_eq!(does(&b, "share", json!({ "yes": true, "system": "Earth" })).await.0, 400);
+        command::typed(&mate.app, pos, wall_ms()).await;
+        assert!(!command::sharing(&mate.app) && row(&get(&a).await, "Viper")["share"].is_null());
+        // Viper and Raven agree and type.
+        for (base, r, p) in [(&b, &mate, pos), (&c, &third, km(500.0))] {
+            let (code, v) = does(base, "share", json!({ "yes": true, "system": "Stanton" })).await;
+            assert!(code == 200 && v["sharing"]["system"] == "Stanton", "{v}");
+            command::typed(&r.app, p, wall_ms() - 3_000).await;
+        }
+        for base in [&a, &b, &c] {
+            let v = wait_for(base, "both positions", &|v| ["Viper", "Raven"].iter().all(|n| row(v, n)["share"]["pos"].is_object())).await;
+            assert!(row(&v, "Boss")["share"].is_null(), "{v}");
+        }
+        assert_eq!(row(&get(&b).await, "Raven")["far"]["me"]["m"], 500_000.0);
+        // A call: the log is only for the host, and says whose app got it.
+        assert_eq!(send(format!("{b}/api/radio/hail"), json!({ "do": "ask", "words": "Engine is dead" })).await.0, 200);
+        let v = wait_for(&a, "that all got it", &|v| v["log"][1]["not"] == json!([]) && v["log"][1]["got"].as_array().is_some_and(|g| g.len() == 3)).await;
+        let id = v["calls"][0]["id"].clone();
+        assert!(v["commands"] == true && v["log"][0]["from"] == "Viper" && v["log"][0]["text"] == "Engine is dead" && row(&v, "Raven")["far"][id.to_string()]["m"] == 500_000.0, "{v}");
+        let v = wait_for(&c, "the call", &|v| v["calls"][0]["name"] == "Viper").await;
+        assert!(v["log"].is_null() && v["commands"] == false, "{v}");
+        let raven = row(&v, "Raven")["id"].clone();
+        for act in ["say", "again", "close"] {
+            assert_eq!(does(&c, act, json!({ "call": id, "text": "Hi" })).await.0, 400);
+        }
+        assert_eq!(does(&c, "control", json!({ "id": raven, "yes": true })).await.0, 400);
+        assert_eq!(reqwest::get(format!("{c}/api/command/load")).await.unwrap().status(), 400);
+        assert_eq!(reqwest::get(format!("{a}/api/command/load")).await.unwrap().status(), 200);
+        // Command tells Raven. Only Raven reads it.
+        assert_eq!(does(&a, "say", json!({ "call": id, "to": raven, "text": "You're nearest. Can you go?" })).await.0, 200);
+        wait_for(&c, "the note", &|v| v["notes"][0]["text"] == "You're nearest. Can you go?").await;
+        assert_eq!(get(&b).await["notes"], json!([]));
+        send(format!("{c}/api/radio/hail"), json!({ "do": "answer", "answer": "coming" })).await;
+        let v = wait_for(&a, "the answer", &|v| v["calls"][0]["answers"][0]["what"] == "coming").await;
+        let last = v["log"].as_array().unwrap().last().unwrap().clone();
+        assert!(last["to"] == json!(["Viper"]) && last["text"] == "Raven is on the way." && last["voice"] == "none", "{v}");
+        // The host puts Raven at the station.
+        assert_eq!(does(&a, "control", json!({ "id": raven, "yes": true })).await.0, 200);
+        let v = wait_for(&c, "the station", &|v| v["commands"] == true && v["log"].is_array()).await;
+        assert!(v["log"].as_array().unwrap().iter().any(|s| s["text"] == "You're nearest. Can you go?"), "{v}");
+        assert_eq!(get(&b).await["log"], Value::Null);
+        // The boss makes Viper the waypoint; it follows a new position, and goes when Viper stops.
+        let viper = row(&get(&a).await, "Viper")["id"].clone();
+        let (code, v) = does(&a, "go", json!({ "id": viper })).await;
+        assert!(code == 200 && v["waypoint"] == viper, "{v}");
+        let goes = || host.app.nav.lock().unwrap().target().map(|t| (t.name.clone(), t.pos.x));
+        assert_eq!(goes(), Some(("Viper".into(), pos.x)));
+        let spot = host.app.nav.lock().unwrap().target().unwrap().id;
+        assert!(host.app.nav.lock().unwrap().share(spot, "x", "").is_err());
+        command::typed(&mate.app, km(9.0), wall_ms()).await;
+        until("the waypoint stays behind", || goes().is_some_and(|g| g.1 == km(9.0).x)).await;
+        assert_eq!(does(&b, "unshare", json!({})).await.0, 200);
+        assert!(!command::sharing(&mate.app));
+        for base in [&a, &c] {
+            wait_for(base, "no position", &|v| row(v, "Viper")["share"].is_null()).await;
+        }
+        until("the waypoint is gone", || goes().is_none()).await;
+        // Raven at the station ends the call; whoever leaves takes everything along.
+        assert_eq!(does(&c, "close", json!({ "call": id })).await.0, 200);
+        wait_for(&b, "the end", &|v| v["calls"][0]["done"] == "over").await;
+        send(format!("{c}/api/squad/leave"), json!({})).await;
+        assert!(!command::sharing(&third.app));
+        let v = get(&c).await;
+        assert!(v["role"] == "none" && v["pilots"] == json!([]) && v["log"].is_null(), "{v}");
+        wait_for(&a, "Raven gone", &|v| v["pilots"].as_array().unwrap().len() == 2).await;
+        for r in [third, mate, host] {
+            r.stop().await;
+        }
+    }
+
     /// The player's own call is theirs also when it comes by voice under another name, and never offered to them, except in a test.
     #[tokio::test]
     async fn an_own_call_is_not_offered_to_oneself() {
@@ -1486,7 +1592,7 @@ mod tests {
         let hail = |r: &Running| hails::view(&r.app)["hails"][0].clone();
         let says = async |name: &str, text: &str| {
             let p = crate::discord_voice::Person { id: name.len() as u64, name: name.into(), muted: false };
-            hails::told(&host.app, &p, text, |n| async move { format!("{n} said more.") }).await
+            hails::told(&host.app, &p, text, |n| async move { format!("{n} said more.") }).await.map(|t| t.0)
         };
         // Alone, without a bot or a session: the whole round, from the call to the waypoint.
         assert_eq!(ask(&a, json!({ "do": "ask" })).await.0, 400);

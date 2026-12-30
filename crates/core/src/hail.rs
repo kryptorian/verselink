@@ -6,7 +6,7 @@
 //! that they had the game write with /showlocation, for those who said they come and nobody else.
 //! Nothing here can see the game. All of it is in memory only.
 
-use crate::{nav::Pos, radio::tidy};
+use crate::{command::Room, nav::Pos, radio::tidy};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -99,6 +99,8 @@ struct Hail {
     at_ms: i64,
     touched: Instant,
     again: bool,
+    /// The station asked everybody then.
+    asked: Instant,
     /// Who, their name, and what they said.
     answers: Vec<(String, String, Reply)>,
     spot: Option<Spot>,
@@ -137,6 +139,8 @@ pub struct Ask {
 pub struct Board {
     hails: Vec<Hail>,
     next: u32,
+    /// What the command screen shows. Tests aren't in it.
+    pub room: Room,
 }
 
 impl Board {
@@ -154,7 +158,11 @@ impl Board {
         let name = Some(tidy(&a.name, 24)).filter(|n| !n.is_empty()).unwrap_or_else(|| "A pilot".into());
         let words = tidy(&a.words, 160);
         self.next += 1;
-        self.hails.push(Hail { id: self.next, from: from.into(), name: name.clone(), words: words.clone(), on: tidy(&a.on, 40), at: now, at_ms: now_ms, touched: now, again: false, answers: Vec::new(), spot: None, done: None, test: a.test });
+        if !a.test {
+            self.room.pilot(self.next, &name, if words.is_empty() { "Needs support." } else { &words }, now_ms);
+            self.room.station(self.next, vec![], &format!("{name} needs support. Who can go?"), now_ms);
+        }
+        self.hails.push(Hail { id: self.next, from: from.into(), name: name.clone(), words: words.clone(), on: tidy(&a.on, 40), at: now, at_ms: now_ms, touched: now, again: false, asked: now, answers: Vec::new(), spot: None, done: None, test: a.test });
         Ok(News::Asked { by: name, words: if a.said { String::new() } else { words }, test: a.test })
     }
 
@@ -176,7 +184,7 @@ impl Board {
     }
 
     /// None: nothing new to say.
-    pub fn answer(&mut self, who: &str, name: &str, id: u32, said: &str, r: Reply) -> Result<Option<News>, String> {
+    pub fn answer(&mut self, who: &str, name: &str, id: u32, said: &str, r: Reply, now_ms: i64) -> Result<Option<News>, String> {
         let i = self.meant(who, id, said).ok_or("Nobody is asking for support right now.")?;
         let h = &mut self.hails[i];
         let was = h.answers.iter().position(|a| a.0 == who).map(|i| h.answers.remove(i).2);
@@ -184,6 +192,17 @@ impl Board {
         h.answers.push((who.into(), name.clone(), r));
         h.touched = Instant::now();
         let to = h.name.clone();
+        if was != Some(r) && !h.test {
+            let (own, tell) = match r {
+                Reply::Coming => ("On the way.", Some(format!("{name} is on the way."))),
+                Reply::Hold => ("Hold on.", Some(format!("{name} asks you to hold on."))),
+                Reply::No => ("Can't come.", was.map(|_| format!("{name} can't come after all."))),
+            };
+            self.room.pilot(h.id, &name, own, now_ms);
+            if let Some(t) = tell {
+                self.room.station(h.id, vec![(h.from.clone(), to.clone())], &t, now_ms);
+            }
+        }
         Ok(match r {
             _ if was == Some(r) => None,
             Reply::Coming => Some(News::Coming { to, who: name }),
@@ -206,11 +225,52 @@ impl Board {
     }
 
     /// The one who asked doesn't need it any more.
-    pub fn over(&mut self, from: &str) -> Result<News, String> {
-        let h = self.hails.iter_mut().find(|h| h.from == from && h.done.is_none()).ok_or("You have no open call for support.")?;
+    pub fn over(&mut self, from: &str, now_ms: i64) -> Result<News, String> {
+        let i = self.hails.iter().position(|h| h.from == from && h.done.is_none()).ok_or("You have no open call for support.")?;
+        if !self.hails[i].test {
+            self.room.pilot(self.hails[i].id, &self.hails[i].name, "No longer needs support.", now_ms);
+        }
+        Ok(self.end(i, now_ms))
+    }
+
+    /// Command ends it for them.
+    pub fn close(&mut self, id: u32, now_ms: i64) -> Result<News, String> {
+        let i = self.hails.iter().position(|h| h.id == id && h.done.is_none() && !h.test).ok_or("That call is over already.")?;
+        Ok(self.end(i, now_ms))
+    }
+
+    fn end(&mut self, i: usize, now_ms: i64) -> News {
+        let h = &mut self.hails[i];
         h.done = Some((Done::Over, Instant::now()));
         h.spot = None;
-        Ok(News::Over { by: h.name.clone(), helped: h.helped(), test: h.test })
+        if !h.test {
+            self.room.station(h.id, vec![], &format!("{} no longer needs support.", h.name), now_ms);
+        }
+        News::Over { by: h.name.clone(), helped: h.helped(), test: h.test }
+    }
+
+    /// Command asks everybody once more.
+    pub fn again(&mut self, id: u32, now_ms: i64) -> Result<News, String> {
+        let h = self.hails.iter_mut().find(|h| h.id == id && h.done.is_none() && !h.test).ok_or("That call is over already.")?;
+        if h.asked.elapsed() < GAP {
+            return Err("The station has just asked. Wait a moment.".into());
+        }
+        (h.asked, h.touched) = (Instant::now(), Instant::now());
+        self.room.station(h.id, vec![], &format!("{} still needs support. Who can go?", h.name), now_ms);
+        Ok(News::Still { by: h.name.clone(), test: false })
+    }
+
+    /// The open calls and those just over, for the command screen: who asked, and who answered what, by their ids.
+    pub fn calls(&self) -> Vec<Value> {
+        self.hails.iter().filter(|h| !h.test).map(|h| json!({
+            "id": h.id, "who": h.from, "name": h.name, "words": h.words, "on": h.on, "atMs": h.at_ms,
+            "answers": h.answers.iter().map(|a| json!({ "who": a.0, "name": a.1, "what": a.2 })).collect::<Vec<_>>(),
+            "spot": h.spot.is_some(), "done": h.done.map(|d| match d.0 { Done::Over => "over", Done::Nobody => "nobody", Done::Gone => "gone" }),
+        })).collect()
+    }
+
+    pub fn open(&self, id: u32) -> bool {
+        self.hails.iter().any(|h| h.id == id && h.done.is_none() && !h.test)
     }
 
     /// A call that came by voice was this player's own: from now on it is theirs, and not offered to them.
@@ -232,9 +292,9 @@ impl Board {
     }
 
     /// Call every second or so. `here`: everybody who can answer or ask, and whether others may be listening too.
-    pub fn tick(&mut self, here: &[String], others: bool) -> (Vec<News>, bool) {
+    pub fn tick(&mut self, here: &[String], others: bool, now_ms: i64) -> (Vec<News>, bool) {
         let n = self.hails.len();
-        let (mut news, mut changed) = (Vec::new(), false);
+        let (mut news, mut changed) = (Vec::new(), self.room.tick(here));
         self.hails.retain(|h| h.done.is_none_or(|d| d.1.elapsed() < DONE));
         for h in self.hails.iter_mut().filter(|h| h.done.is_none()) {
             let (old, gone) = (h.touched.elapsed() >= OLD, !h.from.starts_with("d:") && !here.contains(&h.from));
@@ -249,8 +309,15 @@ impl Board {
             } else if all_no || (!h.helped() && h.at.elapsed() >= NOBODY) {
                 h.done = Some((Done::Nobody, Instant::now()));
                 news.push(News::Nobody { to: h.name.clone() });
+                if !h.test {
+                    self.room.station(h.id, vec![(h.from.clone(), h.name.clone())], "Nobody can come right now.", now_ms);
+                }
             } else if !h.again && !h.helped() && h.at.elapsed() >= AGAIN {
                 h.again = true;
+                h.asked = Instant::now();
+                if !h.test {
+                    self.room.station(h.id, vec![], &format!("{} still needs support. Who can go?", h.name), now_ms);
+                }
                 news.push(News::Still { by: h.name.clone(), test: h.test });
             }
             if h.done.is_some() {
@@ -262,7 +329,7 @@ impl Board {
     }
 
     pub fn empty(&self) -> bool {
-        self.hails.is_empty()
+        self.hails.is_empty() && self.room.empty()
     }
 
     /// The hails as this player may see them: the position only if they said that they come.
@@ -368,19 +435,19 @@ mod tests {
         assert!(b.spot("b", AT, Duration::ZERO).is_err() && b.spot("a", Pos { x: f64::NAN, ..AT }, Duration::ZERO).is_err());
         let sees = |b: &Board, who: &str| b.view(who)[0]["where"]["pos"]["x"].as_f64() == Some(AT.x);
         assert!(b.view("b")[0]["spot"] == true && !sees(&b, "a") && !sees(&b, "b") && !sees(&b, "c") && !sees(&b, SELF));
-        assert_eq!(b.answer("b", "Raven", 0, "", Reply::Coming).unwrap(), Some(News::Coming { to: "Viper".into(), who: "Raven".into() }));
-        assert_eq!(b.answer("b", "Raven", 0, "", Reply::Coming).unwrap(), None);
-        b.answer("c", "Odin", 0, "", Reply::Hold).unwrap();
+        assert_eq!(b.answer("b", "Raven", 0, "", Reply::Coming, 0).unwrap(), Some(News::Coming { to: "Viper".into(), who: "Raven".into() }));
+        assert_eq!(b.answer("b", "Raven", 0, "", Reply::Coming, 0).unwrap(), None);
+        b.answer("c", "Odin", 0, "", Reply::Hold, 0).unwrap();
         assert!(sees(&b, "b") && !sees(&b, "c"));
         assert!(b.view("b")[0]["where"]["age"].as_u64().unwrap() >= 3000);
         // They change their mind: gone again.
-        assert_eq!(b.answer("b", "Raven", 0, "", Reply::No).unwrap(), Some(News::Off { to: "Viper".into(), who: "Raven".into() }));
+        assert_eq!(b.answer("b", "Raven", 0, "", Reply::No, 0).unwrap(), Some(News::Off { to: "Viper".into(), who: "Raven".into() }));
         assert!(!sees(&b, "b"));
-        b.answer("b", "Raven", 0, "", Reply::Coming).unwrap();
+        b.answer("b", "Raven", 0, "", Reply::Coming, 0).unwrap();
         // Nobody answers their own call.
-        assert!(b.answer("a", "Viper", 0, "", Reply::Coming).is_err());
-        assert_eq!(b.over("a").unwrap(), News::Over { by: "Viper".into(), helped: true, test: false });
-        assert!(!sees(&b, "b") && b.view("b")[0]["done"] == "over" && b.answer("b", "Raven", 1, "", Reply::Coming).is_err());
+        assert!(b.answer("a", "Viper", 0, "", Reply::Coming, 0).is_err());
+        assert_eq!(b.over("a", 0).unwrap(), News::Over { by: "Viper".into(), helped: true, test: false });
+        assert!(!sees(&b, "b") && b.view("b")[0]["done"] == "over" && b.answer("b", "Raven", 1, "", Reply::Coming, 0).is_err());
     }
 
     #[test]
@@ -388,34 +455,34 @@ mod tests {
         let mut b = Board::default();
         let all = here(&[SELF, "a", "b"]);
         b.ask("a", ask("Viper", ""), 1).unwrap();
-        b.answer("b", "Raven", 0, "", Reply::No).unwrap();
-        assert!(b.tick(&all, false).0.is_empty());
-        b.answer(SELF, "Boss", 0, "", Reply::No).unwrap();
+        b.answer("b", "Raven", 0, "", Reply::No, 0).unwrap();
+        assert!(b.tick(&all, false, 0).0.is_empty());
+        b.answer(SELF, "Boss", 0, "", Reply::No, 0).unwrap();
         // Somebody in the voice channel may still come.
-        assert!(b.tick(&all, true).0.is_empty());
-        assert_eq!(b.tick(&all, false).0, [News::Nobody { to: "Viper".into() }]);
-        assert!(b.tick(&all, false).0.is_empty());
+        assert!(b.tick(&all, true, 0).0.is_empty());
+        assert_eq!(b.tick(&all, false, 0).0, [News::Nobody { to: "Viper".into() }]);
+        assert!(b.tick(&all, false, 0).0.is_empty());
         // No answer at all: asked once more, then told.
         let mut b = Board::default();
         b.ask("a", ask("Viper", ""), 1).unwrap();
         let back = |b: &mut Board, s: u64| b.hails[0].at = Instant::now().checked_sub(Duration::from_secs(s)).unwrap();
         back(&mut b, 61);
-        assert_eq!(b.tick(&all, true).0, [News::Still { by: "Viper".into(), test: false }]);
-        assert!(b.tick(&all, true).0.is_empty());
+        assert_eq!(b.tick(&all, true, 0).0, [News::Still { by: "Viper".into(), test: false }]);
+        assert!(b.tick(&all, true, 0).0.is_empty());
         back(&mut b, 181);
-        assert_eq!(b.tick(&all, true).0, [News::Nobody { to: "Viper".into() }]);
+        assert_eq!(b.tick(&all, true, 0).0, [News::Nobody { to: "Viper".into() }]);
         // Somebody comes: it stays open. They leave the session: it is as if they had never said it.
         let mut b = Board::default();
         b.ask("a", ask("Viper", ""), 1).unwrap();
-        b.answer("b", "Raven", 0, "", Reply::Coming).unwrap();
+        b.answer("b", "Raven", 0, "", Reply::Coming, 0).unwrap();
         back(&mut b, 500);
-        assert!(b.tick(&all, false).0.is_empty());
-        assert_eq!(b.tick(&here(&[SELF, "a"]), false).0.len(), 1);
+        assert!(b.tick(&all, false, 0).0.is_empty());
+        assert_eq!(b.tick(&here(&[SELF, "a"]), false, 0).0.len(), 1);
         // The one who asked left.
         let mut b = Board::default();
         b.ask("a", ask("Viper", ""), 1).unwrap();
         b.spot("a", AT, Duration::ZERO).unwrap();
-        assert!(b.tick(&here(&[SELF, "b"]), false).1);
+        assert!(b.tick(&here(&[SELF, "b"]), false, 0).1);
         assert_eq!((b.view("b")[0]["done"].as_str(), b.view("b")[0]["spot"].as_bool()), (Some("gone"), Some(false)));
     }
 
@@ -424,12 +491,12 @@ mod tests {
         let mut b = Board::default();
         b.ask("a", Ask { test: true, ..ask("Eagle One", "") }, 1).unwrap();
         assert!(b.anything_for("a") && !b.anything_for("b") && b.view("b") == json!([]) && b.view("a")[0]["test"] == true);
-        assert!(b.answer("b", "Raven", 0, "", Reply::Coming).is_err());
+        assert!(b.answer("b", "Raven", 0, "", Reply::Coming, 0).is_err());
         b.spot("a", AT, Duration::ZERO).unwrap();
-        assert_eq!(b.answer("a", "Eagle One", 0, "", Reply::Coming).unwrap(), Some(News::Coming { to: "Eagle One".into(), who: "Eagle One".into() }));
+        assert_eq!(b.answer("a", "Eagle One", 0, "", Reply::Coming, 0).unwrap(), Some(News::Coming { to: "Eagle One".into(), who: "Eagle One".into() }));
         assert!(b.view("a")[0]["where"].is_object());
-        b.answer("a", "Eagle One", 0, "", Reply::No).unwrap();
-        assert_eq!(b.tick(&here(&["a", "b"]), true).0.len(), 1);
+        b.answer("a", "Eagle One", 0, "", Reply::No, 0).unwrap();
+        assert_eq!(b.tick(&here(&["a", "b"]), true, 0).0.len(), 1);
         // A real call that the player made by voice, before the app knew who that was.
         let mut b = Board::default();
         b.ask("d:7", ask("Rookie", ""), 1).unwrap();
@@ -444,11 +511,11 @@ mod tests {
         let mut b = Board::default();
         b.ask("a", ask("Viper", ""), 1).unwrap();
         b.ask("d:7", ask("Falcon Two", ""), 2).unwrap();
-        let coming = |b: &mut Board, id, said: &str| match b.answer("b", "Raven", id, said, Reply::Coming) { Ok(Some(News::Coming { to, .. })) => to, x => format!("{x:?}") };
+        let coming = |b: &mut Board, id, said: &str| match b.answer("b", "Raven", id, said, Reply::Coming, 0) { Ok(Some(News::Coming { to, .. })) => to, x => format!("{x:?}") };
         assert_eq!(coming(&mut b, 0, "on my way"), "Falcon Two");
         assert_eq!(coming(&mut b, 0, "on my way"), "Viper");
-        b.answer("b", "Raven", 1, "", Reply::No).unwrap();
-        b.answer("b", "Raven", 2, "", Reply::No).unwrap();
+        b.answer("b", "Raven", 1, "", Reply::No, 0).unwrap();
+        b.answer("b", "Raven", 2, "", Reply::No, 0).unwrap();
         assert_eq!(coming(&mut b, 0, "I'm on my way, viper"), "Viper");
         assert_eq!(coming(&mut b, 2, ""), "Falcon Two");
         assert!(b.anything_for("a") && !Board::default().anything_for("a"));
