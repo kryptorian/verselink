@@ -116,12 +116,13 @@ async fn stop(app: &St, only: Option<u64>) {
     let bot = app.radio.bot.lock().await.as_ref().is_some_and(Bot::on);
     let s = app.radio.settings();
     let words = format!(
-        "Squad: {squad}. Relay: {relay}. Discord bot: {}. Voices go to: {}.\nSpeech recogniser: {}. Voice: {}. Local AI: {}.",
+        "Squad: {squad}. Relay: {relay}. Discord bot: {}. Voices go to: {}.\nSpeech recogniser: {}. Voice: {}. Local AI: {}.\nOverlays over the game: {}.",
         if bot { "in a channel" } else { "off" },
         match s.out { Out::Me => "only me", Out::App => "the squad in VerseLink", Out::Mic => "Discord, as me", Out::Squad => "Discord, by the bot" },
         app.listen.active().map_or("none", |m| m.name),
         if !voices(app) { "none" } else if s.voicing.engine == Engine::Kokoro { "Kokoro" } else { "own voice server" },
         if roleplay::ai_ready(app) { "on" } else { "off" },
+        overlays(&app.ingame.lock().unwrap()),
     );
     let mut r = app.radio.testrun.run.lock().unwrap();
     if only.is_some_and(|n| n != r.n) {
@@ -129,6 +130,35 @@ async fn stop(app: &St, only: Option<u64>) {
     }
     let Some(since) = r.since.take() else { return };
     r.text = report(&r.took, since.elapsed().as_secs(), &words, r.page, &asked::waits(app, since));
+}
+
+/// Which overlays are over the game, called as on the Overlays page.
+fn overlays(v: &Value) -> String {
+    let names: Vec<&str> = v["items"].as_array().into_iter().flatten().filter_map(|i| i["w"].as_str()).map(|w| match w {
+        "stats" => "Session stats",
+        "perf" => "Performance",
+        "ship" => "Ship",
+        "body" => "Body scan",
+        "trip" => "Quantum trip",
+        "copilot" => "Animated copilot",
+        "compass" => "Waypoint compass",
+        "ball" => "Space compass",
+        "aim" => "Space aim",
+        "globe" => "Planet globe",
+        "terrain" => "Live terrain",
+        "marks" => "Quick marks list",
+        "mapper" => "Streak and mapping alerts",
+        "radio" => "Radio speakers",
+        "hail" => "Support hails",
+        "roleplay" => "Roleplay cards",
+        "alerts" => "Alert ticker",
+        _ => "another one",
+    }).collect();
+    match (v["enabled"] == true, names.is_empty()) {
+        (true, false) => names.join(", "),
+        (false, false) => format!("off (chosen: {})", names.join(", ")),
+        _ => "none".into(),
+    }
 }
 
 /// Average and highest.
@@ -210,6 +240,8 @@ mod tests {
         for x in ["1:15 min", "Processor: 6.0 % on average, 10.0 % at most", "Understanding speech: 6.0 % on average, 10.0 % at most, 5 times", "Performance Mode on", "20 pictures a second", "understood after 0.4 s, spoke after 2."] {
             assert!(t.contains(x), "{x}\n{t}");
         }
+        let o = |on: bool| overlays(&json!({ "enabled": on, "items": [{ "w": "radio" }, { "w": "hail" }] }));
+        assert_eq!((o(true).as_str(), o(false).as_str(), overlays(&json!({})).as_str()), ("Radio speakers, Support hails", "off (chosen: Radio speakers, Support hails)", "none"));
         assert!(!t.contains("Graphics card") && report(&[], 1, "", Page::default(), &[]).contains("Nothing was measured"));
     }
 }

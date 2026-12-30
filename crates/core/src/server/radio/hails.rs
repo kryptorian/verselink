@@ -511,7 +511,7 @@ pub(super) fn spoken(app: &St, sound: Vec<f32>, after: Duration) {
         let since = std::time::Instant::now();
         asked::began(&app);
         let listen = app.listen.clone();
-        let t = match tokio::task::spawn_blocking(move || listen.words_of(&sound, crate::radiofx::TALK_LONGEST_S)).await {
+        let t = match tokio::task::spawn_blocking(move || crate::hostcost::work(crate::hostcost::Job::Listen, || listen.words_of(&sound, crate::radiofx::TALK_LONGEST_S))).await {
             Ok(Ok(Some(t))) => t,
             Ok(Ok(None)) => return asked::unclear(&app, after.saturating_sub(since.elapsed())).await,
             _ => return asked::was(&app, "", "deaf"),

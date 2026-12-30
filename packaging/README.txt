@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.228
+  Radio speakers overlay: while nobody else is connected, it stayed on "Processing..." for about 25 seconds after you spoke to your station,
+  and showed the station's answer only then. Now it says that the station heard you, and shows the answer while it is spoken.
+  Record a test: counts your own words to the station too, gives a truer figure for the memory of the speech models, and
+  lists which overlays are over the game.
+
 New in 0.4.227
   Squad command screen, Roleplay look: the waves now also move in Performance Mode, in a lighter form that needs little of
   your PC, and only while somebody speaks. Before, they changed once when somebody started and then stood still.

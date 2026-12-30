@@ -28,6 +28,8 @@ const ZERO: AtomicU64 = AtomicU64::new(0);
 static BUSY: [AtomicU64; 4] = [ZERO; 4];
 static TIMES: [AtomicU64; 4] = [ZERO; 4];
 static HELD: [AtomicU64; 4] = [ZERO; 4];
+/// Loaded and not used yet: much of a model comes into memory only with its first use.
+static FRESH: [std::sync::atomic::AtomicBool; 4] = [const { std::sync::atomic::AtomicBool::new(false) }; 4];
 /// Bytes of members' requests and the answers.
 static TRAFFIC: AtomicU64 = ZERO;
 /// Since the session began, or the program.
@@ -66,10 +68,17 @@ pub fn traffic(bytes: u64) {
 
 /// Runs something that keeps several cores busy, and counts what the program worked meanwhile.
 pub fn work<T>(job: Job, f: impl FnOnce() -> T) -> T {
-    let before = crate::pcload::myself();
+    let (before, fresh) = (crate::pcload::myself(), FRESH[job as usize].swap(false, Relaxed));
     let r = f();
     if let (Some(a), Some(b)) = (before, crate::pcload::myself()) {
         busy(job, Duration::from_secs_f64((b.0 - a.0).max(0.0)));
+        let more = (b.1 - a.1).max(0.0) as u64;
+        if fresh {
+            HELD[job as usize].fetch_add(more, Relaxed);
+        } else if FRESH[job as usize].swap(false, Relaxed) {
+            // Loaded just now, by this very run.
+            HELD[job as usize].fetch_max(more, Relaxed);
+        }
     }
     count(job);
     r
@@ -81,6 +90,7 @@ pub fn loading<T>(job: Job, f: impl FnOnce() -> T) -> T {
     let r = f();
     if let (Some(a), Some(b)) = (before, crate::pcload::myself()) {
         HELD[job as usize].store((b.1 - a.1).max(0.0) as u64, Relaxed);
+        FRESH[job as usize].store(true, Relaxed);
     }
     r
 }

@@ -2297,6 +2297,10 @@ mod tests {
         assert_eq!(speak(&host, "Command, radio check.").await["to"], "station");
         heard(&host, "Eagle One, Terra Gateway. I read you loud and clear.").await;
         assert_eq!(host.app.radio.talking.lock().unwrap()["station"], "yes");
+        // The player's own words count as understanding speech too.
+        let cost = crate::hostcost::Watch::default().read(4.0);
+        println!("{cost}");
+        assert!(cost["parts"][2]["times"].as_u64() >= Some(1), "{cost}");
         speak(&host, "Landing at the outpost now.").await;
         heard(&host, "Copy that. Nobody else is here.").await;
         let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
