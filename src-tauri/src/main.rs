@@ -168,12 +168,50 @@ fn start_speech(running: Arc<Running>, hush: Arc<AtomicBool>) {
                 // A radio call that only the player hears (radio.rs).
                 Ok(ev) if ev.kind == "radio_play" => {
                     while let Some(wav) = running.radio_sound() {
+                        // Or Discord would hear what is only for the squad in VerseLink.
+                        if hush.load(Ordering::Relaxed) {
+                            continue;
+                        }
                         speaker.play_wav_then(wav, Box::new(|| {}));
                     }
                 }
                 Ok(_) => {}
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                 Err(_) => break,
+            }
+        }
+    });
+}
+
+/// The other's voice in a private call (radio/private.rs), played while they speak. The sound output is open only then.
+fn play_calls(running: Arc<Running>, hush: Arc<AtomicBool>) {
+    tauri::async_runtime::spawn(async move {
+        let (tx, rx) = mpsc::channel::<scdash_core::Heard>();
+        // The output belongs to one thread.
+        let _ = std::thread::Builder::new().name("radio-call".into()).spawn(move || {
+            let mut out: Option<scdash_winvoice::stream::Player> = None;
+            loop {
+                let h = match rx.recv_timeout(std::time::Duration::from_secs(4)) {
+                    Ok(h) => h,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        out = None;
+                        continue;
+                    }
+                    Err(_) => break,
+                };
+                if out.as_ref().is_none_or(|o| o.lost()) {
+                    out = scdash_winvoice::stream::Player::open(scdash_core::radiofx::TALK_RATE).map_err(|e| eprintln!("[call] {e}")).ok();
+                }
+                if let Some(o) = &out {
+                    o.put(&h.sound, h.last);
+                }
+            }
+        });
+        loop {
+            let h = running.radio_call_sound().await;
+            // Windows plays everything into the cable that Discord listens to: what is private stays silent until that is put right.
+            if !hush.load(Ordering::Relaxed) && tx.send(h).is_err() {
+                break;
             }
         }
     });
@@ -731,7 +769,7 @@ fn talk_on_radio(running: Arc<Running>, vk: u32) {
                 r.radio_blip(false);
                 r.radio_talking(serde_json::json!({ "phase": "open", "mic": mic }));
             },
-            &mut |sound| r.radio_talk_level(sound),
+            &mut |sound, rate| r.radio_talk_level(sound, rate),
         );
         TALKING.store(false, Ordering::SeqCst);
         let sound = sound.map(|s| scdash_core::Spoken { samples: s.samples, rate: s.rate, mic: s.mic });
@@ -928,6 +966,7 @@ fn main() {
             let url = format!("http://127.0.0.1:{}/dashboard/", running.addr.port());
             let hush = Arc::new(AtomicBool::new(false));
             start_speech(running.clone(), hush.clone());
+            play_calls(running.clone(), hush.clone());
             #[cfg(windows)]
             radio_mic::start(running.clone(), hush);
             #[cfg(not(windows))]

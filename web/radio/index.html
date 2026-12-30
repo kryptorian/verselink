@@ -22,7 +22,7 @@
         <div class="card-head"><span class="eyebrow">Your calls</span><span class="chip info">Experimental</span></div>
         <p class="sub">One press of a key says one line, in your voice and with your callsign. Nothing goes out by itself.</p>
         <div class="field"><span class="tag" id="out-tag">Who hears it</span>
-          <div class="pills" id="out" role="group" aria-labelledby="out-tag"><button type="button" data-out="me">Only me</button><button type="button" data-out="mic">Discord, as me</button><button type="button" data-out="squad">Discord, by my bot</button></div>
+          <div class="pills" id="out" role="group" aria-labelledby="out-tag"><button type="button" data-out="me">Only me</button><button type="button" data-out="app">My squad, in VerseLink</button><button type="button" data-out="mic">Discord, as me</button><button type="button" data-out="squad">Discord, by my bot</button></div>
         </div>
         <p id="route" class="sub" role="status"></p>
         <p id="no-voice" class="ra-warn" hidden>The neural voices aren't on this PC yet. <a href="/copilot/">Download them on the Copilot page</a>, it takes one button.</p>
@@ -55,6 +55,20 @@
         <p class="note">Your position goes through the PC of your squad's host, and only those who press “On my way” get it. It becomes their waypoint, and the mark goes away when the call is over. It is only what /showlocation copies, never anything the game tells VerseLink.</p>
         <p class="note">You can also say it: hold your talk key, or speak in the channel while the station listens. “<span class="st-call">Command</span>, I need support”, “<span class="st-call">Command</span>, on my way”, “<span class="st-call">Command</span>, hold on”. On a planet or moon you haven't calibrated, the mark drifts as it turns, so ask for a new /showlocation when you are near. See calls over the game with the “Support hails” <a href="/overlay/">overlay</a>.</p>
       </section>
+      <section class="card" id="inapp">
+        <div class="card-head"><span class="eyebrow">Your squad in VerseLink</span><span id="ia-chip" class="chip" hidden></span></div>
+        <p class="sub">Hear your squad and its station here, without Discord. Everybody in your <a href="/org/">squad session</a> gets short voice messages: calls in a chosen voice, or your real voice from your talk key.</p>
+        <p id="ia-now" class="sub" role="status"></p>
+        <div class="org-form">
+          <label class="check"><input type="checkbox" id="ia-hear"> Hear my squad in VerseLink</label>
+          <label class="check"><input type="checkbox" id="ia-discord"> I'm not in the Discord channel: also play what the host's bot says there</label>
+          <label>How loud<input id="ia-volume" type="range" min="0.05" max="1" step="0.05"></label>
+          <div id="ia-mates-box" class="field"><span class="tag">In your session</span><ul id="ia-mates" class="ra-people"></ul></div>
+        </div>
+        <p class="note">Command can also connect two pilots on the <a href="/command/">command screen</a>. Both have to accept, with “On my way” or on that screen. Then each hears the other live while they hold their talk key, and nobody else does.</p>
+        <p class="note">Voices go through your squad session, and through your relay if you use one, never straight from PC to PC. Nobody records them. People who talk in Discord themselves aren't heard here, only what the bot says.</p>
+        <p id="ia-msg" class="ra-msg" role="status"></p>
+      </section>
       <section class="card">
         <div class="card-head"><span class="eyebrow">Last calls</span></div>
         <ol id="seen" class="ra-seen"></ol>
@@ -77,7 +91,7 @@
           <label id="own-box" hidden>Describe your character (the AI writes for it)<input id="own" maxlength="200" autocomplete="off" placeholder="an old pirate who has found religion"></label>
           <label>Speed<input id="speed" type="range" min="0.7" max="1.4" step="0.05"></label>
           <div class="field"><span class="tag">Your real voice</span>
-            <div class="row"><button type="button" id="talk-key" class="btn small ra-key">Set key</button><span class="sub">Hold it and talk. When you let go, your bot says it with the effects below.</span></div>
+            <div class="row"><button type="button" id="talk-key" class="btn small ra-key">Set key</button><span class="sub">Hold it and talk. When you let go, it goes out with the effects below.</span></div>
           </div>
           <div id="talk-now" class="ra-talk" role="status"><i></i><span id="talk-text"></span><div class="bar"><b id="talk-level"></b></div></div>
           <label id="talk-mic-box">Your microphone<select id="talk-mic"></select></label>

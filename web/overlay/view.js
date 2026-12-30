@@ -504,7 +504,7 @@ if (W === "stats") {
   // The player's own voice, from the key press until it is out. What others say meanwhile waits.
   const talk = (m) => {
     if (m.phase === "level") { if (mine) wave.speakNow(m.level); return; }
-    const text = { opening: "Opening your microphone…", open: "Listening. Talk now.", processing: "Processing…", sent: { me: "Played for you", bot: "On the air", host: "Sent to the host's bot" }[m.to], error: m.why }[m.phase];
+    const text = { opening: "Opening your microphone…", open: "Listening. Talk now.", processing: "Processing…", sent: { me: "Played for you", bot: "On the air", host: "Sent to the host's bot", app: "Your squad hears it", call: "Only your call heard it" }[m.to], error: m.why }[m.phase];
     if (!text) return;
     clearTimeout(lineT); clearTimeout(mine);
     busy = true;

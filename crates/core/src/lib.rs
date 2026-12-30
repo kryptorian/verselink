@@ -10,6 +10,7 @@ pub mod clips;
 pub mod command;
 pub mod copilot;
 pub mod discord_voice;
+pub mod clip;
 pub mod ears;
 pub mod expressive;
 pub mod flightcheck;
@@ -20,6 +21,7 @@ pub mod json;
 pub mod kills;
 pub mod limits;
 pub mod listen;
+pub mod live;
 pub mod lists;
 pub mod mapper;
 pub mod meaning;
@@ -47,7 +49,7 @@ pub mod uex;
 pub mod update;
 pub mod voice;
 
-pub use server::{start, Mode, Options, RadioKey, Running, Spoken, VoiceAttempt};
+pub use server::{start, Heard, Mode, Options, RadioKey, Running, Spoken, VoiceAttempt};
 pub use source::Event;
 
 /// For starting other programs from the Linux AppImage: they need the system's libraries, not the

@@ -119,11 +119,11 @@ function icons(p) {
 const heardBy = (s) => {
   if (s.by === "pilot") return null;
   const t = [], one = s.to.length === 1;
-  if (s.voice === "said") t.push("said in the channel");
+  if (s.voice === "said") t.push("said aloud");
   if (s.voice === "waiting") t.push("waiting to speak");
   if (s.got.length) t.push(one ? "on their screen" : `on ${s.got.length} ${s.got.length === 1 ? "screen" : "screens"}`);
   const bad = [];
-  if (s.voice === "failed") bad.push("couldn't be said in the channel");
+  if (s.voice === "failed") bad.push("couldn't be said aloud");
   if (s.not.length) bad.push(one ? "not on their screen yet" : `not yet: ${list(s.not)}`);
   return h("small", {}, t.length ? h("span", { class: "ok" }, `✓ ${t.join(", ")}`) : null, bad.length ? h("span", { class: "bad" }, `${t.length ? " · " : ""}${bad.join(", ")}`) : null);
 };
@@ -200,11 +200,20 @@ function renderCall(c, rows) {
   box.replaceChildren(
     c ? h("button", { type: "button", class: "k-head s-ask", onclick: () => showPilot(c.who) }, h("span", { class: "k-av" }, initials(c.name)), h("span", { class: "k-m" }, h("strong", {}, c.name), h("small", {}, `${c.done ? "no longer needs support" : "needs support"}${!talk() && (from?.share?.on || c.on) ? ` near ${from?.share?.on || c.on}` : ""}${!talk() && inSystem(c) ? ` in ${inSystem(c)}` : ""}`, c.words ? h("q", {}, c.words) : "")), c.done ? null : h("time", { id: "since" }, since(c)))
       : h("div", { class: "k-head" }, h("span", { class: "k-m" }, h("strong", {}, "All quiet"), h("small", {}, "No open calls for support"))),
+    ...links(),
     c && !c.done && !talk() && !inSystem(c) && (v.commands || c.who === v.me) ? h("div", { class: "k-where" }, h("span", {}, c.who === v.me ? "Which star system are you in?" : `Which star system is ${c.name} in?`), ...v.systems.map((s) => h("button", { type: "button", class: "k-do", onclick: () => act("where", { call: c.id, system: s }) }, s))) : "",
     c ? h("div", { class: "k-sum", "aria-hidden": "true" }, ...l.map((r) => h("i", { class: `s-${r.s[0]}` }))) : "",
     h("div", { class: "k-rows" }, ...l.map((r) => h("button", { type: "button", class: `k-r s-${r.s[0]}`, onclick: () => showPilot(r.p.id) }, h("span", { class: "k-av" }, initials(r.p.name)), h("span", { class: "k-m" }, h("b", {}, r.p.name, r.p.id === v.me ? h("small", {}, " you") : r.p.control ? h("small", {}, " station") : ""), h("em", {}, r.s[1])), icons(r.p), h("span", { class: "k-d" }, !talk() ? r.d.t : when[r.p.id] ? time(when[r.p.id]).slice(0, 5) : "")))),
     told ? h("p", { class: `k-told${got ? " ok" : ""}` }, `${got ? "✓ " : ""}${c.name} ${got ? "was told" : "is being told"}: ${told.text}`) : "");
   box.querySelector(".k-rows").scrollTop = was;
+}
+/** Private calls: the player's own, and for Command all of them. */
+function links() {
+  const l = v.line, end = (n, t) => h("button", { type: "button", class: "k-do", onclick: () => act("line", { call: n, yes: false }) }, t), out = [];
+  if (l && !l.yes) out.push(h("div", { class: "k-link ask" }, h("span", {}, `Command wants to connect you with ${l.with}.`), h("button", { type: "button", class: "k-do", onclick: () => act("line", { call: l.n, yes: true }) }, "Accept"), end(l.n, "Not now")));
+  else if (l) out.push(h("div", { class: `k-link${l.on ? " on" : ""}` }, h("span", {}, l.on ? `Private call with ${l.with}. ${v.talkKey ? `Hold ${v.talkKey} to talk.` : "Set a talk key on the Squad radio page."}` : `Waiting for ${l.with} to accept.`), end(l.n, l.on ? "Hang up" : "Cancel")));
+  for (const x of v.lines ?? []) if (x.n !== l?.n) out.push(h("div", { class: `k-link${x.on ? " on" : ""}` }, h("span", {}, x.on ? `${list(x.names)} are in a private call.` : `Asking ${list(x.names)} to talk.`), end(x.n, "End")));
+  return out;
 }
 const since = (c) => { const s = Math.max(0, Math.floor((Date.now() - c.atMs) / 1000)); return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)} h`; };
 setInterval(() => { const e = $("since"), c = e && !document.hidden && chosen(); if (c) e.textContent = since(c); }, 1000);
@@ -398,9 +407,20 @@ function showPilot(id) {
   const b = [], btn = (t, f, cls = "") => b.push(h("button", { class: `btn ${cls}`, type: "button", onclick: () => { d.close(); f(); } }, t));
   if (s?.pos && !me && !talk()) btn("Set as my waypoint", () => act("go", { id }), "primary");
   if (v.commands && !me) btn("Say something to them", () => { tab("log"); $("say-to").value = id; $("say-text").focus(); });
+  // Command connects this pilot with another one.
+  const free = (q) => q.app && !q.away && ![...(v.lines ?? []), ...(v.line ? [{ names: [v.line.with, pilot(v.me)?.name] }] : [])].some((x) => x.names.includes(q.name));
+  const others = v.commands && v.connects && free(p) ? v.pilots.filter((q) => q.id !== p.id && free(q)) : [];
+  const near = (q) => { const a = p.share?.pos, b = q.share?.pos; return a && b && !talk() && p.share.system === q.share.system && (p.share.on || "") === (q.share.on || "") ? Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) : null; };
+  others.sort((a, b) => (near(a) ?? 1e99) - (near(b) ?? 1e99) || a.name.localeCompare(b.name));
+  let link = "";
+  if (others.length) {
+    const s = h("select", { "aria-label": `Connect ${p.name} with` }, ...others.map((q) => h("option", { value: q.id }, `${q.name}${q.id === v.me ? " (you)" : ""}${near(q) != null ? `, ${far(near(q))} away` : ""}`)));
+    if (c && !c.done && others.some((q) => q.id === c.who)) s.value = c.who;
+    link = h("div", { class: "k-connect" }, h("label", {}, "Private call with", s), h("button", { class: "btn", type: "button", onclick: () => { d.close(); act("connect", { id, to: s.value }); } }, "Connect"), h("p", { class: "sub" }, "Both are asked first. Then each hears the other while they hold their talk key, and nobody else does."));
+  }
   if (v.role === "host" && p.app && !p.host) btn(p.control ? "Take the station back" : "Put at the station", () => act("control", { id, yes: !p.control }));
   b.push(h("button", { class: "btn", type: "button", onclick: () => d.close() }, "Close"));
-  $("pilot-in").replaceChildren(h("dl", {}, ...facts.flatMap(([k, t]) => [h("dt", {}, k), h("dd", {}, t)])), v.role === "host" && p.app && !p.host && !p.control ? h("p", { class: "sub" }, "Whoever is at the station sees who said what to whom, and can speak for Command. One squadmate at a time.") : "", h("div", { class: "row" }, ...b));
+  $("pilot-in").replaceChildren(h("dl", {}, ...facts.flatMap(([k, t]) => [h("dt", {}, k), h("dd", {}, t)])), v.role === "host" && p.app && !p.host && !p.control ? h("p", { class: "sub" }, "Whoever is at the station sees who said what to whom, and can speak for Command. One squadmate at a time.") : "", link, h("div", { class: "row" }, ...b));
   d.showModal();
 }
 

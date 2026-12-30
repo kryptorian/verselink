@@ -89,6 +89,7 @@ impl Recording {
 
 pub mod front;
 pub mod mixmic;
+pub mod stream;
 
 // ---------------------------------------------------------------- push-to-talk key
 
@@ -191,7 +192,7 @@ pub fn held(vk: u32) -> Option<bool> {
 /// Records from the default microphone while `keep` says so, at most `max_s` seconds, one channel. `open` is
 /// called once, when the microphone really hears.
 /// `picked` is the id of the microphone the player chose, or "". `heard` gets every piece of sound as it comes.
-pub fn record_while(picked: &str, keep: &dyn Fn() -> bool, max_s: f32, open: &mut dyn FnMut(&str), heard: &mut dyn FnMut(&[f32])) -> Result<Recording, String> {
+pub fn record_while(picked: &str, keep: &dyn Fn() -> bool, max_s: f32, open: &mut dyn FnMut(&str), heard: &mut dyn FnMut(&[f32], u32)) -> Result<Recording, String> {
     let mut r = Recording { samples: Vec::new(), rate: 1, channels: 1, mic: String::new() };
     let end = std::time::Instant::now() + std::time::Duration::from_secs_f32(max_s);
     imp::listen_to(picked, &|| keep() && std::time::Instant::now() < end, &mut |sound, rate, mic| {
@@ -203,7 +204,7 @@ pub fn record_while(picked: &str, keep: &dyn Fn() -> bool, max_s: f32, open: &mu
         }
         r.rate = rate.max(1);
         r.samples.extend_from_slice(sound);
-        heard(sound);
+        heard(sound, r.rate);
     })?;
     Ok(r)
 }

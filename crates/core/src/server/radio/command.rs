@@ -91,7 +91,8 @@ pub(super) async fn room(app: &St, who: &str) -> Value {
     let pilots: Vec<Value> = all.iter().filter(|p| p.app || commands).map(|p| {
         json!({ "id": p.id, "name": p.name, "host": p.host, "app": p.app, "away": p.away, "voice": p.voice, "share": b.room.shared(&p.key), "control": b.room.control.as_deref() == Some(&p.key) })
     }).collect();
-    let mut v = json!({ "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
+    let (line, lines) = private::view(app, who, commands);
+    let mut v = json!({ "line": line, "lines": lines, "connects": true, "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
     if commands {
         let app: Vec<(String, String)> = all.iter().filter(|p| p.app).map(|p| (p.key.clone(), p.name.clone())).collect();
         v["log"] = b.room.log(&app);
@@ -139,6 +140,7 @@ fn keep(app: &St, v: Value, aloud: bool) {
     }
     *c.noted.lock().unwrap() = Some(new.max(old.unwrap_or(0)));
     hail_place::follow_pilots(app, v["pilots"].as_array().map_or(&[], Vec::as_slice));
+    private::follow(app, &v["line"]);
     *c.now.lock().unwrap() = v;
     let app = app.clone();
     tokio::spawn(async move { app.hub.send("command", &view(&app).await) });
@@ -177,8 +179,14 @@ async fn look(app: &St, tell: bool) {
         return;
     }
     app.radio.hails.board.lock().unwrap().room.got(SELF);
+    if let Squad::Host(h) = &*app.squad.lock().await {
+        let here: Vec<String> = h.state().members.into_iter().filter(|m| m.is_host || !m.away).map(|m| if m.is_host { SELF.into() } else { m.id }).collect();
+        private::tick(app, &here);
+    }
     let all = room(app, SELF).await;
     let mut theirs = still(&all);
+    // Who is in a call with whom: only that something changed goes to all, each asks for their own.
+    theirs["lines"] = private::view(app, SELF, true).1;
     // Only somebody at the station sees who got what.
     if app.radio.hails.board.lock().unwrap().room.control.is_none() {
         theirs["log"] = Value::Null;
@@ -217,7 +225,10 @@ fn cleaned(v: Value) -> Value {
         "id": c["id"].as_u64(), "who": id(&c["who"]), "name": text(&c["name"], 24), "words": text(&c["words"], 160), "on": text(&c["on"], 40), "system": text(&c["system"], 20), "atMs": c["atMs"].as_i64(), "spot": c["spot"] == true, "done": c["done"].as_str().map(|d| crate::radio::tidy(d, 10)),
         "answers": rows(&c["answers"], 64).iter().map(|a| json!({ "who": id(&a["who"]), "name": text(&a["name"], 24), "what": text(&a["what"], 10) })).collect::<Vec<_>>(),
     })).collect();
-    let mut out = json!({ "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
+    let line = &v["line"];
+    let line = if line["n"].is_u64() { json!({ "n": line["n"], "with": text(&line["with"], 40), "on": line["on"] == true, "yes": line["yes"] == true }) } else { Value::Null };
+    let lines: Vec<Value> = rows(&v["lines"], 40).iter().map(|l| json!({ "n": l["n"].as_u64(), "names": names(&l["names"]), "on": l["on"] == true })).collect();
+    let mut out = json!({ "line": line, "lines": lines, "connects": v["connects"] == true, "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
         "notes": rows(&v["notes"], 60).iter().map(|n| json!({ "n": n["n"].as_u64(), "text": text(&n["text"], 200), "all": n["all"] == true, "atMs": n["atMs"].as_i64() })).collect::<Vec<_>>() });
     if v["log"].is_array() {
         out["heard"] = json!(v["heard"].as_u64());
@@ -249,6 +260,7 @@ pub(super) fn took(app: &St, v: Value, aloud: bool) {
 /// The session is over: nothing of it stays, and the player is asked again in the next one.
 pub(super) fn left(app: &St) {
     app.radio.hails.board.lock().unwrap().room = Default::default();
+    private::left(app);
     let c = &app.radio.hails.cmd;
     *c.yes.lock().unwrap() = None;
     *c.noted.lock().unwrap() = None;
@@ -275,6 +287,25 @@ pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool)
             }
             hails::spread(app, loud);
         }
+        return Ok(());
+    }
+    if act == "line" {
+        let any = from == SELF || app.radio.hails.board.lock().unwrap().room.control.as_deref() == Some(from);
+        private::answer(app, from, v["n"].as_u64().unwrap_or(0), v["yes"] == true, any)?;
+        spread(app);
+        return Ok(());
+    }
+    if act == "connect" {
+        if from != SELF && app.radio.hails.board.lock().unwrap().room.control.as_deref() != Some(from) {
+            return Err("Only the host and the station controller can do that.".into());
+        }
+        let all = roster(app).await;
+        let find = |k: &str| {
+            let p = all.iter().find(|p| p.id == text(k)).ok_or("They aren't here any more.")?;
+            if !p.app || p.away { Err(format!("{} isn't in VerseLink now.", p.name)) } else { Ok((p.key.clone(), p.name.clone())) }
+        };
+        private::connect(app, find("a")?, find("b")?)?;
+        spread(app);
         return Ok(());
     }
     if matches!(act, "say" | "again" | "close") {
@@ -493,6 +524,9 @@ async fn order(app: &St, action: &str, b: Order) -> Result<Option<String>, Strin
             let said = hail_place::go(app, &row)?;
             return Ok(Some(said));
         }
+        // Two pilots talk to each other alone, once both accept.
+        "connect" => hails::act(app, json!({ "do": "connect", "a": b.id, "b": b.to })).await?,
+        "line" => hails::act(app, json!({ "do": "line", "n": b.call, "yes": b.yes })).await?,
         "say" => hails::act(app, json!({ "do": "say", "id": b.call, "to": b.to, "text": b.text })).await?,
         "where" => hails::act(app, json!({ "do": "where", "id": b.call, "system": b.system })).await?,
         "again" | "close" => hails::act(app, json!({ "do": action, "id": b.call })).await?,

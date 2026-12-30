@@ -95,7 +95,7 @@ mod montage;
 mod pins;
 mod radio;
 pub use marks::MarkKey;
-pub use radio::{RadioKey, Spoken};
+pub use radio::{private::Heard, RadioKey, Spoken};
 
 /// Presses a shortcut such as "Ctrl+Shift+S" once, in the desktop app.
 pub type PressKeys = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
@@ -2058,6 +2058,8 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
                 h.on_radio(radio::from_squad(&app));
                 h.on_talk(radio::talk_from_squad(&app));
                 h.on_hail(radio::hails::from_squad(&app));
+                h.on_voice(radio::inapp::from_squad(&app));
+                h.on_live(radio::private::from_squad(&app));
                 *squad = Squad::Host(h);
             }
             "join" => {

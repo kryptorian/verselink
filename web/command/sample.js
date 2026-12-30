@@ -22,7 +22,7 @@ export function sample() {
   const step = (s, by, from, to, text, got = [], not = [], voice = "said") => ({ n: ++n, call: 1, atMs: S(s), by, from, to, text, got, not, voice: by === "pilot" ? "none" : voice });
   const all = pilots.filter((x) => x.app).map((x) => x.name);
   return {
-    role: "host", squad: "Friday patrol", ready: true, station: "Command", aloud: true, me: "p0", commands: true, sharing: null, waypoint: null, systems: ["Stanton", "Pyro", "Nyx"], bodies: ["Daymar", "Yela"], talkKey: "F6", heard: 7,
+    role: "host", squad: "Friday patrol", ready: true, station: "Command", aloud: true, me: "p0", commands: true, sharing: null, waypoint: null, systems: ["Stanton", "Pyro", "Nyx"], bodies: ["Daymar", "Yela"], talkKey: "F6", connects: true, line: null, lines: [{ n: 1, names: ["Doc", "Atlas"], on: true }], heard: 7,
     globes: [["Stanton", "Hurston", 12.85, 0], ["Stanton", "Crusader", -18.96, -2.66], ["Stanton", "ArcCorp", 18.59, -22.15], ["Stanton", "microTech", 22.46, 37.19], ["Pyro", "Pyro I"], ["Pyro", "Monox"], ["Pyro", "Bloom"], ["Pyro", "Pyro V"], ["Pyro", "Terminus"], ["Nyx", "Nyx I"], ["Nyx", "Nyx II"], ["Nyx", "Delamar"], ["Nyx", "Nyx III"]].map(([system, name, x, y]) => ({ name, system, x: x == null ? null : x * G, y: y == null ? null : y * G })),
     pilots, notes: [],
     calls: [

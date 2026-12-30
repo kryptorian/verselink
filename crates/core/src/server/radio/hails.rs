@@ -49,8 +49,11 @@ async fn in_channel(app: &App) -> bool {
     voices(app) && app.radio.bot.lock().await.as_ref().is_some_and(Bot::on)
 }
 
-/// The station can be heard saying this: a bot is in the channel, and the squad may use it.
+/// The station can be heard saying this: a bot is in the channel, and the squad may use it. Or it speaks in VerseLink itself.
 pub(super) async fn aloud(app: &App) -> bool {
+    if inapp::open(app).await {
+        return true;
+    }
     in_channel(app).await && (app.radio.settings().squad || !matches!(&*app.squad.lock().await, Squad::Host(_)))
 }
 
@@ -173,7 +176,7 @@ async fn handle(app: &St, from: &str, handle: &str, v: Value) -> Result<Value, S
         app.radio.hails.names.lock().unwrap().insert(from.into(), [name.clone(), crate::radio::tidy(v["discord"].as_str().unwrap_or(""), 40)]);
     }
     let act = v["do"].as_str().unwrap_or("");
-    if matches!(act, "share" | "unshare" | "place" | "say" | "again" | "close" | "where") {
+    if matches!(act, "share" | "unshare" | "place" | "say" | "again" | "close" | "where" | "connect" | "line") {
         command::take(app, from, act, &v, loud).await?;
         return listed(app, from, loud).await;
     }
@@ -214,6 +217,8 @@ async fn handle(app: &St, from: &str, handle: &str, v: Value) -> Result<Value, S
 async fn listed(app: &St, from: &str, loud: bool) -> Result<Value, String> {
     app.radio.hails.board.lock().unwrap().room.got(from);
     let room = command::room(app, from).await;
+    // Without a bot the station speaks in VerseLink, and not everybody plays that.
+    let loud = loud && (from == SELF || in_channel(app).await || inapp::hears(app, from));
     Ok(json!({ "hails": app.radio.hails.board.lock().unwrap().view(from), "aloud": loud, "station": app.radio.settings().station.name, "tests": true, "room": room }))
 }
 

@@ -322,7 +322,7 @@ impl Desk {
         }
         let want = self.app.radio.hearing.lock().unwrap().want;
         let words = if want { format!(" {WORDS}") } else { String::new() };
-        let text = format!("{hello} I can hear this channel now. Start with \u{201c}{name}\u{201d}, and I pass your message on. Nothing is recorded.{words} If you don't want that, say \u{201c}{name}, ignore me\u{201d}.");
+        let text = format!("{hello} I can hear this channel now. Start with \u{201c}{name}\u{201d}, and I pass your message on to the squad, also in VerseLink. Nothing is recorded.{words} If you don't want that, say \u{201c}{name}, ignore me\u{201d}.");
         match self.say(&text, "notice").await {
             Ok(()) => {
                 {

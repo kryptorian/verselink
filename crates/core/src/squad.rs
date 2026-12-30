@@ -45,6 +45,10 @@ pub type OnRadio = Arc<dyn Fn(String, Sent) -> std::pin::Pin<Box<dyn std::future
 
 /// The same for their own voice (one channel at radiofx::TALK_RATE).
 pub type OnTalk = Arc<dyn Fn(String, Sent, Vec<f32>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>> + Send + Sync>;
+/// A message in a squadmate's voice (clip.rs) for everybody in the session: their id, handle, and what goes with it.
+pub type OnVoice = Arc<dyn Fn(String, String, Sent, Vec<u8>) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send>> + Send + Sync>;
+/// A piece of a squadmate's voice (live.rs) in a private call. False: they are in none.
+pub type OnLive = Arc<dyn Fn(&str, Vec<u8>) -> bool + Send + Sync>;
 /// What the host does when a squadmate (their id and handle) asks for support, answers such a call, or looks at them (hail.rs).
 pub type OnHail = Arc<dyn Fn(String, String, Value) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, String>> + Send>> + Send + Sync>;
 /// The longest own-voice call, and what goes with it.
@@ -55,6 +59,15 @@ const MAX_MEMBERS: usize = 32;
 const AWAY: Duration = Duration::from_secs(180);
 const STATUS_GAP: Duration = Duration::from_secs(2);
 const RADIO_GAP: Duration = Duration::from_secs(2);
+/// Between two messages in somebody's voice.
+const VOICE_GAP: Duration = Duration::from_millis(1_500);
+/// Pieces of a private call that wait for somebody whose line is slow.
+const PIECES: usize = 25;
+/// Voices in one answer, and how old they may be.
+const VOICES: usize = 600_000;
+const LATE: Duration = Duration::from_secs(20);
+/// The longest line in front of a voice.
+const HEAD: usize = 4096;
 /// How long the host holds a squadmate's question for who speaks next.
 const HOLD: Duration = Duration::from_secs(20);
 /// Speakers remembered for squadmates whose next question is on its way.
@@ -86,6 +99,30 @@ struct Member {
     last_call: Option<Instant>,
     look: Option<Look>,
     last_look: Option<Instant>,
+    last_voice: Option<Instant>,
+    /// What they want to hear in VerseLink itself.
+    wants: Wants,
+}
+
+/// Which voices a squadmate's VerseLink plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Wants {
+    #[default]
+    Nothing,
+    /// What is said in VerseLink.
+    App,
+    /// Also what the host's bot says on Discord, because they aren't in the channel.
+    All,
+}
+
+impl Wants {
+    fn of(n: u8) -> Self {
+        match n {
+            0 => Self::Nothing,
+            1 => Self::App,
+            _ => Self::All,
+        }
+    }
 }
 
 /// A member as others see it.
@@ -115,6 +152,9 @@ pub struct SquadState {
     /// The bot also answers calls that a squadmate said over their own microphone.
     #[serde(default)]
     pub station: bool,
+    /// The host passes on voices to be heard in VerseLink itself.
+    #[serde(default)]
+    pub voice: bool,
 }
 
 struct HostInner {
@@ -123,6 +163,11 @@ struct HostInner {
     on_radio: Option<OnRadio>,
     on_talk: Option<OnTalk>,
     on_hail: Option<OnHail>,
+    on_voice: Option<OnVoice>,
+    on_live: Option<OnLive>,
+    /// Pieces of voices in private calls, by the one they are for, and how many there were.
+    live: HashMap<String, VecDeque<(u64, Vec<u8>)>>,
+    live_n: u64,
     on_knock: Option<OnKnock>,
     door: Door,
     name: String,
@@ -133,7 +178,7 @@ struct HostInner {
     /// Shared pictures by name, as they came. Only in memory.
     pictures: HashMap<String, Arc<Vec<u8>>>,
     /// Who spoke on the radio lately, numbered.
-    heard: VecDeque<(u64, Value)>,
+    heard: VecDeque<(u64, Value, Instant)>,
     heard_n: u64,
     news: Arc<tokio::sync::Notify>,
 }
@@ -162,6 +207,8 @@ impl HostInner {
                 last_call: None,
                 look: None,
                 last_look: None,
+                last_voice: None,
+                wants: Wants::Nothing,
             },
         );
         self.version += 1;
@@ -212,7 +259,7 @@ impl HostInner {
             })
             .collect();
         members.sort_by(|a, b| b.is_host.cmp(&a.is_host).then(a.handle.to_lowercase().cmp(&b.handle.to_lowercase())));
-        SquadState { name: self.name.clone(), version: self.version, members, radio: self.radio, station: self.station }
+        SquadState { name: self.name.clone(), version: self.version, members, radio: self.radio, station: self.station, voice: self.on_voice.is_some() }
     }
 }
 
@@ -353,6 +400,79 @@ async fn h_talk(State(s): State<Shared>, headers: HeaderMap, body: axum::body::B
     }
 }
 
+/// A squadmate's message to everybody in VerseLink: a line of JSON (a Sent), then the voice (clip.rs).
+async fn h_voice(State(s): State<Shared>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let Some((head, sound)) = body.iter().take(HEAD).position(|b| *b == b'\n').and_then(|n| Some((serde_json::from_slice::<Sent>(&body[..n]).ok()?, &body[n + 1..]))) else {
+        return err(StatusCode::BAD_REQUEST, "Bad request");
+    };
+    let (f, id, handle) = {
+        let mut h = s.lock().unwrap();
+        let f = h.on_voice.clone();
+        let Some(m) = h.members.get_mut(&token) else { return err(StatusCode::UNAUTHORIZED, "You're not in this session.") };
+        if m.last_voice.is_some_and(|t| t.elapsed() < VOICE_GAP) {
+            return err(StatusCode::TOO_MANY_REQUESTS, "Wait a moment between messages.");
+        }
+        m.last_voice = Some(Instant::now());
+        (f, m.id.clone(), m.handle.clone())
+    };
+    let Some(f) = f else { return err(StatusCode::BAD_REQUEST, "The host takes no voice messages now.") };
+    match f(id, handle, head, sound.to_vec()).await {
+        Ok(()) => Json(json!({ "ok": true })).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, e),
+    }
+}
+
+/// A squadmate speaks in a private call.
+async fn h_speak(State(s): State<Shared>, headers: HeaderMap, body: axum::body::Bytes) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let (f, id) = {
+        let h = s.lock().unwrap();
+        (h.on_live.clone(), h.members.get(&token).map(|m| m.id.clone()).unwrap_or_default())
+    };
+    if f.is_some_and(|f| f(&id, body.to_vec())) { StatusCode::NO_CONTENT.into_response() } else { err(StatusCode::BAD_REQUEST, "You aren't in a call.") }
+}
+
+/// The other's voice in a squadmate's private call, after number `after`. Held until they speak. The number of the
+/// last piece, then each piece with its length.
+async fn h_live(State(s): State<Shared>, headers: HeaderMap, Query(q): Query<After>) -> Response {
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let (news, id) = {
+        let h = s.lock().unwrap();
+        (h.news.clone(), h.members.get(&token).map(|m| m.id.clone()).unwrap_or_default())
+    };
+    let after = q.after.unwrap_or(0);
+    let end = tokio::time::Instant::now() + HOLD;
+    loop {
+        let wait = news.notified();
+        tokio::pin!(wait);
+        wait.as_mut().enable();
+        if let Some(l) = s.lock().unwrap().live.get_mut(&id) {
+            l.retain(|(n, _)| *n > after);
+            if let Some((n, _)) = l.back() {
+                let mut out = n.to_le_bytes().to_vec();
+                for (_, b) in l.iter() {
+                    out.extend((b.len() as u32).to_le_bytes());
+                    out.extend(b);
+                }
+                return out.into_response();
+            }
+        }
+        if tokio::time::timeout_at(end, wait).await.is_err() {
+            return after.to_le_bytes().to_vec().into_response();
+        }
+    }
+}
+
 /// Calls for support: asking, answering, the position for those who come, and what is open now.
 async fn h_hail(State(s): State<Shared>, headers: HeaderMap, body: Option<Json<Value>>) -> Response {
     let token = match authed(&s, &headers) {
@@ -431,12 +551,31 @@ async fn h_picture_out(State(s): State<Shared>, headers: HeaderMap, Path(name): 
 struct After {
     /// None: from now on.
     after: Option<u64>,
+    /// Which voices they want along with it (Wants). Older versions don't say.
+    #[serde(default)]
+    v: u8,
+}
+
+/// What somebody spoke, for one squadmate: with the sound only if they want it, and never their own.
+fn for_one(v: &Value, id: &str, wants: Wants) -> Value {
+    let mut v = v.clone();
+    if v["clip"].is_string() && (v["from"] == id || wants < if v["bot"] == true { Wants::All } else { Wants::App }) {
+        v.as_object_mut().map(|o| o.remove("clip"));
+    }
+    v
 }
 
 /// Who speaks on the host's radio after number `after`, for squadmates' overlays. Held until somebody does.
 async fn h_heard(State(s): State<Shared>, headers: HeaderMap, Query(q): Query<After>) -> Response {
-    if let Err(r) = authed(&s, &headers) {
-        return r;
+    let token = match authed(&s, &headers) {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let wants = Wants::of(q.v);
+    let mut id = String::new();
+    if let Some(m) = s.lock().unwrap().members.get_mut(&token) {
+        m.wants = wants;
+        id = m.id.clone();
     }
     let news = s.lock().unwrap().news.clone();
     let end = tokio::time::Instant::now() + HOLD;
@@ -448,7 +587,16 @@ async fn h_heard(State(s): State<Shared>, headers: HeaderMap, Query(q): Query<Af
             let h = s.lock().unwrap();
             // A number from before the host started again counts as none.
             let after = q.after.filter(|a| *a <= h.heard_n);
-            let new: Vec<&Value> = h.heard.iter().filter(|(n, _)| after.is_some_and(|a| *n > a)).map(|(_, v)| v).collect();
+            // The newest voices first: what no longer fits, or is old after a lost connection, goes without its sound.
+            let mut room = VOICES;
+            let mut new: Vec<Value> = h.heard.iter().rev().filter(|(n, ..)| after.is_some_and(|a| *n > a)).map(|(_, v, t)| {
+                let long = v["clip"].as_str().map_or(0, str::len);
+                let fits = t.elapsed() < LATE && long <= room;
+                let v = for_one(v, &id, if fits { wants } else { Wants::Nothing });
+                room -= v["clip"].as_str().map_or(0, str::len);
+                v
+            }).collect();
+            new.reverse();
             if after.is_none() || !new.is_empty() {
                 return Json(json!({ "n": h.heard_n, "heard": new })).into_response();
             }
@@ -488,7 +636,7 @@ impl SquadHost {
     /// host lets each one in. `through`: our relay's address and its key, for a session without open ports.
     pub async fn start(name: &str, handle: &str, on: &[IpAddr], port: u16, ask: bool, through: Option<(&str, &str)>) -> Result<Self, String> {
         let name = clip(name, 60);
-        let mut inner = HostInner { radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, on_knock: None, door: Door::new(ask), name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
+        let mut inner = HostInner { radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, on_voice: None, on_live: None, live: HashMap::new(), live_n: 0, on_knock: None, door: Door::new(ask), name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
         let (token, self_id) = inner.add(handle, true)?;
         inner.self_token = token;
         let inner = Arc::new(Mutex::new(inner));
@@ -504,6 +652,8 @@ impl SquadHost {
             .route("/squad/hail", post(h_hail))
             .layer(DefaultBodyLimit::max(4096))
             .merge(Router::new().route("/squad/talk", post(h_talk)).layer(DefaultBodyLimit::max(TALK_MAX)))
+            .merge(Router::new().route("/squad/live", post(h_speak).get(h_live)).layer(DefaultBodyLimit::max(crate::live::MAX)))
+            .merge(Router::new().route("/squad/voice", post(h_voice)).layer(DefaultBodyLimit::max(crate::clip::MAX + HEAD)))
             .merge(Router::new().route("/squad/picture", post(h_picture_in)).layer(DefaultBodyLimit::max(portraits::MAX)))
             .layer(axum::middleware::from_fn_with_state(Pace::default(), guard::pace))
             .layer(axum::middleware::from_fn(counted))
@@ -581,6 +731,14 @@ impl SquadHost {
 
     pub fn on_hail(&self, f: OnHail) {
         self.inner.lock().unwrap().on_hail = Some(f);
+    }
+
+    pub fn on_voice(&self, f: OnVoice) {
+        self.inner.lock().unwrap().on_voice = Some(f);
+    }
+
+    pub fn on_live(&self, f: OnLive) {
+        self.inner.lock().unwrap().on_live = Some(f);
     }
 
     /// Shown to everyone: whether the host's bot takes radio calls.
@@ -842,13 +1000,52 @@ impl SquadMember {
 pub struct HostVoice(std::sync::Weak<Mutex<HostInner>>);
 
 impl HostVoice {
+    /// Somebody who is still here plays at least this in VerseLink.
+    pub fn wanted(&self, least: Wants) -> bool {
+        self.0.upgrade().is_some_and(|s| s.lock().unwrap().members.values().any(|m| !m.is_host && m.wants >= least && m.last_seen.elapsed() < AWAY))
+    }
+
+    /// A piece of somebody's voice for this squadmate alone. It waits a few seconds at most.
+    pub fn live(&self, id: &str, b: Vec<u8>) {
+        let Some(s) = self.0.upgrade() else { return };
+        let mut h = s.lock().unwrap();
+        if !h.members.values().any(|m| m.id == id) {
+            h.live.remove(id);
+            return;
+        }
+        h.live_n += 1;
+        let n = h.live_n;
+        let l = h.live.entry(id.to_owned()).or_default();
+        l.push_back((n, b));
+        while l.len() > PIECES {
+            l.pop_front();
+        }
+        h.news.notify_waiters();
+    }
+
+    pub fn quiet(&self, id: &str) {
+        if let Some(s) = self.0.upgrade() {
+            s.lock().unwrap().live.remove(id);
+        }
+    }
+
+    /// How many squadmates play voices in VerseLink.
+    pub fn listeners(&self) -> usize {
+        self.0.upgrade().map_or(0, |s| s.lock().unwrap().members.values().filter(|m| !m.is_host && m.wants > Wants::Nothing && m.last_seen.elapsed() < AWAY).count())
+    }
+
+    /// What this squadmate plays.
+    pub fn wants(&self, id: &str) -> Wants {
+        self.0.upgrade().and_then(|s| s.lock().unwrap().members.values().find(|m| m.id == id).map(|m| m.wants)).unwrap_or_default()
+    }
+
     /// Somebody speaks in the voice channel now: their name, look, words and how loud, never anything from the game.
     pub fn tell(&self, v: Value) {
         let Some(s) = self.0.upgrade() else { return };
         let mut h = s.lock().unwrap();
         h.heard_n += 1;
         let n = h.heard_n;
-        h.heard.push_back((n, v));
+        h.heard.push_back((n, v, Instant::now()));
         while h.heard.len() > HEARD {
             h.heard.pop_front();
         }
@@ -892,6 +1089,22 @@ impl RadioLink {
         Err(v["error"].as_str().unwrap_or("The host didn't take it.").to_owned())
     }
 
+    /// A message for everybody in the session: a line about it, and the voice (clip.rs).
+    pub async fn voice(&self, head: &Sent, sound: &[u8]) -> Result<(), String> {
+        let mut body = serde_json::to_vec(head).map_err(|e| e.to_string())?;
+        if body.len() >= HEAD {
+            return Err("There is too much text with it.".into());
+        }
+        body.push(b'\n');
+        body.extend(sound);
+        let (status, got) = self.way.ask("/squad/voice", Some(&self.token), Some(body), Duration::from_secs(20)).await?;
+        match status {
+            200 => Ok(()),
+            404 => Err("The host's VerseLink is too old for voice messages. They need 0.4.224 or newer.".into()),
+            _ => Err(serde_json::from_slice::<Value>(&got).unwrap_or_default()["error"].as_str().unwrap_or("The host didn't take it.").to_owned()),
+        }
+    }
+
     /// How the player looks on the radio, with their picture if the host needs it.
     pub async fn look(&self, look: &Look, picture: Option<Vec<u8>>) -> Result<(), LookError> {
         let r = call(&self.way, "/squad/look", Some(&self.token), Some(json!(look))).await.map_err(LookError::of)?;
@@ -909,9 +1122,34 @@ impl RadioLink {
         (status == 200 && got.len() <= portraits::MAX).then_some(got)
     }
 
-    /// Waits for the next speakers on the host's radio.
-    pub async fn heard(&self, after: Option<u64>) -> Result<(Option<u64>, Vec<Value>), LookError> {
-        let q = after.map(|a| format!("?after={a}")).unwrap_or_default();
+    /// A piece of the player's voice in a private call.
+    pub async fn speak(&self, b: Vec<u8>) -> Result<(), LookError> {
+        let (status, _) = self.way.ask("/squad/live", Some(&self.token), Some(b), Duration::from_secs(6)).await.map_err(|_| LookError::Later)?;
+        if status == 204 { Ok(()) } else { Err(LookError::Later) }
+    }
+
+    /// Waits for the other's voice in a private call.
+    pub async fn live(&self, after: u64) -> Result<(u64, Vec<Vec<u8>>), LookError> {
+        let (status, got) = self.way.ask(&format!("/squad/live?after={after}"), Some(&self.token), None, HOLD + Duration::from_secs(10)).await.map_err(|_| LookError::Later)?;
+        match status {
+            200 => {}
+            401 | 404 => return Err(LookError::Never),
+            _ => return Err(LookError::Later),
+        }
+        let (n, mut rest) = got.split_first_chunk::<8>().ok_or(LookError::Later)?;
+        let mut all = Vec::new();
+        while let Some((len, more)) = rest.split_first_chunk::<4>() {
+            let Some((b, more)) = more.split_at_checked(u32::from_le_bytes(*len) as usize) else { return Err(LookError::Later) };
+            all.push(b.to_vec());
+            rest = more;
+        }
+        Ok((u64::from_le_bytes(*n), all))
+    }
+
+    /// Waits for the next speakers on the host's radio, with the voices the player wants.
+    pub async fn heard(&self, after: Option<u64>, wants: Wants) -> Result<(Option<u64>, Vec<Value>), LookError> {
+        let v = wants as u8;
+        let q = after.map_or_else(|| format!("?v={v}"), |a| format!("?after={a}&v={v}"));
         let (status, got) = self.way.ask(&format!("/squad/heard{q}"), Some(&self.token), None, HOLD + Duration::from_secs(10)).await.map_err(|_| LookError::Later)?;
         match status {
             200 => {}

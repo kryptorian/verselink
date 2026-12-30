@@ -276,3 +276,13 @@ dialog.card.load-d { width: min(860px, calc(100vw - 24px)); max-width: none; }
 .pilot-box .row, .agree .row { flex-wrap: wrap; }
 body.cmd-over header.top { display: none; }
 [data-fit="small"] .cmd-note { top: 9rem; width: max-content; }
+
+/* Private calls between two pilots. */
+.k-link { flex: none; display: flex; align-items: center; gap: .5rem; padding: .35rem .6rem; border-left: 3px solid var(--rule); font-size: .95rem; }
+.k-link span { flex: 1; min-width: 0; }
+.k-link.on { border-color: var(--hi); }
+.k-link.ask { flex-wrap: wrap; border-color: var(--s-ask); }
+.k-link.ask span { flex: 1 0 100%; color: var(--s-ask); }
+.k-connect { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px 12px; margin: 14px 0; }
+.k-connect label { display: grid; gap: 4px; }
+.k-connect .sub { grid-column: 1 / -1; margin: 0; }

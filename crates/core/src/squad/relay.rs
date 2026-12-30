@@ -692,8 +692,8 @@ mod tests {
         m.radio_link().talk(&sent, &vec![0.1; 320_000]).await.unwrap();
         assert_eq!(got.load(Relaxed), 320_000);
         let l = m.radio_link();
-        let n = l.heard(None).await.unwrap().0;
-        let waits = tokio::spawn(async move { l.heard(n).await });
+        let n = l.heard(None, crate::squad::Wants::App).await.unwrap().0;
+        let waits = tokio::spawn(async move { l.heard(n, crate::squad::Wants::App).await });
         tokio::time::sleep(Duration::from_millis(500)).await;
         h.voice().tell(json!({ "name": "Boss" }));
         assert_eq!(waits.await.unwrap().unwrap().1[0]["name"], "Boss");
@@ -703,14 +703,14 @@ mod tests {
         assert!(SquadMember::join(&link, "", "Late").await.err().unwrap().contains("invite link"));
         let super::super::Way::Relay(r) = &m.way else { panic!() };
         *r.conn.lock().await = (None, None);
-        assert!(m.radio_link().heard(None).await.is_ok());
+        assert!(m.radio_link().heard(None, crate::squad::Wants::App).await.is_ok());
         let new = h.relay().unwrap().0;
         assert_ne!(new, link);
         let m2 = SquadMember::join(&new, "", "Two").await.unwrap();
         assert_eq!(h.state().members.len(), 3);
         // Removed: they don't get back in with what they have.
         assert!(h.kick(&m2.id));
-        assert_eq!(m2.radio_link().heard(None).await, Err(LookError::Never));
+        assert_eq!(m2.radio_link().heard(None, crate::squad::Wants::App).await, Err(LookError::Never));
         // Somebody with the link but the wrong host key, wrong secret, or rubbish.
         let mut i = Invite::read(&new).unwrap();
         i.host_key[0] ^= 1;

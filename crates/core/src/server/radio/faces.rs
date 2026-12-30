@@ -123,7 +123,8 @@ pub(in crate::server) fn follow(app: &St, id: String, link: RadioLink) {
     tokio::spawn(async move {
         let mut after = None;
         loop {
-            let r = link.heard(after).await;
+            let wants = weak.upgrade().map(|a| a.radio.settings().app.wants()).unwrap_or_default();
+            let r = link.heard(after, wants).await;
             let Some(app) = weak.upgrade() else { break };
             if !matches!(&*app.squad.lock().await, Squad::Member(m) if m.id == id) {
                 break;
@@ -150,10 +151,13 @@ pub(in crate::server) fn follow(app: &St, id: String, link: RadioLink) {
                         }
                         let look: Look = serde_json::from_value(v["look"].clone()).unwrap_or_default();
                         let levels: Vec<f64> = v["levels"].as_array().into_iter().flatten().take(3000).filter_map(Value::as_f64).map(|x| x.clamp(0.0, 1.0)).collect();
-                        show(&app, &who, &look, json!({
+                        let shown = json!({
                             "station": v["station"] == true, "text": crate::radio::tidy(v["text"].as_str().unwrap_or_default(), 300),
                             "ms": v["ms"].as_u64().unwrap_or(0).min(120_000), "after": 0, "step": v["step"].as_u64().unwrap_or(40).clamp(10, 200), "levels": levels,
-                        }));
+                        });
+                        if !inapp::arrived(&app, &who, &look, &v, shown.clone()) {
+                            show(&app, &who, &look, shown);
+                        }
                     }
                 }
                 Err(LookError::Never) => {

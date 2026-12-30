@@ -83,6 +83,38 @@ pub enum Out {
     Squad,
     /// The player's own microphone, as Discord hears it through a virtual cable.
     Mic,
+    /// Everybody in the squad session, in VerseLink itself.
+    App,
+}
+
+/// The squad's voices in VerseLink itself, without Discord.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct InApp {
+    /// Squadmates' messages and the station are played here.
+    pub hear: bool,
+    /// Also what the host's bot says on Discord: for a player who isn't in the channel.
+    pub discord: bool,
+    pub volume: f64,
+    /// Squadmates who aren't played here, by their name in the session.
+    pub muted: Vec<String>,
+}
+
+impl Default for InApp {
+    fn default() -> Self {
+        Self { hear: true, discord: false, volume: 0.8, muted: Vec::new() }
+    }
+}
+
+impl InApp {
+    pub fn muted(&self, handle: &str) -> bool {
+        self.muted.iter().any(|m| m.trim().eq_ignore_ascii_case(handle.trim()))
+    }
+
+    pub fn wants(&self) -> crate::squad::Wants {
+        use crate::squad::Wants;
+        if !self.hear { Wants::Nothing } else if self.discord { Wants::All } else { Wants::App }
+    }
 }
 
 /// Whose words a call uses.
@@ -244,6 +276,7 @@ pub struct Settings {
     pub share_pic: bool,
     /// Squadmates' own pictures are fetched and shown here.
     pub mates_pics: bool,
+    pub app: InApp,
     pub calls: Vec<Call>,
 }
 
@@ -273,6 +306,7 @@ impl Default for Settings {
             look: Look::default(),
             share_pic: true,
             mates_pics: true,
+            app: InApp::default(),
             calls: calls.iter().filter_map(|id| kind(id)).enumerate().map(|(i, k)| Call { id: i as u32 + 1, name: k.name.into(), kind: k.id.into(), ..Default::default() }).collect(),
         }
     }
@@ -320,6 +354,8 @@ impl Settings {
         if [&self.guild, &self.channel].iter().any(|s| !s.is_empty() && !snowflake(s)) {
             return Err("Pick a server and a voice channel from the lists.".into());
         }
+        self.app.volume = if self.app.volume.is_finite() { self.app.volume.clamp(0.05, 1.0) } else { 0.8 };
+        self.app.muted = self.app.muted.iter().map(|m| crate::org::clip(m, 40)).filter(|m| !m.is_empty()).take(100).collect();
         self.places = self.places.cleaned();
         self.look = self.look.cleaned();
         self.voicing.url = self.voicing.url.trim().to_owned();

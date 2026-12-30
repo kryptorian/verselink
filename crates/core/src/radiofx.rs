@@ -163,7 +163,7 @@ impl Biquad {
 }
 
 /// Fast noise from -1 to 1.
-pub(crate) struct Noise(u32);
+pub(crate) struct Noise(pub(crate) u32);
 
 impl Noise {
     pub(crate) fn next(&mut self) -> f32 {

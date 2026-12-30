@@ -8,6 +8,20 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.224
+  Voice inside VerseLink, without Discord. On the Squad radio page, choose "My squad, in VerseLink" under who hears it.
+  Your calls (in the voice you picked) and your own voice from the talk key then reach everybody in your squad session,
+  with the radio effects. A message is sent when you let go of the key and can be up to 20 seconds long. Your bot on
+  Discord stays as it was: it is another choice in the same list.
+  "Your squad in VerseLink" on that page: hear your squad or not, how loud, mute somebody, and also play what the host's
+  bot says on Discord if you aren't in the channel. People who talk on Discord themselves aren't heard in VerseLink.
+  Without a bot, the host's station speaks in VerseLink.
+  Private calls: on the Squad command screen, Command presses a pilot and connects them with another one. If both share
+  their position, the nearest is first in the list. Both have to accept, with "On my way" or on that screen. Then each
+  hears the other live while they hold their talk key, and nobody else does. "Can't come" says no, and either can hang up.
+  Voices go through your squad session, and through your relay if you use one, never from PC to PC, and nothing is saved.
+  Everybody, the host too, needs 0.4.224. The relay needs no update.
+
 New in 0.4.223
   Squad command screen: press the numbers at the top to see what hosting takes of your PC, apart from the rest of
   VerseLink. Processor now, on average and at its highest, a curve of the last 10 minutes, memory and internet, then each
