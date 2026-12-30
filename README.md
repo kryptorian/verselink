@@ -151,7 +151,8 @@ Trip progress is 1 − remaining / starting distance. Finished jumps are kept in
   Closing the window keeps the app in the tray.
 * **One copy at a time** (desktop app, `crates/core/src/single.rs`): a second start asks whether to show the running
   copy or to close it and start this one. The command-line `scdash` doesn't count as a copy.
-* **Updates**: About › Version and updates. Set the address of a `latest.json`; the app checks it
+* **Updates**: About › Version and updates. Paste the link of a GitHub repository (its releases are read,
+  with GitHub's own sha256) or the address of a `latest.json`; the app checks it
   at start and every 6 hours and installs only when the player presses Update now (download,
   sha256 check, replace files next to the exe, restart). Make a `latest.json` for a new zip with
   `scdash --make-update-manifest ZIP VERSION URL [NOTES]` and post both, for example as assets of

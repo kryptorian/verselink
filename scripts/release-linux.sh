@@ -78,6 +78,6 @@ cat vendor/appimage-runtime-x86_64 "$work/fs" > "$ai"; chmod +x "$ai"
 # The last line tells the updater the version, and that the file is complete (crates/core/src/update.rs).
 echo "VERSELINK-APPIMAGE $ver $(sha256sum "$ai" | cut -d' ' -f1)" >> "$ai"
 # For the update address of the AppImage: publish it next to the file. NOTES="..." says what's new.
-base=${RELEASE_URL_BASE:-"https://github.com/YOUR-NAME/YOUR-REPO/releases/download/v$ver"}
+base=${RELEASE_URL_BASE:-"https://github.com/kryptorian/verselink/releases/download/v$ver"}
 target/release/scdash --make-update-manifest "$ai" "$ver" "$base/$(basename "$ai")" "${NOTES:-Version $ver}" > "$out/latest-linux.json"
 ls -lh "$out"

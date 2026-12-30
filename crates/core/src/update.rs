@@ -1,6 +1,7 @@
 //! Version and updates. The player sets where new versions are posted (an address of a small
 //! `latest.json`); the app checks it, says when a newer version exists, and installs it only when
 //! the player presses Update. Nothing from the game is sent: the check is a plain download.
+//! A plain GitHub repository link works too: then its releases are read, with GitHub's own checksum.
 //!
 //! latest.json:
 //! ```json
@@ -53,7 +54,7 @@ fn valid_version(v: &str) -> bool {
 
 /// The update address: https anywhere, or http only on this PC or your own network.
 pub async fn check_url(url: &str) -> Result<reqwest::Url, String> {
-    let u = reqwest::Url::parse(url.trim()).map_err(|_| "That address doesn't look right. Example: https://example.com/scdash/latest.json".to_owned())?;
+    let u = reqwest::Url::parse(url.trim()).map_err(|_| "That address doesn't look right. Example: https://github.com/kryptorian/verselink".to_owned())?;
     match u.scheme() {
         "https" => Ok(u),
         "http" => crate::copilot::check_ai_url(u.as_str()).await.map_err(|_| "Use an https:// address (plain http:// only works for this PC or your own network).".to_owned()),
@@ -85,6 +86,10 @@ async fn get_limited(url: reqwest::Url, max: usize) -> Result<Vec<u8>, String> {
     if !resp.status().is_success() {
         return Err(format!("The update address answered {}.", resp.status()));
     }
+    read_limited(&mut resp, max).await
+}
+
+async fn read_limited(resp: &mut reqwest::Response, max: usize) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| format!("Download stopped ({}).", short(&e)))? {
         body.extend_from_slice(&chunk);
@@ -105,11 +110,117 @@ fn short(e: &reqwest::Error) -> String {
     }
 }
 
-/// Reads latest.json from the update address.
-pub async fn fetch_manifest(url: &str) -> Result<Manifest, String> {
+const GITHUB_API: &str = "https://api.github.com";
+/// The list carries every release's notes and files, so it is much bigger than a latest.json.
+const MAX_RELEASES: usize = 4 * 1024 * 1024;
+
+/// "owner/repo" of a GitHub repository link: with or without https://, .git or a page inside it.
+/// `None` for anything else, also for a file such as …/releases/latest/download/latest.json.
+fn github_repo(link: &str) -> Option<String> {
+    let link = link.trim().split(['?', '#']).next()?;
+    let lower = link.to_ascii_lowercase();
+    let at = ["https://github.com/", "https://www.github.com/", "http://github.com/", "http://www.github.com/", "github.com/", "www.github.com/"].iter().find(|p| lower.starts_with(**p))?.len();
+    let mut parts = link[at..].split('/').filter(|p| !p.is_empty());
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    let rest: Vec<&str> = parts.collect();
+    if rest.last().is_some_and(|f| f.to_ascii_lowercase().ends_with(".json")) || rest.contains(&"download") {
+        return None;
+    }
+    let repo = if repo.to_ascii_lowercase().ends_with(".git") { &repo[..repo.len() - 4] } else { repo };
+    let fine = |s: &str| !s.is_empty() && s.len() <= 100 && s != "." && s != ".." && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    (fine(owner) && fine(repo)).then(|| format!("{owner}/{repo}"))
+}
+
+/// How an update address is kept: any link into a GitHub repository becomes the link to the repository.
+pub fn tidy_url(url: &str) -> String {
+    github_repo(url).map(|r| format!("https://github.com/{r}")).unwrap_or_else(|| url.trim().to_owned())
+}
+
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+    /// "sha256:…", worked out by GitHub when the file was uploaded.
+    #[serde(default)]
+    digest: Option<String>,
+}
+
+impl Asset {
+    fn sha256(&self) -> Option<&str> {
+        self.digest.as_deref()?.strip_prefix("sha256:").filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+
+    fn is_app(&self, appimage: bool) -> bool {
+        let n = self.name.to_ascii_lowercase();
+        n.starts_with("verselink") && if appimage { n.ends_with(".appimage") } else { n.ends_with("-windows-portable.zip") }
+    }
+}
+
+/// The newest finished release that has this system's file. The Windows version and the AppImage
+/// don't always come out together, so the newest release may be without it.
+fn pick_release(releases: Vec<Release>, appimage: bool) -> Result<Manifest, String> {
+    let mut best: Option<Manifest> = None;
+    let mut unchecked = false;
+    for r in releases.into_iter().filter(|r| !r.draft && !r.prerelease && valid_version(&r.tag_name)) {
+        let Some(a) = r.assets.iter().find(|a| a.is_app(appimage)) else { continue };
+        let Some(sum) = a.sha256() else {
+            unchecked = true;
+            continue;
+        };
+        if best.as_ref().is_none_or(|b| newer(&r.tag_name, &b.version)) {
+            best = Some(Manifest {
+                version: r.tag_name.trim_start_matches(['v', 'V']).to_owned(),
+                notes: r.body.unwrap_or_default().chars().take(2000).collect(),
+                url: a.browser_download_url.clone(),
+                sha256: sum.to_owned(),
+            });
+        }
+    }
+    best.ok_or_else(|| {
+        if unchecked {
+            "The release on GitHub has no checksum, so it can't be installed safely.".into()
+        } else {
+            format!("No version for {} is posted in that repository's releases yet.", if appimage { "Linux (a VerseLink….AppImage)" } else { "Windows (a VerseLink…-windows-portable.zip)" })
+        }
+    })
+}
+
+async fn fetch_github(api: &str, repo: &str, appimage: bool) -> Result<Manifest, String> {
+    let url = check_url(&format!("{api}/repos/{repo}/releases?per_page=30")).await?;
+    let mut resp = client()?.get(url).header("Accept", "application/vnd.github+json").send().await.map_err(|e| format!("Couldn't reach GitHub ({}).", short(&e)))?;
+    match resp.status().as_u16() {
+        200 => {}
+        404 => return Err("GitHub doesn't show a repository at that link. Check the spelling. A private repository can't be used.".into()),
+        403 | 429 => return Err("GitHub is asked too often from your network right now. The app tries again later.".into()),
+        _ => return Err(format!("GitHub answered {}.", resp.status())),
+    }
+    let releases: Vec<Release> = serde_json::from_slice(&read_limited(&mut resp, MAX_RELEASES).await?).map_err(|_| "GitHub's answer couldn't be read.".to_owned())?;
+    let m = pick_release(releases, appimage)?;
+    check_url(&m.url).await?;
+    Ok(m)
+}
+
+/// The newest version at the update address: a GitHub repository, or a latest.json.
+pub async fn fetch_manifest(url: &str, appimage: bool) -> Result<Manifest, String> {
+    if let Some(repo) = github_repo(url) {
+        return fetch_github(GITHUB_API, &repo, appimage).await;
+    }
     let u = check_url(url).await?;
     let body = get_limited(u, MAX_MANIFEST).await?;
-    let m: Manifest = serde_json::from_slice(&body).map_err(|_| "The update address doesn't point to a valid latest.json.".to_owned())?;
+    let m: Manifest = serde_json::from_slice(&body).map_err(|_| "That address is neither a GitHub repository nor a valid latest.json.".to_owned())?;
     if !valid_version(&m.version) {
         return Err("latest.json has no valid version.".into());
     }
@@ -541,5 +652,50 @@ mod tests {
         assert!(check_url("http://127.0.0.1:9000/latest.json").await.is_ok());
         assert!(check_url("http://8.8.8.8/latest.json").await.is_err());
         assert!(check_url("ftp://example.com/x").await.is_err());
+    }
+
+    #[test]
+    fn github_links() {
+        for l in ["https://github.com/kryptorian/verselink", " github.com/kryptorian/verselink/ ", "https://www.github.com/kryptorian/verselink.git", "HTTPS://GitHub.com/kryptorian/verselink/releases/tag/v0.4.206?x=1", "http://github.com/kryptorian/verselink#readme"] {
+            assert_eq!(tidy_url(l), "https://github.com/kryptorian/verselink", "{l}");
+        }
+        // Files keep working as before, and look-alikes aren't GitHub.
+        for l in ["https://github.com/you/repo/releases/latest/download/latest.json", "https://github.com/you/repo/raw/main/latest.json", "https://github.com/kryptorian", "https://github.com.evil.example/a/b", "https://evil.example/github.com/a/b", "https://github.com/../b"] {
+            assert_eq!((github_repo(l), tidy_url(l)), (None, l.to_owned()));
+        }
+    }
+
+    #[tokio::test]
+    async fn github_releases() {
+        use axum::{http::StatusCode, routing::get, Router};
+        let sum = "ab".repeat(32);
+        let asset = |name: &str, digest: Option<String>| serde_json::json!({ "name": name, "browser_download_url": format!("https://github.com/a/b/releases/download/x/{name}"), "digest": digest, "size": 5 });
+        let ok = Some(format!("sha256:{sum}"));
+        let list = serde_json::json!([
+            { "tag_name": "v99.9.0", "draft": true, "assets": [asset("VerseLink-99.9.0-windows-portable.zip", ok.clone())] },
+            { "tag_name": "v99.8.0", "prerelease": true, "assets": [asset("VerseLink-99.8.0-windows-portable.zip", ok.clone())] },
+            { "tag_name": "v99.3.0", "body": null, "assets": [asset("VerseLink-99.3.0-x86_64.AppImage", ok.clone()), asset("latest-linux.json", ok.clone())] },
+            { "tag_name": "v99.0.0", "body": "older", "assets": [asset("VerseLink-99.0.0-windows-portable.zip", ok.clone())] },
+            { "tag_name": "v99.2.0", "body": "Faster ships", "assets": [asset("Source.zip", ok.clone()), asset("VerseDeck-to-VerseLink-99.2.0-windows-portable.zip", ok.clone()), asset("VerseLink-99.2.0-windows-portable.zip", ok.clone())] },
+            { "tag_name": "test-build", "assets": [asset("VerseLink-1-windows-portable.zip", ok)] },
+        ]);
+        let bare = serde_json::json!([{ "tag_name": "v99.0.0", "assets": [asset("VerseLink-99.0.0-windows-portable.zip", None)] }]);
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let api = format!("http://{}", l.local_addr().unwrap());
+        let router = Router::new()
+            .route("/repos/a/b/releases", get(move || async move { axum::Json(list) }))
+            .route("/repos/a/bare/releases", get(move || async move { axum::Json(bare) }))
+            .route("/repos/a/empty/releases", get(|| async { "[]" }))
+            .route("/repos/a/odd/releases", get(|| async { "<html>" }))
+            .route("/repos/a/busy/releases", get(|| async { StatusCode::FORBIDDEN }));
+        tokio::spawn(async move { axum::serve(l, router).await.unwrap() });
+        let m = fetch_github(&api, "a/b", false).await.unwrap();
+        assert_eq!((m.version.as_str(), m.notes.as_str(), m.sha256.as_str()), ("99.2.0", "Faster ships", sum.as_str()));
+        assert!(m.url.ends_with("/VerseLink-99.2.0-windows-portable.zip"));
+        assert_eq!(fetch_github(&api, "a/b", true).await.unwrap().version, "99.3.0");
+        for (repo, says) in [("a/bare", "no checksum"), ("a/empty", "No version for Windows"), ("a/odd", "couldn't be read"), ("a/busy", "too often"), ("a/none", "private repository")] {
+            let e = fetch_github(&api, repo, false).await.unwrap_err();
+            assert!(e.contains(says), "{repo}: {e}");
+        }
     }
 }

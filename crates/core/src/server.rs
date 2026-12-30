@@ -3988,7 +3988,7 @@ async fn check_update(app: &App) {
         u.busy = Some("checking");
         u.url.clone()
     };
-    let result = crate::update::fetch_manifest(&url).await;
+    let result = crate::update::fetch_manifest(&url, app.appimage.is_some()).await;
     let mut u = app.update.lock().unwrap();
     u.busy = None;
     u.checked_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
@@ -3996,7 +3996,7 @@ async fn check_update(app: &App) {
         // The Windows version and the AppImage each have their own file with the newest version.
         Ok(m) if app.appimage.is_some() && !m.url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase().ends_with(".appimage") => {
             u.available = false;
-            u.error = Some("That address is for the Windows version. For the AppImage use its latest-linux.json.".into());
+            u.error = Some("That address is for the Windows version. For the AppImage use the GitHub repository link or its latest-linux.json.".into());
         }
         Ok(m) => {
             u.available = crate::update::newer(&m.version, crate::update::CURRENT);
@@ -4020,7 +4020,7 @@ async fn update_action(State(app): State<St>, Path(action): Path<String>, header
     };
     match action.as_str() {
         "settings" => {
-            let url = body.get("url").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+            let url = crate::update::tidy_url(body.get("url").and_then(Value::as_str).unwrap_or(""));
             if !url.is_empty() {
                 if url.len() > 500 {
                     return error(StatusCode::BAD_REQUEST, "That address is too long.");

@@ -4,7 +4,7 @@
 # Output in dist/: VerseLink-<version>-windows-portable.zip, latest.json, and the same zip under the
 # old names, because an old version only looks for its own in Downloads: VerseDeck-to-VerseLink-…
 # (0.4.87 to 0.4.110) and SC-Telemetry-Dashboard-… (up to 0.4.86).
-# Set RELEASE_URL_BASE to where the zip will be downloadable (default: a GitHub release URL to edit).
+# Set RELEASE_URL_BASE to where the zip will be downloadable (default: our GitHub releases).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cur=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
@@ -45,7 +45,7 @@ mkdir -p dist; zip_name="VerseLink-$new-windows-portable.zip"
 rm -f "dist/$zip_name"; (cd "$stage" && zip -qr9 "$OLDPWD/dist/$zip_name" VerseLink)
 cp "dist/$zip_name" "dist/VerseDeck-to-VerseLink-$new-windows-portable.zip"
 cp "dist/$zip_name" "dist/SC-Telemetry-Dashboard-$new-windows-portable.zip"
-base=${RELEASE_URL_BASE:-"https://github.com/YOUR-NAME/YOUR-REPO/releases/download/v$new"}
+base=${RELEASE_URL_BASE:-"https://github.com/kryptorian/verselink/releases/download/v$new"}
 ./target/debug/scdash --make-update-manifest "dist/$zip_name" "$new" "$base/$zip_name" "$notes" > dist/latest.json
 rm -rf "$stage"
 echo "dist/$zip_name"; cat dist/latest.json

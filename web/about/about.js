@@ -20,7 +20,7 @@ function render(v) {
   $("upd-dir").textContent = v.installDir || "the app's folder";
   let status = "";
   if (s.busy) status = BUSY[s.busy] || "Working…";
-  else if (!s.url) status = "Set where new versions are posted to get update checks (at start and every 6 hours).";
+  else if (!s.url) status = "Paste the GitHub link to get update checks (at start and every 6 hours).";
   else if (s.error) status = s.error;
   else if (s.checkedMs) status = s.available ? "" : `Up to date. Last checked ${new Date(s.checkedMs).toLocaleTimeString()}.`;
   $("upd-status").textContent = status;
@@ -37,12 +37,9 @@ function render(v) {
   $("upd-install").hidden = $("local").hidden = !v.canInstall;
   $("upd-new").querySelector(".note").hidden = !v.canInstall;
   $("upd-package").hidden = v.canInstall;
-  if (v.appimage && !appimage) {
-    // The AppImage has its own file with the newest version.
-    $("upd-where").textContent = $("upd-where").textContent.replace("latest.json", "latest-linux.json");
-    $("upd-url").placeholder = $("upd-url").placeholder.replace("latest.json", "latest-linux.json");
-  }
+  // The AppImage has its own file with the newest version.
   appimage = v.appimage;
+  $("upd-file").textContent = appimage ? "latest-linux.json" : "latest.json";
 }
 
 async function refresh() {

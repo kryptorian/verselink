@@ -914,8 +914,8 @@ Tray icon
   Starting VerseLink while it is already running asks whether to show that one or to close it and start again.
 
 Updates
-  About page > Version and updates shows the version you run. Paste the address where new
-  versions are posted (a latest.json file) and press Save. The app checks it at start and every
+  About page > Version and updates shows the version you run. Paste the link of the
+  GitHub page where new versions are posted and press Save (a latest.json address works too). The app checks it at start and every
   6 hours, shows "Update available" in the header and the tray, and installs only when you press
   Update now: it downloads the zip, checks its sha256, replaces the files here and restarts.
   Or download the new zip yourself, leave it in your Downloads folder, and press
