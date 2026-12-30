@@ -248,7 +248,7 @@ web/stats/          lifetime stats, earnings and ship logbook
 web/overlay/        OBS overlay builder (index) and the overlays themselves (view.html)
 web/about/          what the app does and how it uses data
 web/common.js       shared stream / passphrase code
-web/fonts/          Rajdhani and Share Tech Mono (SIL Open Font License, licences included)
+web/fonts/          Rajdhani, Share Tech Mono, Saira Semi Condensed and B612 (SIL Open Font License, licences included)
 proto/              telemetry .proto files from the Star Citizen SDK 5.0.4, unchanged,
                     with their licence (LicenseRef-StarCitizen-Developer-Terms.txt)
 relay/              the squad relay (Cloudflare Worker), which can't read what it passes on

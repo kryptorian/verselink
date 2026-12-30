@@ -8,6 +8,13 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.216
+  The squad command screen is new. It always fits the window, from ultra-wide to phone, and follows when you change its size;
+  only the lists scroll. Two looks: Hologram, a star system on a round table with everybody who shares a position, and
+  Bridge, with a planet outside the window and four displays with a radar. The pictures stand still and are only drawn
+  again when something changes. Pilots without a shared position aren't on the map or the radar; the list shows them with
+  "no position". One press asks the nearest pilot to go or sets somebody as your waypoint. On a phone the lists are tabs.
+
 New in 0.4.215
   A step-by-step guide for your own squad relay: Squad page, "Our relay", "Show me how to set it up". It has pictures,
   links that open the right Cloudflare pages, buttons that copy what you have to type, one that makes a relay key, and
@@ -1028,7 +1035,7 @@ Other files
   WebView2Loader.dll  needed by the app window; WebView2 is built into Windows 10/11
   onnxruntime*.dll    ONNX Runtime by Microsoft (MIT), runs the neural voice; telemetry off
   THIRD-PARTY.txt     credits and licences for the voice parts
-  OFL-*.txt           licences for the bundled Rajdhani and Share Tech Mono fonts
+  OFL-*.txt           licences for the bundled fonts
   version.txt         the version of this package (used by "Update from a downloaded zip")
   LicenseRef-StarCitizen-Developer-Terms.txt   the SDK licence this app is built under
 

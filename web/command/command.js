@@ -3,7 +3,7 @@
 // from what players typed, picked or said, never from the game.
 import { ask } from "/dialog.js";
 import { sample, sampleLoad } from "./sample.js";
-import { map, radar, esc } from "./map.js";
+import { deck, bridge, radar } from "./map.js";
 
 const $ = (id) => document.getElementById(id);
 const LOOK = "scdash.command.look.v1", WHERE = "scdash.command.where.v1";
@@ -64,8 +64,8 @@ function state(p, c) {
 }
 function distance(p, c) {
   const d = p.far?.[c ? c.id : "me"];
-  if (!p.share) return { t: "not shared" };
-  if (!p.share.pos) return { t: "nothing typed lately" };
+  // Who shares none is on no picture, only in the list.
+  if (!p.share?.pos) return { t: "no position" };
   if (d?.system) return { t: `in ${p.share.system}, other system` };
   if (d?.m != null) return { t: (d.about ? "about " : "") + far(d.m), m: d.m };
   return { t: p.share.on || (Math.hypot(p.share.pos.x, p.share.pos.y, p.share.pos.z) < 2e7 ? "planet unknown" : p.share.system) };
@@ -76,8 +76,6 @@ function icons(p) {
   e.innerHTML = `<i class="${p.app ? "" : "off"}" title="${p.app ? "In VerseLink" : "Without VerseLink"}">${APP}</i><i class="${p.voice ? "" : "off"}" title="${p.voice ? "In the voice channel" : p.voice === false ? "Not in the voice channel" : "Unknown, because the station doesn't listen"}">${EAR}</i>`;
   return e;
 }
-const wave = (n = 7) => { const e = h("span", { class: "wave", "aria-hidden": "true" }); for (let i = 0; i < n; i++) e.append(h("i", { style: `height:${[8, 20, 32, 16, 26, 12, 22, 30, 10][i % 9]}px` })); return e; };
-
 // ---------------------------------------------------------------- the parts
 
 const heardBy = (s) => {
@@ -92,91 +90,89 @@ const heardBy = (s) => {
   return h("small", {}, t.length ? h("span", { class: "ok" }, `✓ ${t.join(", ")}`) : null, bad.length ? h("span", { class: "bad" }, `${t.length ? " · " : ""}${bad.join(", ")}`) : null);
 };
 function renderLog(c) {
-  const box = $("log"), at = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  const box = $("log");
   if (v.commands) {
-    $("log-title").textContent = "Who said what";
-    const l = (v.log ?? []).filter((s) => !c || s.call === c.id || s.call === 0);
+    $("log-title").textContent = "Who was told what";
+    const l = (v.log ?? []).filter((s) => !c || s.call === c.id || s.call === 0).reverse();
     box.replaceChildren(...l.map((s) => h("div", { class: `step ${s.by}` },
       h("div", {}, h("b", {}, s.by === "pilot" ? s.from : `${v.station} to ${s.to.length ? list(s.to) : "all"}`), h("time", {}, time(s.atMs))), h("p", {}, s.text, " ", heardBy(s)))));
     if (!l.length) box.append(h("p", { class: "nothing" }, "Quiet so far. Calls for support, the answers and what the station passes on appear here."));
   } else {
     $("log-title").textContent = `From ${v.station}`;
-    box.replaceChildren(...v.notes.map((n) => h("div", { class: "step command" }, h("div", {}, h("b", {}, n.all ? "To all" : "To you"), h("time", {}, time(n.atMs))), h("p", {}, n.text))));
+    box.replaceChildren(...[...v.notes].reverse().map((n) => h("div", { class: "step command" }, h("div", {}, h("b", {}, n.all ? "To all" : "To you"), h("time", {}, time(n.atMs))), h("p", {}, n.text))));
     if (!v.notes.length) box.append(h("p", { class: "nothing" }, "Nothing for you. The host and the station controller see who said what to whom."));
   }
-  if (at || !box.dataset.shown) box.scrollTop = box.scrollHeight;
-  if (box.clientHeight) box.dataset.shown = 1;
 }
 
 function ranked(c) {
   return v.pilots.filter((p) => p.id !== (c ? c.who : v.me)).map((p) => ({ p, d: distance(p, c), s: state(p, c) })).sort((a, b) => (a.d.m ?? 1e99) - (b.d.m ?? 1e99) || a.p.name.localeCompare(b.p.name));
 }
+const nearest = (c, rows) => rows.find((r) => r.d.m != null && !["no", "own"].includes(r.s[0]) && !r.p.away);
+const askToGo = (c, p) => act("say", { call: c.id, to: p.id, text: `You're nearest to ${c.name}. Can you go?` });
 function renderNear(c, rows) {
-  const who = c ? c.name : "you", from = c ? pilot(c.who) : pilot(v.me);
+  const who = c ? c.name : "you", from = pilot(c ? c.who : v.me), near = $("near"), open = c && !c.done, far = rows.filter((r) => r.d.m != null);
   $("near-title").textContent = `Nearest to ${who}`;
-  const near = $("near");
-  near.replaceChildren(...rows.map((r, i) => h("button", { type: "button", class: `row-${r.s[0]}`, onclick: () => showPilot(r.p.id) },
-    h("span", {}, r.d.m != null ? String(i + 1) : "–"), h("b", {}, r.p.name), h("em", {}, r.s[1]), h("span", { class: "km" }, r.d.t))));
-  if (!rows.length) near.append(h("p", { class: "nothing" }, "Nobody else is here yet."));
-  // Who could go, said once and only when it's useful.
-  const best = rows.find((r) => r.d.m != null && !["no", "own"].includes(r.s[0]) && !r.p.away);
+  near.replaceChildren(...far.map((r) => {
+    const p = r.p, set = v.waypoint === p.id, ask = open && v.commands && p.id !== v.me && !p.away && !["coming", "own"].includes(r.s[0]);
+    return h("div", { class: `k-r s-${r.s[0]}` }, h("button", { type: "button", class: "k-who", onclick: () => showPilot(p.id) }, h("b", {}, p.name), h("em", {}, r.d.t)),
+      ask ? h("button", { type: "button", class: "k-do", onclick: () => askToGo(c, p) }, "Ask to go") : p.id !== v.me ? h("button", { type: "button", class: "k-do", disabled: set, onclick: () => act("go", { id: p.id }) }, set ? "Waypoint set" : "Waypoint") : null);
+  }));
   let say = "";
-  if (c && !from?.share?.pos && !rows.some((r) => r.d.m != null)) say = `${who} shares no position with the squad.${c.spot ? " Only those who come have it." : ""}`;
-  else if (!c && !from?.share?.pos) say = "Share your position to see who is nearest to you.";
-  else if (best) say = best.s[0] === "coming" ? `${best.p.name} is nearest and already on the way.` : c && !c.done ? `${best.p.name} is nearest and hasn't said they come.` : "";
-  if (say) near.append(h("p", { class: "tip" }, say));
-  if (best && c && !c.done && v.commands && best.s[0] !== "coming" && best.p.id !== v.me) near.append(h("button", { type: "button", class: "cta", onclick: () => act("say", { call: c.id, to: best.p.id, text: `You're nearest to ${c.name}. Can you go?` }) }, `Ask ${best.p.name} to go`));
-  if (c && from?.share?.pos && from.id !== v.me) near.append(h("button", { type: "button", class: "cta", disabled: v.waypoint === from.id, onclick: () => act("go", { id: from.id }) }, v.waypoint === from.id ? `${c.name} is your waypoint` : `Set ${c.name} as my waypoint`));
+  if (c && !from?.share?.pos) say = `${who} shares no position with the squad.${c.spot ? " Only those who come have it." : ""}`;
+  else if (!c && !from?.share?.pos) say = v.sharing ? "Type /showlocation in the game chat to see who is nearest to you." : "Share your position to see who is nearest to you.";
+  else if (!far.length) say = "Nobody else shares a position now.";
+  if (say) near.append(h("p", { class: "nothing" }, say));
+  if (c && from?.share?.pos && from.id !== v.me) near.append(h("button", { type: "button", class: "k-do wide", disabled: v.waypoint === from.id, onclick: () => act("go", { id: from.id }) }, v.waypoint === from.id ? `${c.name} is your waypoint` : `Set ${c.name} as my waypoint`));
 }
-function renderList(c) {
-  $("list").replaceChildren(...v.pilots.map((p) => { const [k, t] = state(p, c); return h("button", { type: "button", class: `ch s-${k}`, onclick: () => showPilot(p.id) }, h("b", {}, p.name), icons(p), wave(6), h("em", {}, t), h("i", { class: "lamp", "aria-hidden": "true" })); }));
+const initials = (n) => { const w = n.trim().split(/\s+/); return (w.length > 1 ? [...w[0]][0] + [...w[1]][0] : [...n].slice(0, 2).join("")).toUpperCase(); };
+const ORDER = { ask: 0, coming: 1, hold: 2, none: 3, own: 3, no: 4 };
+function renderCall(c, rows) {
+  const box = $("call-box"), was = box.querySelector(".k-rows")?.scrollTop ?? 0, from = c && pilot(c.who);
+  const l = [...(c ? [] : [{ p: pilot(v.me), s: state(pilot(v.me), null), d: distance(pilot(v.me), null) }].filter((r) => r.p)), ...rows].sort((a, b) => ORDER[a.s[0]] - ORDER[b.s[0]] || (a.p.away - b.p.away));
+  const told = c && (v.commands ? v.log?.findLast((s) => s.by !== "pilot" && s.call === c.id && (!s.to.length || s.to.includes(c.name))) : null), got = told && (told.got.includes(c.name) || told.voice === "said");
+  box.classList.toggle("calm", !c || !!c.done);
+  box.replaceChildren(
+    c ? h("button", { type: "button", class: "k-head s-ask", onclick: () => showPilot(c.who) }, h("span", { class: "k-av" }, initials(c.name)), h("span", { class: "k-m" }, h("strong", {}, c.name), h("small", {}, `${c.done ? "no longer needs support" : "needs support"}${from?.share?.on || c.on ? ` near ${from?.share?.on || c.on}` : ""}`, c.words ? h("q", {}, c.words) : "")), c.done ? null : h("time", { id: "since" }, since(c)))
+      : h("div", { class: "k-head" }, h("span", { class: "k-m" }, h("strong", {}, "All quiet"), h("small", {}, "No open calls for support"))),
+    c ? h("div", { class: "k-sum", "aria-hidden": "true" }, ...l.map((r) => h("i", { class: `s-${r.s[0]}` }))) : "",
+    h("div", { class: "k-rows" }, ...l.map((r) => h("button", { type: "button", class: `k-r s-${r.s[0]}`, onclick: () => showPilot(r.p.id) }, h("span", { class: "k-av" }, initials(r.p.name)), h("span", { class: "k-m" }, h("b", {}, r.p.name, r.p.id === v.me ? h("small", {}, " you") : r.p.control ? h("small", {}, " station") : ""), h("em", {}, r.s[1])), icons(r.p), h("span", { class: "k-d" }, r.d.t)))),
+    told ? h("p", { class: `k-told${got ? " ok" : ""}` }, `${got ? "✓ " : ""}${c.name} ${got ? "was told" : "is being told"}: ${told.text}`) : "");
+  box.querySelector(".k-rows").scrollTop = was;
 }
-function renderWin(c) {
-  const next = open().find((x) => x !== c), s = v.commands ? v.log?.findLast((x) => x.by !== "pilot" && (!c || x.call === c.id || !x.call)) : v.notes.at(-1);
-  const won = c ? c.answers.filter((a) => a.what === "coming").length : 0;
-  const w = $("win");
-  w.replaceChildren(
-    h("div", { class: "w-side" }, next ? [h("b", {}, `Next: ${next.name} needs support`), h("span", {}, next.words || "Asking the squad")] : null),
-    h("div", { class: "w-mid" }, c ? [h("span", {}, c.done ? "This call is over" : `Call open for ${Math.max(0, Math.floor((Date.now() - c.atMs) / 60000))} min, ${won} on the way`), h("strong", {}, `${c.name} needs support`), h("span", { class: "w-words" }, [c.words, c.on].filter(Boolean).join(", "))] : [h("span", {}, v.squad ?? ""), h("strong", {}, "All quiet"), h("span", { class: "w-words" }, "No open calls for support")],
-      s ? h("span", { class: "w-say" }, wave(5), h("q", {}, s.text), wave(5)) : null),
-    h("div", { class: "w-side end" }, h("b", {}, `${v.pilots.length} ${v.pilots.length === 1 ? "pilot" : "pilots"}`), h("span", {}, demo ? "Example, not real" : v.squad ?? "")));
-  const from = c && pilot(c.who), pos = from?.share?.pos;
-  $("map-title").textContent = c ? `${c.name}${c.on || from?.share?.on ? ` on ${from?.share?.on || c.on}` : ""}` : "Your squad";
-  $("map-sub").textContent = pos ? `x ${km(pos.x)}  y ${km(pos.y)}  z ${km(pos.z)} km, typed ${ago(from.share.at)}` : c ? "No position shared with the squad" : "";
-}
+const since = (c) => { const s = Math.max(0, Math.floor((Date.now() - c.atMs) / 1000)); return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : `${Math.floor(s / 3600)} h`; };
+setInterval(() => { const e = $("since"), c = e && !document.hidden && chosen(); if (c) e.textContent = since(c); }, 1000);
 const km = (m) => (m / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 });
 
-function renderSay(c) {
-  const s = v.commands ? v.log?.findLast((x) => x.by !== "pilot") : v.notes.at(-1);
-  $("last").replaceChildren(...(s ? [wave(9), h("div", {}, h("small", {}, `${v.station} to ${s.to ? (s.to.length ? list(s.to) : "all") : s.all ? "all" : "you"}, ${ago(s.atMs)}`), h("strong", {}, s.text))] : [h("div", {}, h("small", {}, v.station), h("strong", {}, "Standing by"))]));
+function renderSay(c, rows) {
   const mine = open().find((x) => x.who === v.me), my = c?.answers.find((a) => a.who === v.me)?.what, b = [];
   const btn = (t, f, cls = "", on) => b.push(h("button", { type: "button", class: cls, onclick: f, "aria-pressed": on === undefined ? null : String(on) }, t));
+  const best = c && !c.done && v.commands ? nearest(c, rows) : null;
+  if (best && best.s[0] !== "coming" && best.p.id !== v.me) btn(`Ask ${best.p.name} to go`, () => askToGo(c, best.p), "hot");
   if (c && !c.done && c.who !== v.me) for (const [k, t] of [["coming", "I'm on my way"], ["hold", "Hold on"], ["no", "I can't come"]]) btn(t, () => radio({ do: "answer", id: c.id, answer: k }), my === k ? "on" : "", my === k);
   if (mine) btn("I no longer need support", () => radio({ do: "over" }), "warn");
   else btn("I need support", () => radio({ do: "ask" }), "warn");
   if (c && !c.done && v.commands) {
-    btn("Ask the squad again", () => act("again", { call: c.id }));
-    if (c.who !== v.me) btn("Close call", async () => { if (await ask(`End ${c.name}'s call for support? Everybody hears that they no longer need it.`, { ok: "Close call", danger: true })) act("close", { call: c.id }); }, "warn");
+    btn("Ask again", () => act("again", { call: c.id }));
+    if (c.who !== v.me) btn("Close call", async () => { if (await ask(`End ${c.name}'s call for support? Everybody hears that they no longer need it.`, { ok: "Close call", danger: true })) act("close", { call: c.id }); });
   }
   if (v.talkKey) b.push(h("span", { class: "hint" }, `Hold ${v.talkKey} to talk`));
   $("acts").replaceChildren(...b);
   $("say").hidden = !v.commands;
   const to = $("say-to"), was = to.value;
-  to.replaceChildren(h("option", { value: "" }, "Everybody"), ...v.pilots.filter((p) => p.id !== v.me).map((p) => h("option", { value: p.id }, p.name)));
+  to.replaceChildren(h("option", { value: "" }, "To all"), ...v.pilots.filter((p) => p.id !== v.me).map((p) => h("option", { value: p.id }, `To ${p.name}`)));
   to.value = v.pilots.some((p) => p.id === was) ? was : "";
 }
 
 function renderLoad() {
-  $("load-box").hidden = v?.role !== "host";
-  if (!load || v?.role !== "host") return;
+  $("load-chip").hidden = v?.role !== "host";
+  if (!load || v?.role !== "host") { $("load-chip").textContent = "This PC"; return; }
   const pct = (p) => p && [p.rest, p.own, `${Math.round(p.own)} %`], mb = (p, all, t) => p && [p.rest / all * 100, p.own / all * 100, t];
   const gb = (m) => m >= 1000 ? `${(m / 1024).toFixed(1)} GB` : `${Math.round(m)} MB`;
   const all = load.vram ? Math.max(load.vram.own + load.vram.rest, 1) : 1;
   const rows = [["Processor", pct(load.cpu)], ["Memory", load.ramTotal ? mb(load.ram, load.ramTotal, gb(load.ram.own)) : null], ["Graphics card", pct(load.gpu)], ["Graphics memory", load.vram ? mb(load.vram, all, gb(load.vram.own)) : null]];
-  const arc = (from, to) => { const p = (q) => { const a = (150 + q * 2.4) * Math.PI / 180; return `${(60 + 43 * Math.cos(a)).toFixed(1)} ${(60 + 43 * Math.sin(a)).toFixed(1)}`; }; to = Math.min(100, Math.max(to, from + .1)); return `M${p(from)}A43 43 0 ${(to - from) * 2.4 > 180 ? 1 : 0} 1 ${p(to)}`; };
+  $("load-chip").replaceChildren("VerseLink here ", h("b", {}, load.cpu ? `${Math.round(load.cpu.own)} %` : "…"), h("b", {}, gb(load.ram.own)));
   $("load").replaceChildren(...rows.map(([n, r]) => {
     const [rest, own, t] = r ?? [0, 0, load.cpu ? "not known" : "measuring"], e = h("div", { class: "lo" }, h("span", {}, n), h("span", { class: "lo-bar" }, h("i", { style: `width:${Math.min(100, rest)}%` }), h("i", { class: "own", style: `width:${r ? Math.max(own, 1) : 0}%` })), h("b", {}, t));
-    e.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 120 118" aria-hidden="true"><circle cx="60" cy="60" r="54"/><path class="g0" d="${arc(0, 100)}"/>${r ? `<path class="g1" d="${arc(0, rest)}"/><path class="g2" d="${arc(rest, rest + Math.max(own, 1.5))}"/>` : ""}</svg>`);
     return e;
   }), h("p", { class: "nothing" }, `The bright part is VerseLink, the rest is everything else, mostly the game.${load.relay ? ` Relay: ${load.relay.connected ? "connected" : "not connected"}${loadBefore?.relay ? `, ${Math.max(0, load.relay.messages - loadBefore.relay.messages)} messages in the last minute` : ""}.` : ""}`));
 }
@@ -185,15 +181,18 @@ function renderShare() {
   const b = $("share"), s = v.sharing;
   b.hidden = v.role === "none" || !v.ready;
   b.classList.toggle("on", !!s);
-  b.textContent = s ? `Sharing the positions you type (${s.on || s.system})` : "Position sharing is off";
+  b.title = s ? "Your squad gets the positions you type with /showlocation. Press to stop." : "Your squad doesn't get your position. Press to read what sharing does.";
+  b.textContent = s ? `Sharing on (${s.on || s.system})` : "Sharing off";
 }
 
+const chosen = () => v?.calls.find((x) => x.id === call) ?? open()[0] ?? v?.calls.at(-1) ?? null;
 function render() {
   if (!v) return;
   const on = v.role !== "none" && v.ready;
   $("stage").hidden = !on;
   $("empty").hidden = on;
   document.body.classList.toggle("in-room", on);
+  $("title").textContent = demo ? "Example squad" : v.squad || "Squad command";
   renderShare();
   if (!on) {
     $("calls").replaceChildren();
@@ -202,29 +201,72 @@ function render() {
       : [h("h2", {}, "The host's VerseLink is too old"), h("p", {}, "They need 0.4.212 or newer for this screen. Calls for support still work, on the Squad radio page."), h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: example }, "See an example"))]));
     return;
   }
-  const calls = v.calls, c = calls.find((x) => x.id === call) ?? open()[0] ?? calls.at(-1) ?? null;
-  $("calls").replaceChildren(...calls.map((x) => { const n = x.answers.filter((a) => a.what === "coming").length; return h("button", { type: "button", "aria-pressed": String(x === c), class: x.done ? "over" : "", onclick: () => { call = x.id; render(); } }, h("b", {}, `${x.name} needs support`), ` ${x.done ? "over" : n ? `${n} on the way` : "asking"}`); }),
+  const calls = v.calls, c = chosen();
+  $("calls").replaceChildren(...calls.map((x) => { const n = x.answers.filter((a) => a.what === "coming").length; return h("button", { type: "button", "aria-pressed": String(x === c), class: x.done ? "over" : "", onclick: () => { call = x.id; render(); } }, h("b", {}, x.name), ` ${x.done ? "over" : n ? `${n} on the way` : "asking"}`); }),
     ...(demo ? [h("button", { type: "button", class: "leave-demo", onclick: () => { demo = false; load = null; start(); } }, "Leave the example")] : []));
-  const rows = ranked(c), look = $("cmd").dataset.look;
-  renderWin(c);
+  // One call needs no buttons to choose from.
+  $("calls").classList.toggle("one", calls.length < 2);
+  const rows = ranked(c);
+  renderCall(c, rows);
   renderLog(c);
   renderNear(c, rows);
-  renderList(c);
-  renderSay(c);
+  renderSay(c, rows);
   renderLoad();
-  $("map").innerHTML = look === "bridge" ? radar(v, c, rows, state) : map(v, c, state, distance, far);
-  for (const e of $("map").querySelectorAll("[data-pilot]")) {
-    e.addEventListener("click", () => showPilot(e.dataset.pilot));
-    e.addEventListener("keydown", (k) => { if (k.key === "Enter" || k.key === " ") { k.preventDefault(); showPilot(e.dataset.pilot); } });
-  }
+  fit();
 }
+
+// ---------------------------------------------------------------- the size
+
+let last = "";
+/** Everything follows the window: which places the parts take, how big the letters are, and the picture in what is left. */
+function fit() {
+  const m = $("cmd"), root = document.documentElement;
+  if (!v || $("stage").hidden) { m.style.height = root.style.fontSize = ""; document.body.classList.remove("cmd-over"); last = ""; return; }
+  const zoom = Number(root.style.zoom) || 1, whole = !!document.fullscreenElement;
+  document.body.classList.toggle("cmd-over", innerWidth <= 760 || innerHeight <= 560);
+  const over = whole || document.body.classList.contains("cmd-over"), winH = innerHeight / zoom;
+  // The page's own zoom: rectangles may or may not count it, so it is measured.
+  const k = m.getBoundingClientRect().width / m.offsetWidth || 1;
+  m.style.height = `${Math.floor(over ? winH : Math.max(300, winH - (m.getBoundingClientRect().top + scrollY) / k))}px`;
+  const W = m.clientWidth, H = m.clientHeight, vw = W * zoom, vh = H * zoom;
+  const size = vw <= 760 ? "small" : vw / vh < 1.1 ? "tall" : "wide";
+  m.dataset.fit = size;
+  m.classList.toggle("low", vh < 660);
+  // The player's own text size still counts, but only as far as everything fits.
+  const own = localStorage.getItem("scdash.textSize") || "auto", wish = own === "auto" ? 1 : Math.min(1.15, Math.max(.88, Number(own) / 100 || 1));
+  const px = size === "small" ? (vh < 620 ? 12.5 : 14) : size === "tall" ? Math.min(22, Math.max(13, Math.min(vh * .015, vw * .02))) : Math.min(30, Math.max(12.5, Math.min(vh * .0175, vw * .0102)));
+  const rem = px * wish / zoom;
+  root.style.fontSize = `${rem.toFixed(2)}px`;
+  scene(W, H, rem, zoom, size);
+}
+function scene(W, H, rem, zoom, size) {
+  const m = $("cmd"), c = chosen(), base = m.getBoundingClientRect(), k = base.width / m.offsetWidth || 1, table = m.dataset.look !== "bridge";
+  const box = (s) => { const e = m.querySelector(s); if (!e || getComputedStyle(e).display === "none") return null; const r = e.getBoundingClientRect(); return { l: (r.left - base.left) / k, t: (r.top - base.top) / k, r: (r.right - base.left) / k, b: (r.bottom - base.top) / k }; };
+  const top = box(".k-top").b, call = box(".k-call"), log = box(".k-log"), say = box(".k-say"), tabs = box(".k-tabs"), g = .5 * rem;
+  const hole = size === "small" ? [0, top, W, tabs.t - top] : size === "tall" || !table ? [0, top, W, call.t - top] : [call.r + g, top, log.l - call.r - 2 * g, say.t - top - g];
+  const el = $("scene"), rows = ranked(c);
+  if (table) deck(el, { v, c, state, distance, hole, box: [W, H], rem, zoom });
+  else { bridge(el, { v, c, hole, box: [W, H], rem, small: size === "small" }); $("radar").innerHTML = radar(v, c, rows); }
+  for (const e of $("stage").querySelectorAll("[data-pilot]")) {
+    e.addEventListener("click", () => showPilot(e.dataset.pilot));
+    if (e.tagName !== "BUTTON") e.addEventListener("keydown", (x) => { if (x.key === "Enter" || x.key === " ") { x.preventDefault(); showPilot(e.dataset.pilot); } });
+  }
+  last = sizes();
+}
+const sizes = () => [innerWidth, innerHeight, devicePixelRatio, document.documentElement.style.zoom, $("cmd").offsetWidth, !!document.fullscreenElement].join();
+let soon = 0;
+const refit = () => { cancelAnimationFrame(soon); soon = requestAnimationFrame(() => { if (sizes() !== last) fit(); }); };
+addEventListener("resize", refit);
+new ResizeObserver(refit).observe($("cmd"));
+document.fonts?.ready.then(() => { last = ""; fit(); });
+$("scene").querySelector("canvas").addEventListener("redraw", () => fit());
 
 // ---------------------------------------------------------------- one pilot
 
 function showPilot(id) {
   const p = pilot(id), d = $("pilot");
   if (!p) return;
-  const c = v.calls.find((x) => x.id === call) ?? open()[0], s = p.share, me = p.id === v.me;
+  const c = chosen(), s = p.share, me = p.id === v.me;
   $("pilot-h").textContent = p.name;
   const facts = [["Is", [p.host ? "the host" : p.control ? "at the station" : "a pilot", me ? "you" : null, p.away ? "away" : null].filter(Boolean).join(", ")], ["Reached by", [p.app ? "their screen" : null, p.voice ? "the voice channel" : null].filter(Boolean).join(" and ") || "nothing now"]];
   if (c && !me) facts.push([`To ${c.name}'s call`, state(p, c)[1]]);
@@ -232,7 +274,7 @@ function showPilot(id) {
   if (s?.pos) facts.push(["Coordinates", `x ${km(s.pos.x)}, y ${km(s.pos.y)}, z ${km(s.pos.z)} km`]);
   const b = [], btn = (t, f, cls = "") => b.push(h("button", { class: `btn ${cls}`, type: "button", onclick: () => { d.close(); f(); } }, t));
   if (s?.pos && !me) btn("Set as my waypoint", () => act("go", { id }), "primary");
-  if (v.commands && !me) btn("Say something to them", () => { $("say-to").value = id; $("say-text").focus(); });
+  if (v.commands && !me) btn("Say something to them", () => { tab("log"); $("say-to").value = id; $("say-text").focus(); });
   if (v.role === "host" && p.app && !p.host) btn(p.control ? "Take the station back" : "Put at the station", () => act("control", { id, yes: !p.control }));
   b.push(h("button", { class: "btn", type: "button", onclick: () => d.close() }, "Close"));
   $("pilot-in").replaceChildren(h("dl", {}, ...facts.flatMap(([k, t]) => [h("dt", {}, k), h("dd", {}, t)])), v.role === "host" && p.app && !p.host && !p.control ? h("p", { class: "sub" }, "Whoever is at the station sees who said what to whom, and can speak for Command. One squadmate at a time.") : "", h("div", { class: "row" }, ...b));
@@ -272,7 +314,7 @@ $("agree-form").onsubmit = async (e) => {
 
 $("say").onsubmit = async (e) => {
   e.preventDefault();
-  const c = v.calls.find((x) => x.id === call) ?? open()[0];
+  const c = chosen();
   if (await act("say", { call: c?.id ?? 0, to: $("say-to").value, text: $("say-text").value })) $("say-text").value = "";
 };
 function look(l) {
@@ -283,7 +325,13 @@ function look(l) {
 }
 for (const b of document.querySelectorAll(".looks button")) b.onclick = () => look(b.dataset.look);
 $("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("cmd").requestFullscreen?.().catch(() => note("Full screen isn't possible here. Press F11 instead.", true));
-document.addEventListener("fullscreenchange", () => { $("full").textContent = document.fullscreenElement ? "Leave full screen" : "Full screen"; });
+document.addEventListener("fullscreenchange", () => { refit(); $("full").textContent = document.fullscreenElement ? "Leave full screen" : "Full screen"; });
+
+const tab = (t) => { $("cmd").dataset.tab = t; for (const b of document.querySelectorAll(".k-tabs button")) b.setAttribute("aria-pressed", String(b.dataset.tab === t)); };
+for (const b of document.querySelectorAll(".k-tabs button")) b.onclick = () => tab(b.dataset.tab);
+tab("call");
+$("load-chip").onclick = () => { renderLoad(); $("load-d").showModal(); };
+$("load-no").onclick = () => $("load-d").close();
 
 function example() { demo = true; v = sample(); load = sampleLoad; loadBefore = null; call = 1; note("An example squad. Nothing here is real."); render(); }
 async function start() { if (demo) return; try { const n = await api(); if (!demo) { v = n; render(); } } catch { /* restarting */ } }

@@ -1,5 +1,6 @@
-// The two pictures: the hologram table with the star system, and the radar around the caller.
-// Drawn from the shared positions only. All of it is our own drawing.
+// The two pictures: A, the hologram deck with the star system, and B, the bridge's window and radar.
+// Drawn from the shared positions only: who shares none is on no picture, only in the lists.
+import { view, draw } from "./deck.js";
 export const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const local = (p) => Math.hypot(p.x, p.y, p.z) < 2e7;
 const COLOR = (k) => `var(--s-${k})`;
@@ -11,93 +12,131 @@ function place(p, globes) {
   if (!local(s.pos)) return s.pos;
   return globes.find((g) => g.name === s.on) ?? null;
 }
+const HUES = { Hurston: "#ff9a4d", Crusader: "#58b8ff", ArcCorp: "#ff6a3d", microTech: "#a8ecff" }, MORE = ["#7fd4ff", "#ffb469", "#9be8c4", "#d9a6ff", "#ffd98a", "#8fb8ff"];
+const rgb = (h) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.6);
 
-const W = 860, H = 700, CX = 430, CY = 470, RX = 330, RY = 142;
-export function map(v, c, state, distance) {
+/** Labels that keep clear of each other and of the marks: tries places around the mark, then gives up on the second line. */
+function labels(hole, rem) {
+  const box = [];
+  const free = (q) => q[0] >= hole[0] && q[2] <= hole[0] + hole[2] && q[1] >= hole[1] && q[3] <= hole[1] + hole[3] && !box.some((e) => q[0] < e[2] && q[2] > e[0] && q[1] < e[3] && q[3] > e[1]);
+  return {
+    keep: (x, y, r) => box.push([x - r, y - r, x + r, y + r]),
+    put(x, y, n, s, side) {
+      for (const t of s ? [s, ""] : [""]) {
+        const w = Math.max(n.length * .6, t.length * .5) * rem + 6, hh = (t ? 2.3 : 1.2) * rem;
+        for (const [dx, dy] of [[1, -1.5], [-1, -1.5], [1, .7], [-1, .7], [1, -3.2], [-1, -3.2], [1, 2.4], [-1, 2.4], [2.6, -2.4], [-2.6, -2.4], [2.6, 1.8], [-2.6, 1.8], [1, -5], [-1, -5], [1, 4.2], [-1, 4.2]]) {
+          const g = Math.abs(dx) * 1.3 * rem, right = dx * side > 0, a = right ? x + g : x - g - w, b = y + dy * rem - hh / 2;
+          if (free([a, b, a + w, b + hh])) { box.push([a, b, a + w, b + hh]); return { x: a, y: b, w, right, t, ex: right ? a - 4 : a + w + 4, ey: b + hh / 2 }; }
+        }
+      }
+      return null;
+    },
+  };
+}
+const f1 = (n) => n.toFixed(1);
+
+/** A. `box` is the whole screen, `hole` what the panels leave free. */
+export function deck(el, { v, c, state, distance, hole, box, rem, zoom }) {
   const from = c && v.pilots.find((p) => p.id === c.who), me = v.pilots.find((p) => p.id === v.me);
   const system = from?.share?.system || me?.share?.system || v.pilots.find((p) => p.share?.pos)?.share.system || "Stanton";
   const globes = v.globes.filter((g) => g.system === system);
-  const here = v.pilots.map((p) => ({ p, at: p.share?.system === system ? place(p, globes) : null, s: state(p, c), d: distance(p, c) }));
-  const top = Math.max(2e10, ...here.filter((x) => x.at).map((x) => Math.hypot(x.at.x, x.at.y)), ...globes.map((g) => Math.hypot(g.x, g.y)));
+  const seen = v.pilots.map((p) => ({ p, at: p.share?.system === system ? place(p, globes) : null, s: state(p, c), d: distance(p, c) })).filter((x) => x.at);
+  const top = Math.max(2e10, ...seen.map((x) => Math.hypot(x.at.x, x.at.y)), ...globes.map((g) => Math.hypot(g.x, g.y)));
   // Near the star there is more room than the numbers would give it.
-  const xy = (q) => { const r = Math.hypot(q.x, q.y), k = Math.sqrt(r / top) * .93, a = Math.atan2(q.y, q.x); return [CX + RX * k * Math.cos(a), CY - RY * k * Math.sin(a)]; };
-  let s = `<svg viewBox="0 0 ${W} ${H}" class="table" role="group" aria-label="Hologram map of the ${esc(system)} system with the squad">
-  <defs><radialGradient id="m1"><stop offset="0" stop-color="#1fa6cc" stop-opacity=".45"/><stop offset=".6" stop-color="#0f6484" stop-opacity=".22"/><stop offset="1" stop-color="#0a3a50" stop-opacity=".1"/></radialGradient><linearGradient id="m2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fe6ff" stop-opacity="0"/><stop offset="1" stop-color="#6fe6ff" stop-opacity=".3"/></linearGradient><linearGradient id="m3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17303d"/><stop offset="1" stop-color="#050c11"/></linearGradient><filter id="mg" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="8"/></filter></defs>
-  <path d="M${CX - RX - 16} ${CY + 8}A${RX + 16} ${RY + 12} 0 0 0 ${CX + RX + 16} ${CY + 8}L${CX + RX - 24} ${CY + 82}A${RX - 24} ${RY - 12} 0 0 1 ${CX - RX + 24} ${CY + 82}Z" fill="url(#m3)" stroke="#23566b"/>
-  <ellipse cx="${CX}" cy="${CY + 6}" rx="${RX + 16}" ry="${RY + 12}" fill="#071820" stroke="#3f9db8" stroke-width="2"/><ellipse cx="${CX}" cy="${CY}" rx="${RX}" ry="${RY}" fill="url(#m1)" stroke="#6fe6ff" stroke-width="1.5"/>`;
-  let t = "";
-  for (let a = 0; a < 360; a += 3) { const q = a * Math.PI / 180, r = a % 15 ? .965 : .94; t += `M${(CX + RX * Math.cos(q)).toFixed(1)} ${(CY + RY * Math.sin(q)).toFixed(1)}L${(CX + RX * r * Math.cos(q)).toFixed(1)} ${(CY + RY * r * Math.sin(q)).toFixed(1)}`; }
-  s += `<path d="${t}" stroke="#6fe6ff" stroke-opacity=".6"/>`;
-  t = "";
-  for (let i = -5; i < 6; i++) { const y = RY * Math.sqrt(1 - (i / 6) ** 2), x = RX * Math.sqrt(1 - (i / 6) ** 2); t += `M${CX + RX * i / 6} ${CY - y}V${CY + y}M${CX - x} ${CY + RY * i / 6}H${CX + x}`; }
-  s += `<path d="${t}" stroke="#6fe6ff" stroke-opacity=".1"/>`;
-  // Orbits only of planets this PC knows, the bigger one of any two that would sit on each other.
-  const put = [];
-  for (const g of [...globes].sort((a, b) => a.name.localeCompare(b.name))) { const [x, y] = xy(g); if (!put.some((o) => Math.hypot(o.x - x, o.y - y) < 14)) put.push({ g, x, y }); }
-  for (const { g } of put) { const k = Math.sqrt(Math.hypot(g.x, g.y) / top) * .93; s += `<ellipse cx="${CX}" cy="${CY}" rx="${(RX * k).toFixed(1)}" ry="${(RY * k).toFixed(1)}" fill="none" stroke="#6fe6ff" stroke-opacity=".5" stroke-dasharray="2 5"/>`; }
-  s += `<circle cx="${CX}" cy="${CY}" r="22" fill="#ffd9a0" opacity=".5" filter="url(#mg)"/><circle cx="${CX}" cy="${CY}" r="9" fill="#fff0d2"/>`;
-  for (const { g, x, y } of put) s += `<ellipse cx="${x}" cy="${y + 11}" rx="15" ry="5" fill="#6fe6ff" opacity=".2"/><circle cx="${x}" cy="${y}" r="9" fill="#0c4256" stroke="#6fe6ff" stroke-width="1.5"/><path d="M${x - 9} ${y}Q${x} ${y + 6} ${x + 9} ${y}M${x} ${y - 9}Q${x + 6} ${y} ${x} ${y + 9}" fill="none" stroke="#6fe6ff" stroke-opacity=".6"/><text x="${x}" y="${y + 27}" text-anchor="middle" class="pl">${esc(g.name)}</text>`;
-  if (!globes.length) s += `<text x="${CX}" y="${CY + 58}" text-anchor="middle" class="pl">${esc(system)}</text>`;
-
-  // The caller's planet or moon, thrown up from the table.
-  const call = here.find((x) => x.p === from), cxy = call?.at ? xy(call.at) : null, on = from?.share?.on || c?.on;
-  if (on) s += `${cxy ? `<path d="M${cxy[0]} ${cxy[1]}L${CX - 74} 128L${CX + 74} 128Z" fill="url(#m2)" opacity=".5"/>` : ""}<image href="globe.webp" x="${CX - 90}" y="2" width="180" height="180"/><text x="${CX}" y="204" text-anchor="middle" class="on">${esc(on)}</text>`;
-
-  // The cards: beside the table, each on the side its pilot is on, those without a place on the shorter side.
-  const n = here.length, big = n <= 10, cw = 118, ch = big ? 94 : 46, per = Math.ceil(n / 2), side = [[], []];
-  const dots = here.map((x) => ({ ...x, xy: x.at ? xy(x.at) : null }));
-  for (const d of dots.filter((d) => d.xy).sort((a, b) => a.xy[0] - b.xy[0])) (d.xy[0] < CX ? (side[0].length < per ? side[0] : side[1]) : side[1].length < per ? side[1] : side[0]).push(d);
-  for (const d of dots.filter((d) => !d.xy)) (side[0].length <= side[1].length ? side[0] : side[1]).push(d);
-  let lines = "", pts = "", cards = "";
-  side.forEach((l, i) => {
-    l.sort((a, b) => (a.xy?.[1] ?? 1e4) - (b.xy?.[1] ?? 1e4));
-    const gap = Math.min(ch + 22, (H - 20) / Math.max(1, l.length)), y0 = Math.max(4, (H - gap * l.length) / 2);
-    l.forEach((d, j) => {
-      const x = i ? W - cw - 2 : 2, y = y0 + j * gap, k = d.s[0], col = COLOR(k), cx = x + cw / 2, name = d.p.name.length > 13 ? `${d.p.name.slice(0, 12)}…` : d.p.name;
-      if (d.xy) lines += `<path d="M${i ? x : x + cw} ${y + ch / 2}L${d.xy[0].toFixed(1)} ${d.xy[1].toFixed(1)}" stroke="${col}" stroke-width="1.5" stroke-opacity=".85"/>`;
-      if (d.xy) pts += `<circle cx="${d.xy[0].toFixed(1)}" cy="${d.xy[1].toFixed(1)}" r="${k === "ask" ? 6 : 4}" fill="${col}"/>`;
-      const off = (b) => b ? "" : ' class="off"';
-      cards += `<g data-pilot="${esc(d.p.id)}" tabindex="0" role="button" aria-label="${esc(`${d.p.name}: ${d.s[1]}, ${d.d.t}`)}" class="pc${k === "ask" ? " hot" : ""}" style="--c:${col}"><rect x="${x}" y="${y}" width="${cw}" height="${ch}"/><path d="M${x} ${y + ch}h${cw}" stroke-width="3"/>`
-        + (big ? `<circle cx="${cx}" cy="${y + 22}" r="16"/><text x="${cx}" y="${y + 28}" class="ini">${esc(d.p.name.slice(0, 2))}</text><g class="i"><path${off(d.p.app)} d="M${x + 8} ${y + 9}h13v9h-13zM${x + 11} ${y + 21}h7"/><path${off(d.p.voice)} d="M${x + cw - 22} ${y + 17}v-2a6 6 0 0 1 12 0v2M${x + cw - 23} ${y + 16}h3v5h-3zM${x + cw - 12} ${y + 16}h3v5h-3z"/></g><text x="${cx}" y="${y + 54}" class="nm">${esc(name)}</text><text x="${cx}" y="${y + 70}" class="st">${esc(d.s[1])}</text><text x="${cx}" y="${y + 86}" class="km">${esc(d.d.t)}</text>`
-          : `<text x="${cx}" y="${y + 18}" class="nm">${esc(name)}</text><text x="${cx}" y="${y + 36}" class="st">${esc(d.s[1])}</text>`) + "</g>";
-    });
-  });
-  s += lines;
-  if (cxy) {
-    for (const [r, o] of [[14, .9], [26, .6], [40, .3]]) s += `<ellipse cx="${cxy[0]}" cy="${cxy[1]}" rx="${r}" ry="${r * .42}" fill="none" stroke="${COLOR("ask")}" stroke-width="2" opacity="${o}"/>`;
-    for (const d of dots.filter((d) => d.s[0] === "coming" && d.xy)) s += `<path d="M${d.xy[0]} ${d.xy[1]}Q${(d.xy[0] + cxy[0]) / 2} ${Math.min(d.xy[1], cxy[1]) - 34} ${cxy[0]} ${cxy[1]}" fill="none" stroke="${COLOR("coming")}" stroke-width="3.500"/>`;
+  const R = (r) => 14.8 * Math.sqrt(r / top), xz = (q) => { const r = Math.hypot(q.x, q.y), k = Math.max(R(r), 1.9), a = Math.atan2(q.y, q.x); return [k * Math.cos(a), -k * Math.sin(a)]; };
+  const cam = view(hole), put = [];
+  for (const g of [...globes].sort((a, b) => a.name.localeCompare(b.name))) { const [x, z] = xz(g); if (!put.some((o) => Math.hypot(o.x - x, o.z - z) < .5)) put.push({ name: g.name, x, z, y: .55, r: .55, c: rgb(HUES[g.name] ?? MORE[put.length % MORE.length]) }); }
+  // Pilots who are close together would sit on each other: they stand around the spot instead, the caller nearest to it.
+  const spots = [];
+  for (const d of [...seen].sort((a, b) => (b.p === from) - (a.p === from) || (a.d.m ?? 1e99) - (b.d.m ?? 1e99))) {
+    const [x0, z0] = xz(d.at), ok = (x, z) => !spots.some((o) => Math.hypot(o.x - x, o.z - z) < 2.5) && !put.some((o) => Math.hypot(o.x - x, o.z - z) < 1.35) && Math.hypot(x, z) > 1.8;
+    let x = x0, z = z0;
+    const a0 = d.p === from ? Math.PI / 2 : Math.atan2(z0, x0);
+    for (let i = 0; i < 160 && !ok(x, z); i++) { const a = a0 + (i % 2 ? 1 : -1) * Math.ceil((i % 14) / 2) * .45, k = 1.5 + Math.floor(i / 14) * .8; x = x0 + k * Math.cos(a); z = z0 + k * Math.sin(a); }
+    spots.push({ ...d, x, z, h: d.p === from ? 1 : 1.7 });
   }
-  // The station's pad, and to whom its last words went.
-  const last = v.log?.findLast((x) => x.by !== "pilot" && (!c || x.call === c.id)), to = last ? dots.filter((d) => d.xy && (last.to.length ? last.to.includes(d.p.name) : true)) : [];
-  const px = CX, py = CY + RY + 4;
-  for (const d of to) s += `<path class="beam" d="M${px} ${py}Q${(px + d.xy[0]) / 2} ${d.xy[1] + 34} ${d.xy[0]} ${d.xy[1]}"/>`;
-  return `${s}${pts}<ellipse cx="${px}" cy="${py}" rx="50" ry="16" fill="#0b3a4c" stroke="#6fe6ff" stroke-width="2"/><ellipse cx="${px}" cy="${py}" rx="66" ry="22" fill="none" stroke="#6fe6ff" stroke-opacity=".4"/><text x="${px}" y="${py + 5}" class="nm">${esc(v.station)}</text>${cards}</svg>`;
+  const canvas = el.querySelector("canvas"), belt = system === "Stanton" ? R(2.03e10) : 0;
+  canvas.hidden = !draw(canvas, cam, box[0], box[1], zoom, put, belt);
+
+  const ring = (x, z, r) => { let d = ""; for (let i = 0; i <= 40; i++) { const a = i * Math.PI / 20, [sx, sy] = cam.at(x + r * Math.cos(a), 0, z + r * Math.sin(a)); d += `${i ? "L" : "M"}${f1(sx)} ${f1(sy)}`; } return `${d}Z`; };
+  let s = `<defs><filter id="dg" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${f1(rem * .55)}"/></filter><linearGradient id="db" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb040" stop-opacity=".6"/><stop offset="1" stop-color="#ffb040" stop-opacity="0"/></linearGradient></defs>`, o = "";
+  if (canvas.hidden) { for (const r of [...put.map((g) => Math.hypot(g.x, g.z)), 18]) s += `<path d="${ring(0, 0, r)}" class="orbit"/>`; const [x, y, k] = cam.at(0, .5, 0); s += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(k * .95)}" fill="#ffe2b0"/>`; for (const g of put) { const [a, b, q] = cam.at(g.x, g.y, g.z); s += `<circle cx="${f1(a)}" cy="${f1(b)}" r="${f1(q * g.r)}" fill="rgb(${g.c.map((n) => n ** .62 * 255 | 0)})"/>`; } }
+  const at = labels(hole, rem), call = spots.find((d) => d.p === from);
+  for (const d of spots) { [d.sx, d.sy, d.k] = cam.at(d.x, d.h, d.z); [d.bx, d.by] = cam.at(d.x, 0, d.z); at.keep(d.sx, d.sy, .55 * rem); }
+  for (const g of put) { [g.sx, g.sy, g.k] = cam.at(g.x, g.y, g.z); at.keep(g.sx, g.sy, g.k * g.r); }
+  { const [x, y, k] = cam.at(0, .5, 0); at.keep(x, y, k); }
+  // The call: rings on the table and a light over it.
+  if (call) {
+    for (const [r, a] of [[.5, .95], [.9, .7], [1.35, .42], [1.9, .22]]) s += `<path d="${ring(call.x, call.z, r)}" fill="none" stroke="#ffb040" stroke-width="2" opacity="${a}"/>`;
+    const [x0, y0, k] = cam.at(call.x, 0, call.z), [x1, y1] = cam.at(call.x, 6.5, call.z);
+    s += `<path d="M${f1(x0 - k * .16)} ${f1(y0)}L${f1(x1 - k * .6)} ${f1(y1)}H${f1(x1 + k * .6)}L${f1(x0 + k * .16)} ${f1(y0)}Z" fill="url(#db)"/>`;
+    for (const d of spots.filter((d) => d.s[0] === "coming")) { const [mx, my] = cam.at((d.x + call.x) / 2, Math.max(d.h, call.h) + 1.6, (d.z + call.z) / 2); s += `<path d="M${f1(d.sx)} ${f1(d.sy)}Q${f1(mx)} ${f1(my)} ${f1(call.sx)} ${f1(call.sy)}" class="route"/>`; }
+  }
+  for (const d of spots) {
+    const k = d.s[0], q = Math.max(.42 * rem, Math.min(rem, d.k * .34)), t = call && d !== call ? Math.atan2(call.sy - d.sy, call.sx - d.sx) : -Math.PI / 2;
+    const P = (a, r) => `${f1(d.sx + Math.cos(t + a) * r)} ${f1(d.sy + Math.sin(t + a) * r)}`;
+    s += `<g style="color:${COLOR(k)}"><path d="M${f1(d.sx)} ${f1(d.sy)}L${f1(d.bx)} ${f1(d.by)}" stroke="currentColor" opacity=".6"/><path d="${ring(d.x, d.z, .22)}" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".9"/><circle cx="${f1(d.sx)}" cy="${f1(d.sy)}" r="${f1(q * 1.5)}" fill="currentColor" opacity=".55" filter="url(#dg)"/><path d="M${P(0, q * 1.25)}L${P(2.45, q)}L${P(Math.PI, q * .35)}L${P(-2.45, q)}Z" fill="currentColor"/></g>`;
+  }
+  // Words last, the caller's first, so that they get the best places.
+  for (const d of spots) {
+    const l = at.put(d.sx, d.sy, d.p.name, d === call ? d.s[1] : d.d.m != null ? `${d.s[1]}, ${d.d.t}` : d.s[1], d === call || d.sx > hole[0] + hole[2] * .8 || (call && d.sx < call.sx) ? (d === call ? 1 : -1) : 1);
+    if (l) s += `<path d="M${f1(d.sx)} ${f1(d.sy)}L${f1(l.ex)} ${f1(l.ey)}" stroke="${COLOR(d.s[0])}" opacity=".55"/>`;
+    const b = l ?? { x: d.sx - rem, y: d.sy - rem, w: 2 * rem, right: true, t: "" };
+    o += `<button type="button" class="k-tag${l ? "" : " bare"}" data-pilot="${esc(d.p.id)}" aria-label="${esc(`${d.p.name}: ${d.s[1]}, ${d.d.t}`)}" style="left:${f1(b.x)}px;top:${f1(b.y)}px;width:${f1(b.w)}px;--c:${COLOR(d.s[0])};text-align:${b.right ? "left" : "right"}">${l ? `<b>${esc(d.p.name)}</b>${b.t ? `<span>${esc(b.t)}</span>` : ""}` : ""}</button>`;
+  }
+  for (const g of put) {
+    const w = g.name.length * .5 * rem, y = g.sy + g.k * g.r + .3 * rem;
+    if (g.k > 7) o += `<span class="pl" style="left:${f1(g.sx - w / 2)}px;top:${f1(y)}px;width:${f1(w)}px">${esc(g.name)}</span>`;
+  }
+  if (!globes.length || !seen.length) o += `<p class="deck-note" style="left:${f1(hole[0])}px;width:${f1(hole[2])}px;top:${f1(hole[1] + hole[3] - 2.6 * rem)}px">${esc(!seen.length ? "Nobody shares a position now, so nobody is on the map." : `${system}: this PC doesn't know its planets yet.`)}</p>`;
+  el.querySelector("svg").innerHTML = s;
+  el.querySelector(".words").innerHTML = o;
 }
 
-/** Around the caller, by distance: every ring is ten times farther than the one inside it. */
+/** B. The window with the planet, the frame around it, and a marker for the call. */
+export function bridge(el, { v, c, hole, box, rem, small }) {
+  const [W, H] = box, top = hole[1], b = hole[1] + hole[3], u = Math.min(W / 60, H / 26), n = small ? 1 : 3;
+  const img = el.querySelector("img"), k = Math.max(W / 2400, hole[3] / 640);
+  img.style.cssText = `left:${f1(W / 2 - 1200 * k)}px;top:${f1(top + hole[3] / 2 - 640 * k)}px;width:${f1(2400 * k)}px;height:${f1(1400 * k)}px`;
+  let st = "", r = "";
+  for (let i = 1; i < n; i++) { const x = W * i / n, d = (x - W / 2) * .1; st += `<path d="M${x - u * .42 - d} 0H${x + u * .42 - d}L${x + u * .62 + d} ${b}H${x - u * .62 + d}Z" fill="url(#h1)" stroke="#000"/><path d="M${x - u * .18 - d} 0L${x - u * .28 + d} ${b}" stroke="#ffffff20" stroke-width="1.500"/>`; }
+  for (let i = 0; i < W / (u * 3); i++) r += `<circle cx="${f1(u * 1.5 + i * u * 3)}" cy="${f1(b)}" r="${f1(u * .09)}" fill="#0b0c0d" stroke="#6b7274" stroke-width=".7"/>`;
+  let s = `<defs><linearGradient id="h1"><stop offset="0" stop-color="#4c4a47"/><stop offset=".18" stop-color="#25272a"/><stop offset=".8" stop-color="#121416"/><stop offset="1" stop-color="#2f3336"/></linearGradient><linearGradient id="h2" x2="0" y2="1"><stop offset="0" stop-color="#565c5f"/><stop offset=".03" stop-color="#2b2f32"/><stop offset=".12" stop-color="#1b1e20"/><stop offset="1" stop-color="#0c0d0f"/></linearGradient><linearGradient id="h3" x2="0" y2="1"><stop offset="0" stop-color="#08090a"/><stop offset=".85" stop-color="#1c1f21"/><stop offset="1" stop-color="#4d5254"/></linearGradient></defs>${st}
+  <path d="M0 0H${W}V${top}H${W * .72}L${W * .7} ${top + u * .5}H${W * .3}L${W * .28} ${top}H0Z" fill="url(#h3)" stroke="#000"/>
+  <path d="M0 ${b - u * .9}H${W * .12}L${W * .15} ${b - u * .35}H${W * .85}L${W * .88} ${b - u * .9}H${W}V${H}H0Z" fill="url(#h2)" stroke="#000"/><path d="M${W * .15} ${b - u * .3}H${W * .85}" stroke="#ffb25c" stroke-width="2" opacity=".75"/>${r}`;
+  let o = "";
+  const from = c && v.pilots.find((p) => p.id === c.who), q = 1.5 * rem, x = small ? q * 2 : W * .385, y = top + hole[3] * .4;
+  if (c && !c.done) {
+    const t = [c.words, from?.share?.on || c.on].filter(Boolean).join(", "), last = v.commands ? v.log?.findLast((l) => l.by !== "pilot" && (l.call === c.id || !l.call)) : v.notes.at(-1);
+    s += `<path d="M${x - q} ${y - q * .45}V${y - q}H${x - q * .45}M${x + q} ${y - q * .45}V${y - q}H${x + q * .45}M${x - q} ${y + q * .45}V${y + q}H${x - q * .45}M${x + q} ${y + q * .45}V${y + q}H${x + q * .45}" fill="none" stroke="var(--s-ask)" stroke-width="2"/><circle cx="${x}" cy="${y}" r="3.5" fill="var(--s-ask)"/>`;
+    o = `<button type="button" class="k-tag k-big" data-pilot="${esc(c.who)}" style="left:${f1(x + q * 1.4)}px;top:${f1(y - 1.7 * rem)}px;max-width:${f1((small ? W - x - q * 2 : W * .235))}px;--c:var(--s-ask)"><b>${esc(c.name)}</b><span>needs support</span>${t ? `<span class="soft">${esc(t)}</span>` : ""}${last && hole[3] > 9 * rem ? `<span class="said">“${esc(last.text)}”</span>` : ""}</button>`;
+  } else o = `<p class="k-tag k-big quiet" style="left:0;width:${W}px;top:${f1(y - 1.5 * rem)}px"><b>All quiet</b><span class="soft">No open calls for support</span></p>`;
+  el.querySelector("svg").innerHTML = s;
+  el.querySelector(".words").innerHTML = o;
+}
+
+/** Around the caller, by distance: every ring is farther than the one inside it. */
 export function radar(v, c, rows) {
-  const R = 172, CX2 = 222, CY2 = 200, am = "#ffb54a", from = v.pilots.find((p) => p.id === (c ? c.who : v.me));
+  const R = 170, from = v.pilots.find((p) => p.id === (c ? c.who : v.me));
   const near = rows.filter((r) => r.d.m != null), top = Math.max(1e7, ...near.map((r) => r.d.m)), low = Math.min(1e6, ...near.map((r) => Math.max(r.d.m, 10)));
-  const at = (m) => 34 + (R - 46) * Math.log(Math.max(m, low) / low) / Math.log(top / low);
-  let s = `<svg viewBox="0 0 444 ${CY2 + R + 14}" class="radar" role="group" aria-label="Radar around ${esc(from?.name ?? "you")}, pilots by distance"><defs><radialGradient id="r1"><stop offset="0" stop-color="${am}" stop-opacity=".22"/><stop offset="1" stop-color="${am}" stop-opacity=".03"/></radialGradient><linearGradient id="r2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${am}" stop-opacity="0"/><stop offset="1" stop-color="${am}" stop-opacity=".45"/></linearGradient></defs>
-  <circle cx="${CX2}" cy="${CY2}" r="${R}" fill="url(#r1)" stroke="${am}" stroke-width="2"/><path d="M${CX2} ${CY2}V${CY2 - R}A${R} ${R} 0 0 1 ${CX2 + R * .866} ${CY2 - R / 2}Z" fill="url(#r2)" opacity=".7"/><path d="M${CX2 - R} ${CY2}H${CX2 + R}M${CX2} ${CY2 - R}V${CY2 + R}" stroke="${am}" stroke-opacity=".25"/>`;
-  let t = "";
-  for (let i = 0; i < 72; i++) { const a = i * Math.PI / 36, r = i % 6 ? R - 8 : R - 16; t += `M${(CX2 + R * Math.cos(a)).toFixed(1)} ${(CY2 + R * Math.sin(a)).toFixed(1)}L${(CX2 + r * Math.cos(a)).toFixed(1)} ${(CY2 + r * Math.sin(a)).toFixed(1)}`; }
-  s += `<path d="${t}" stroke="${am}" stroke-opacity=".8"/>`;
-  for (const [m, n] of [[1e4, "10 km"], [1e6, "1,000 km"], [1e8, "100,000 km"], [1e10, "10 million km"]]) if (m > low && m < top) { const r = at(m); s += `<circle cx="${CX2}" cy="${CY2}" r="${r.toFixed(1)}" fill="none" stroke="${am}" stroke-opacity=".45" stroke-dasharray="3 5"/><text x="${CX2 + 4}" y="${(CY2 + r - 4).toFixed(1)}" class="ring">${n}</text>`; }
-  const o = from?.share?.pos, used = [];
+  const at = (m) => 34 + (R - 52) * Math.log(Math.max(m, low) / low) / Math.log(top / low);
+  let s = "", t = "";
+  for (let i = 0; i < 72; i++) { const a = i * Math.PI / 36, q = i % 6 ? R - 5 : R - 12; t += `M${f1(Math.cos(a) * q)} ${f1(Math.sin(a) * q)}L${f1(Math.cos(a) * R)} ${f1(Math.sin(a) * R)}`; }
+  s += `<circle r="${R}" fill="none" stroke="#7d8a85" stroke-width="1.6"/><path d="${t}" stroke="#93a39d"/><path d="M0 0L${R} 0A${R} ${R} 0 0 0 ${R * .5} ${-R * .866}Z" fill="var(--s-coming)" opacity=".09"/><path d="M0-${R}V${R}M-${R} 0H${R}" stroke="#38423f"/>`;
+  for (const [m, n] of [[1e4, "10 km"], [1e6, "1,000 km"], [1e8, "100,000 km"], [1e10, "10 million km"]]) if (m > low && m < top) { const r = at(m); s += `<circle r="${f1(r)}" fill="none" stroke="#56645f"/><text y="${f1(r - 3)}" text-anchor="middle" class="ring">${n}</text>`; }
+  const o = from?.share?.pos, used = [[0, 0], [0, 24]];
   near.forEach((r, i) => {
-    const p = r.p.share.pos, same = o && local(o) === local(p);
+    const p = r.p.share.pos, same = o && local(o) === local(p), d = at(r.d.m), k = r.s[0], col = COLOR(k);
     // The direction seen from above; where nobody can tell it, spread out.
     let a = same ? Math.atan2(-(p.y - o.y), p.x - o.x) : -1 + i * 1.1;
-    const d = at(r.d.m);
-    for (let k = 0; k < 24 && used.some((u) => Math.hypot(u[0] - (CX2 + d * Math.cos(a)), u[1] - (CY2 + d * Math.sin(a))) < 26); k++) a += .3;
-    const x = CX2 + d * Math.cos(a), y = CY2 + d * Math.sin(a), k = r.s[0], col = COLOR(k), left = x > CX2 + 70;
+    for (let j = 0; j < 24 && used.some((q) => Math.hypot((q[0] - d * Math.cos(a)) / 2.2, q[1] - d * Math.sin(a)) < 27); j++) a += .3;
+    const x = d * Math.cos(a), y = d * Math.sin(a), left = x > 40;
     used.push([x, y]);
-    if (k === "coming") { const ux = (CX2 - x) / d, uy = (CY2 - y) / d; s += `<path d="M${x} ${y}L${CX2 - ux * 20} ${CY2 - uy * 20}" stroke="${col}" stroke-width="3"/><path d="M${CX2 - ux * 13} ${CY2 - uy * 13}L${CX2 - ux * 25 - uy * 7} ${CY2 - uy * 25 + ux * 7}L${CX2 - ux * 25 + uy * 7} ${CY2 - uy * 25 - ux * 7}Z" fill="${col}"/>`; }
-    s += `<g data-pilot="${esc(r.p.id)}" tabindex="0" role="button" aria-label="${esc(`${r.p.name}: ${r.s[1]}, ${r.d.t}`)}" class="blip" style="--c:${col}"><circle cx="${x}" cy="${y}" r="16" fill="transparent"/><path d="M${x} ${y - 8}L${x + 7} ${y + 6}H${x - 7}Z"/><text x="${left ? x - 12 : x + 12}" y="${y + 5}" text-anchor="${left ? "end" : "start"}">${esc(r.p.name)}</text></g>`;
+    if (k === "coming") s += `<path d="M${f1(x)} ${f1(y)}L${f1(x * 16 / d)} ${f1(y * 16 / d)}" stroke="${col}" stroke-width="2" stroke-dasharray="5 4"/>`;
+    s += `<g data-pilot="${esc(r.p.id)}" tabindex="0" role="button" aria-label="${esc(`${r.p.name}: ${r.s[1]}, ${r.d.t}`)}" class="blip" style="--c:${col}"><circle cx="${f1(x)}" cy="${f1(y)}" r="15" fill="transparent"/><path d="M${f1(x)} ${f1(y - 7)}l6 12h-12z"/><text x="${f1(x + (left ? -11 : 11))}" y="${f1(y + 5)}" text-anchor="${left ? "end" : "start"}" class="nm">${esc(r.p.name)}</text></g>`;
   });
-  s += `<circle cx="${CX2}" cy="${CY2}" r="8" fill="${COLOR("ask")}"/><circle cx="${CX2}" cy="${CY2}" r="15" fill="none" stroke="${COLOR("ask")}" stroke-width="2"/><text x="${CX2}" y="${CY2 + 32}" text-anchor="middle" class="ctr">${esc(from?.name ?? "You")}</text>`;
-  if (!near.length) s += `<text x="${CX2}" y="${CY2 + 70}" text-anchor="middle" class="ring">No distances yet</text>`;
-  return `${s}</svg>`;
+  const has = o || near.length;
+  s += has ? `<circle r="9" fill="none" stroke="var(--s-ask)" stroke-width="2"/><circle r="3.5" fill="var(--s-ask)"/><text y="26" text-anchor="middle" class="ctr">${esc(from?.name ?? "You")}</text>` : "";
+  if (!near.length) s += `<text y="${has ? 60 : -4}" text-anchor="middle" class="none">${has ? "Nobody else shares" : c ? `${esc(c.name)} shares` : "You share"}</text><text y="${has ? 77 : 14}" text-anchor="middle" class="none">${has ? "a position now" : "no position"}</text>`;
+  return `<svg viewBox="-176 -176 352 352" role="group" aria-label="Radar around ${esc(from?.name ?? "you")}, pilots by distance">${s}</svg>`;
 }

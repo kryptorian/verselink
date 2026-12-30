@@ -49,7 +49,7 @@ arboard (clipboard, read only when you press a location button)  MIT OR Apache-2
 misaki-rs (English text to phonemes, built into the app)  MIT License
   Port of hexgrad/misaki (Apache License 2.0). No espeak-ng is used.
 
-Rajdhani and Share Tech Mono fonts: SIL Open Font License, see OFL-*.txt.
+Rajdhani, Share Tech Mono, Saira Semi Condensed and B612 fonts: SIL Open Font License, see OFL-*.txt.
 
 UEX (https://uexcorp.space) - trade and ore data on the Trade and Mining pages
   Powered by the UEX API (https://uexcorp.space/api). Data reported by the UEX community.
