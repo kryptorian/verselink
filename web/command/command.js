@@ -3,13 +3,13 @@
 // from what players typed, picked or said, never from the game.
 import { ask } from "/dialog.js";
 import { sample, sampleLoad } from "./sample.js";
-import { deck, bridge, radar } from "./map.js";
+import { deck, bridge, radar, show } from "./map.js";
 import { voices } from "./voices.js";
 
 const $ = (id) => document.getElementById(id);
 const LOOK = "scdash.command.look.v1", WHERE = "scdash.command.where.v1";
 const SAY = { coming: "On the way", hold: "Hold on", no: "Can't come" };
-let v = null, call = 0, demo = false, load = null, loadBefore = null;
+let v = null, call = 0, sys = "", heardOf = null, demo = false, load = null, loadBefore = null;
 
 const h = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
@@ -55,6 +55,32 @@ const list = (l) => l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} an
 
 /** The look without locations: no distances, no places, no waypoints. */
 const talk = () => $("cmd").dataset.look === "voices";
+/** The star system of a call: the one its pilot shares, or that they or Command named. "" for not known. */
+const inSystem = (c) => (c && (pilot(c.who)?.share?.system || c.system)) || "";
+/** The star system on the map: the one picked, or the chosen call's. */
+const shownSystem = (c) => sys || inSystem(c) || pilot(v.me)?.share?.system || v.sharing?.system || v.pilots.find((p) => p.share?.system)?.share.system || "Stanton";
+/** The commander looks at another star system than the chosen call's. */
+const elsewhere = (c) => !talk() && !!sys && !!inSystem(c) && inSystem(c) !== sys;
+/** A call that just came in, and is in a star system that isn't on the map. */
+function newCalls() {
+  const l = open(), fresh = heardOf ? l.filter((x) => !heardOf.has(x.id) && x.who !== v.me) : [];
+  heardOf = new Set(v.calls.map((x) => x.id));
+  if (talk()) return;
+  const x = fresh.at(-1), s = inSystem(x);
+  if (x && s && s !== shownSystem(chosen())) note(`${x.name} needs support in ${s}. Press ${s} on the map to go there.`);
+}
+/** One button for each star system, with how many share a place there. Amber: somebody there needs support. */
+function renderSystems(c) {
+  const box = $("systems"), now = shownSystem(c), all = [...new Set([...v.systems, ...v.pilots.map((p) => p.share?.system), ...open().map(inSystem)])].filter(Boolean);
+  box.hidden = talk();
+  if (box.hidden) return;
+  box.replaceChildren(...all.map((s) => {
+    const calls = open().filter((x) => inSystem(x) === s), n = v.pilots.filter((p) => p.share?.system === s).length;
+    return h("button", { type: "button", class: calls.length ? "ask" : "", "aria-pressed": String(s === now), title: `${n} ${n === 1 ? "pilot shares" : "pilots share"} a position in ${s}`, onclick: () => { sys = s; if (calls.length && inSystem(c) !== s) call = calls[0].id; render(); } },
+      s, calls.length ? h("b", {}, `${calls.length === 1 ? calls[0].name : `${calls.length} calls`}`) : n ? h("small", {}, String(n)) : null);
+  }));
+}
+
 /** The last thing each pilot said to this call, and the station, as far as this PC knows it. */
 function lastSaid(c) {
   const o = { at: {} }, l = (v.log ?? []).filter((s) => !c || s.call === c.id || !s.call);
@@ -138,17 +164,27 @@ function renderNear(c, rows) {
   $("near-tab").textContent = talk() ? "Say" : "Nearest";
   if ($("near-box").hidden && $("cmd").dataset.tab === "near") tab("call");
   if (talk()) return renderLines(c, rows);
-  const who = c ? c.name : "you", from = pilot(c ? c.who : v.me), near = $("near"), open = c && !c.done, far = rows.filter((r) => r.d.m != null);
+  if (elsewhere(c)) {
+    const l = v.pilots.filter((p) => p.share?.system === sys);
+    $("near-title").textContent = `Pilots in ${sys}`;
+    $("near").replaceChildren(...l.map((p) => h("div", { class: `k-r s-${state(p, c)[0]}` }, h("button", { type: "button", class: "k-who", onclick: () => showPilot(p.id) }, h("b", {}, p.name), h("em", {}, p.share.on || (p.share.pos ? "in space" : "place not typed yet"))),
+      p.id !== v.me && p.share.pos ? h("button", { type: "button", class: "k-do", disabled: v.waypoint === p.id, onclick: () => act("go", { id: p.id }) }, v.waypoint === p.id ? "Waypoint set" : "Waypoint") : null)),
+      l.length ? "" : h("p", { class: "nothing" }, `Nobody shares a position in ${sys}.`), h("button", { type: "button", class: "k-do wide", onclick: () => { sys = ""; render(); } }, `Back to ${c.name} in ${inSystem(c)}`));
+    return;
+  }
+  const who = c ? c.name : "you", from = pilot(c ? c.who : v.me), near = $("near"), open = c && !c.done, far = rows.filter((r) => r.d.m != null), same = c && inSystem(c), more = same ? rows.filter((r) => r.d.m == null && r.p.share?.system).sort((a, b) => (b.p.share.system === same) - (a.p.share.system === same)) : [];
   $("near-title").textContent = `Nearest to ${who}`;
   near.replaceChildren(...far.map((r) => {
     const p = r.p, set = v.waypoint === p.id, ask = open && v.commands && p.id !== v.me && !p.away && !["coming", "own"].includes(r.s[0]);
     return h("div", { class: `k-r s-${r.s[0]}` }, h("button", { type: "button", class: "k-who", onclick: () => showPilot(p.id) }, h("b", {}, p.name), h("em", {}, r.d.t)),
       ask ? h("button", { type: "button", class: "k-do", onclick: () => askToGo(c, p) }, "Ask to go") : p.id !== v.me ? h("button", { type: "button", class: "k-do", disabled: set, onclick: () => act("go", { id: p.id }) }, set ? "Waypoint set" : "Waypoint") : null);
   }));
+  // Who is there too but without numbers to compare, then those in other star systems.
+  near.append(...more.map((r) => h("div", { class: `k-r s-${r.s[0]}` }, h("button", { type: "button", class: "k-who", onclick: () => showPilot(r.p.id) }, h("b", {}, r.p.name), h("em", {}, r.p.share.system === same ? `${r.p.share.on || "somewhere"} in ${same}` : `in ${r.p.share.system}, needs a jump`)))));
   let say = "";
   if (c && !from?.share?.pos) say = `${who} shares no position with the squad.${c.spot ? " Only those who come have it." : ""}`;
   else if (!c && !from?.share?.pos) say = v.sharing ? "Type /showlocation in the game chat to see who is nearest to you." : "Share your position to see who is nearest to you.";
-  else if (!far.length) say = "Nobody else shares a position now.";
+  else if (!far.length && !more.length) say = "Nobody else shares a position now.";
   if (say) near.append(h("p", { class: "nothing" }, say));
   if (c && from?.share?.pos && from.id !== v.me) near.append(h("button", { type: "button", class: "k-do wide", disabled: v.waypoint === from.id, onclick: () => act("go", { id: from.id }) }, v.waypoint === from.id ? `${c.name} is your waypoint` : `Set ${c.name} as my waypoint`));
 }
@@ -161,8 +197,9 @@ function renderCall(c, rows) {
   const when = talk() ? lastSaid(c).at : {};
   box.classList.toggle("calm", !c || !!c.done);
   box.replaceChildren(
-    c ? h("button", { type: "button", class: "k-head s-ask", onclick: () => showPilot(c.who) }, h("span", { class: "k-av" }, initials(c.name)), h("span", { class: "k-m" }, h("strong", {}, c.name), h("small", {}, `${c.done ? "no longer needs support" : "needs support"}${!talk() && (from?.share?.on || c.on) ? ` near ${from?.share?.on || c.on}` : ""}`, c.words ? h("q", {}, c.words) : "")), c.done ? null : h("time", { id: "since" }, since(c)))
+    c ? h("button", { type: "button", class: "k-head s-ask", onclick: () => showPilot(c.who) }, h("span", { class: "k-av" }, initials(c.name)), h("span", { class: "k-m" }, h("strong", {}, c.name), h("small", {}, `${c.done ? "no longer needs support" : "needs support"}${!talk() && (from?.share?.on || c.on) ? ` near ${from?.share?.on || c.on}` : ""}${!talk() && inSystem(c) ? ` in ${inSystem(c)}` : ""}`, c.words ? h("q", {}, c.words) : "")), c.done ? null : h("time", { id: "since" }, since(c)))
       : h("div", { class: "k-head" }, h("span", { class: "k-m" }, h("strong", {}, "All quiet"), h("small", {}, "No open calls for support"))),
+    c && !c.done && !talk() && !inSystem(c) && (v.commands || c.who === v.me) ? h("div", { class: "k-where" }, h("span", {}, c.who === v.me ? "Which star system are you in?" : `Which star system is ${c.name} in?`), ...v.systems.map((s) => h("button", { type: "button", class: "k-do", onclick: () => act("where", { call: c.id, system: s }) }, s))) : "",
     c ? h("div", { class: "k-sum", "aria-hidden": "true" }, ...l.map((r) => h("i", { class: `s-${r.s[0]}` }))) : "",
     h("div", { class: "k-rows" }, ...l.map((r) => h("button", { type: "button", class: `k-r s-${r.s[0]}`, onclick: () => showPilot(r.p.id) }, h("span", { class: "k-av" }, initials(r.p.name)), h("span", { class: "k-m" }, h("b", {}, r.p.name, r.p.id === v.me ? h("small", {}, " you") : r.p.control ? h("small", {}, " station") : ""), h("em", {}, r.s[1])), icons(r.p), h("span", { class: "k-d" }, !talk() ? r.d.t : when[r.p.id] ? time(when[r.p.id]).slice(0, 5) : "")))),
     told ? h("p", { class: `k-told${got ? " ok" : ""}` }, `${got ? "✓ " : ""}${c.name} ${got ? "was told" : "is being told"}: ${told.text}`) : "");
@@ -231,12 +268,14 @@ function render() {
       : [h("h2", {}, "The host's VerseLink is too old"), h("p", {}, "They need 0.4.212 or newer for this screen. Calls for support still work, on the Squad radio page."), h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: example }, "See an example"))]));
     return;
   }
+  if (sys && !v.pilots.some((p) => p.share?.system === sys) && !v.systems.includes(sys)) sys = "";
   const calls = v.calls, c = chosen();
-  $("calls").replaceChildren(...calls.map((x) => { const n = x.answers.filter((a) => a.what === "coming").length; return h("button", { type: "button", "aria-pressed": String(x === c), class: x.done ? "over" : "", onclick: () => { call = x.id; render(); } }, h("b", {}, x.name), ` ${x.done ? "over" : n ? `${n} on the way` : "asking"}`); }),
-    ...(demo ? [h("button", { type: "button", class: "leave-demo", onclick: () => { demo = false; load = null; start(); } }, "Leave the example")] : []));
+  $("calls").replaceChildren(...calls.map((x) => { const n = x.answers.filter((a) => a.what === "coming").length; return h("button", { type: "button", "aria-pressed": String(x === c), class: x.done ? "over" : "", onclick: () => { call = x.id; sys = ""; render(); } }, h("b", {}, x.name), !talk() && inSystem(x) ? ` ${inSystem(x)},` : "", ` ${x.done ? "over" : n ? `${n} on the way` : "asking"}`); }),
+    ...(demo ? [h("button", { type: "button", class: "leave-demo", onclick: () => { demo = false; load = null; sys = ""; heardOf = null; start(); } }, "Leave the example")] : []));
   // One call needs no buttons to choose from.
   $("calls").classList.toggle("one", calls.length < 2);
   const rows = ranked(c);
+  renderSystems(c);
   renderCall(c, rows);
   renderLog(c);
   renderNear(c, rows);
@@ -275,14 +314,24 @@ function scene(W, H, rem, zoom, size) {
   const top = box(".k-top").b, call = box(".k-call"), log = box(".k-log"), say = box(".k-say"), tabs = box(".k-tabs"), g = .5 * rem;
   const hole = size === "small" ? [0, top, W, tabs.t - top] : size === "tall" || !table ? [0, top, W, call.t - top] : [call.r + g, top, log.l - call.r - 2 * g, say.t - top - g];
   const el = $("scene"), rows = ranked(c);
-  if (talk()) voices(el, { v, c, state, hole, rem, small: size === "small", initials, said: lastSaid(c) });
-  else if (table) deck(el, { v, c, state, distance, hole, box: [W, H], rem, zoom });
-  else { bridge(el, { v, c, hole, box: [W, H], rem, small: size === "small" }); $("radar").innerHTML = radar(v, c, rows); }
-  for (const e of $("stage").querySelectorAll("[data-pilot]")) {
-    e.addEventListener("click", () => showPilot(e.dataset.pilot));
-    if (e.tagName !== "BUTTON") e.addEventListener("keydown", (x) => { if (x.key === "Enter" || x.key === " ") { x.preventDefault(); showPilot(e.dataset.pilot); } });
+  const sy = $("systems"), system = shownSystem(c);
+  if (!sy.hidden) {
+    // On the bridge at the side of the window, so that the call stays in view.
+    const side = !table && size !== "small";
+    sy.style.cssText = `left:${side ? 1.5 * rem : hole[0] + hole[2] / 2}px;top:${hole[1] + (side ? .9 : .5) * rem}px;max-width:${hole[2]}px;transform:${side ? "none" : "translateX(-50%)"}`;
+    const d = sy.offsetHeight + .6 * rem;
+    if (table) { hole[1] += d; hole[3] -= d; }
   }
+  if (el.dataset.system !== system && !talk()) { if (el.dataset.system) { el.classList.remove("jump"); void el.offsetWidth; el.classList.add("jump"); } el.dataset.system = system; }
+  if (talk()) voices(el, { v, c, state, hole, rem, small: size === "small", initials, said: lastSaid(c) });
+  else if (table) deck(el, { v, c, system, state, distance, hole, box: [W, H], rem, zoom });
+  else { bridge(el, { v, c: elsewhere(c) ? null : c, system: inSystem(c), hole, box: [W, H], rem, small: size === "small" }); show($("radar"), radar(v, c, rows, elsewhere(c) ? `No call from ${sys}` : "")); }
   last = sizes();
+}
+for (const box of [$("scene"), $("radar")]) {
+  const on = (e) => e.target.closest("[data-pilot]")?.dataset.pilot;
+  box.addEventListener("click", (e) => { if (on(e)) showPilot(on(e)); });
+  box.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && on(e) && e.target.tagName !== "BUTTON") { e.preventDefault(); showPilot(on(e)); } });
 }
 const sizes = () => [innerWidth, innerHeight, devicePixelRatio, document.documentElement.style.zoom, $("cmd").offsetWidth, !!document.fullscreenElement].join();
 let soon = 0;
@@ -290,6 +339,8 @@ const refit = () => { cancelAnimationFrame(soon); soon = requestAnimationFrame((
 addEventListener("resize", refit);
 new ResizeObserver(refit).observe($("cmd"));
 document.fonts?.ready.then(() => { last = ""; fit(); });
+// The other look has other letters, which may load only then.
+document.fonts?.addEventListener?.("loadingdone", () => fit());
 $("scene").querySelector("canvas").addEventListener("redraw", () => fit());
 
 // ---------------------------------------------------------------- one pilot
@@ -364,7 +415,7 @@ tab("call");
 $("load-chip").onclick = () => { renderLoad(); $("load-d").showModal(); };
 $("load-no").onclick = () => $("load-d").close();
 
-function example() { demo = true; v = sample(); load = sampleLoad; loadBefore = null; call = 1; note("An example squad. Nothing here is real."); render(); }
+function example() { demo = true; v = sample(); load = sampleLoad; loadBefore = null; call = 1; sys = ""; note("An example squad. Nothing here is real."); render(); }
 async function start() { if (demo) return; try { const n = await api(); if (!demo) { v = n; render(); } } catch { /* restarting */ } }
 /** Only while somebody looks, and only on the host's PC. */
 const loads = [];
@@ -379,7 +430,7 @@ async function measure() {
   } catch { /* the session ended */ }
 }
 const es = new EventSource("/api/stream");
-es.addEventListener("command", (e) => { if (!demo) { v = JSON.parse(e.data); render(); } });
+es.addEventListener("command", (e) => { if (!demo) { v = JSON.parse(e.data); newCalls(); render(); } });
 es.addEventListener("nav", () => { if (!demo && !document.hidden && v?.waypoint) start(); });
 look(["bridge", "voices"].find((l) => l === localStorage.getItem(LOOK)) ?? "table");
 start().then(() => { measure(); setTimeout(measure, 1500); });

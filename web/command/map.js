@@ -5,14 +5,23 @@ export const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 const local = (p) => Math.hypot(p.x, p.y, p.z) < 2e7;
 const COLOR = (k) => `var(--s-${k})`;
 
+/** Only what changed is drawn again, so that nothing starts over without a reason. */
+export function show(e, html) { if (e.shown !== html) { e.shown = html; e.innerHTML = html; } }
+
 /** Where a pilot is in the star system, or null when nobody can say. */
 function place(p, globes) {
   const s = p.share;
   if (!s?.pos) return null;
   if (!local(s.pos)) return s.pos;
-  return globes.find((g) => g.name === s.on) ?? null;
+  // On the ground: at the planet, or at the one that this moon goes around.
+  const g = globes.find((g) => [g.name, g.also].some((n) => n && n.toLowerCase() === s.on.toLowerCase()));
+  return g ? (g.x == null ? { on: g.of ?? g.name } : g) : null;
 }
-const HUES = { Hurston: "#ff9a4d", Crusader: "#58b8ff", ArcCorp: "#ff6a3d", microTech: "#a8ecff" }, MORE = ["#7fd4ff", "#ffb469", "#9be8c4", "#d9a6ff", "#ffd98a", "#8fb8ff"];
+/** Our own colours for each star and the mist around it. */
+const STARS = { Pyro: { sun: [1.05, .62, .42], mist: [.36, .13, .04] }, Nyx: { sun: [.8, .95, 1.25], mist: [.03, .3, .34] } }, STAR = { sun: [1, 1, 1], mist: [.02, .24, .42] };
+/** Where planets are drawn whose place nobody has measured: in their order from the star, spread around it. */
+const TURN = [200, 322, 78, 140, 20, 262];
+const HUES = { "Pyro I": "#ff8a5c", Monox: "#ffc46b", Bloom: "#c9e08a", "Pyro V": "#ff9d6e", Terminus: "#c7b7ff", "Nyx I": "#8fd0ff", "Nyx II": "#b9a8ff", Delamar: "#c9b79a", "Nyx III": "#9ff0e0", Hurston: "#ff9a4d", Crusader: "#58b8ff", ArcCorp: "#ff6a3d", microTech: "#a8ecff" }, MORE = ["#7fd4ff", "#ffb469", "#9be8c4", "#d9a6ff", "#ffd98a", "#8fb8ff"];
 const rgb = (h) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.6);
 
 /** Labels that keep clear of each other and of the marks: tries places around the mark, then gives up on the second line. */
@@ -36,16 +45,15 @@ function labels(hole, rem) {
 const f1 = (n) => n.toFixed(1);
 
 /** A. `box` is the whole screen, `hole` what the panels leave free. */
-export function deck(el, { v, c, state, distance, hole, box, rem, zoom }) {
-  const from = c && v.pilots.find((p) => p.id === c.who), me = v.pilots.find((p) => p.id === v.me);
-  const system = from?.share?.system || me?.share?.system || v.pilots.find((p) => p.share?.pos)?.share.system || "Stanton";
+export function deck(el, { v, c, system, state, distance, hole, box, rem, zoom }) {
+  const from = c && v.pilots.find((p) => p.id === c.who);
   const globes = v.globes.filter((g) => g.system === system);
   const seen = v.pilots.map((p) => ({ p, at: p.share?.system === system ? place(p, globes) : null, s: state(p, c), d: distance(p, c) })).filter((x) => x.at);
-  const top = Math.max(2e10, ...seen.map((x) => Math.hypot(x.at.x, x.at.y)), ...globes.map((g) => Math.hypot(g.x, g.y)));
+  const top = Math.max(2e10, ...seen.filter((x) => !x.at.on).map((x) => Math.hypot(x.at.x, x.at.y)), ...globes.filter((g) => g.x != null).map((g) => Math.hypot(g.x, g.y)));
   // Near the star there is more room than the numbers would give it.
-  const R = (r) => 14.8 * Math.sqrt(r / top), xz = (q) => { const r = Math.hypot(q.x, q.y), k = Math.max(R(r), 1.9), a = Math.atan2(q.y, q.x); return [k * Math.cos(a), -k * Math.sin(a)]; };
-  const cam = view(hole), put = [];
-  for (const g of [...globes].sort((a, b) => a.name.localeCompare(b.name))) { const [x, z] = xz(g); if (!put.some((o) => Math.hypot(o.x - x, o.z - z) < .5)) put.push({ name: g.name, x, z, y: .55, r: .55, c: rgb(HUES[g.name] ?? MORE[put.length % MORE.length]) }); }
+  const R = (r) => 14.8 * Math.sqrt(r / top), xz = (q) => { if (q.on) { const g = put.find((o) => o.name === q.on); return g ? [g.x, g.z] : [6, 0]; } const r = Math.hypot(q.x, q.y), k = Math.max(R(r), 1.9), a = Math.atan2(q.y, q.x); return [k * Math.cos(a), -k * Math.sin(a)]; };
+  const cam = view(hole), put = [], planets = globes.filter((g) => !g.of);
+  planets.forEach((g, i) => { const k = 4.6 + i * 9.8 / Math.max(1, planets.length - 1), a = TURN[i % 6] * Math.PI / 180, [x, z] = g.x == null ? [k * Math.cos(a), -k * Math.sin(a)] : xz(g); if (!put.some((o) => Math.hypot(o.x - x, o.z - z) < .5)) put.push({ name: g.name, x, z, y: .55, r: .55, c: rgb(HUES[g.name] ?? MORE[put.length % MORE.length]) }); });
   // Pilots who are close together would sit on each other: they stand around the spot instead, the caller nearest to it.
   const spots = [];
   for (const d of [...seen].sort((a, b) => (b.p === from) - (a.p === from) || (a.d.m ?? 1e99) - (b.d.m ?? 1e99))) {
@@ -56,7 +64,9 @@ export function deck(el, { v, c, state, distance, hole, box, rem, zoom }) {
     spots.push({ ...d, x, z, h: d.p === from ? 1 : 1.7 });
   }
   const canvas = el.querySelector("canvas"), belt = system === "Stanton" ? R(2.03e10) : 0;
-  canvas.hidden = !draw(canvas, cam, box[0], box[1], zoom, put, belt);
+  canvas.hidden = !draw(canvas, cam, box[0], box[1], zoom, put, belt, STARS[system] ?? STAR);
+  // The light over the table and the star's glow only move when effects are on (command.css).
+  { const [x, y] = cam.at(0, .5, 0), w = cam.f * 18 / cam.D; el.querySelector(".fx").style.cssText = `--x:${f1(x)}px;--y:${f1(y)}px;--w:${f1(w)}px;--s:${cam.S.toFixed(3)};--sun:rgb(${(STARS[system] ?? STAR).sun.map((n, i) => Math.min(255, n * [255, 190, 110][i] | 0))})`; }
 
   const ring = (x, z, r) => { let d = ""; for (let i = 0; i <= 40; i++) { const a = i * Math.PI / 20, [sx, sy] = cam.at(x + r * Math.cos(a), 0, z + r * Math.sin(a)); d += `${i ? "L" : "M"}${f1(sx)} ${f1(sy)}`; } return `${d}Z`; };
   let s = `<defs><filter id="dg" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="${f1(rem * .55)}"/></filter><linearGradient id="db" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb040" stop-opacity=".6"/><stop offset="1" stop-color="#ffb040" stop-opacity="0"/></linearGradient></defs>`, o = "";
@@ -67,7 +77,7 @@ export function deck(el, { v, c, state, distance, hole, box, rem, zoom }) {
   { const [x, y, k] = cam.at(0, .5, 0); at.keep(x, y, k); }
   // The call: rings on the table and a light over it.
   if (call) {
-    for (const [r, a] of [[.5, .95], [.9, .7], [1.35, .42], [1.9, .22]]) s += `<path d="${ring(call.x, call.z, r)}" fill="none" stroke="#ffb040" stroke-width="2" opacity="${a}"/>`;
+    for (const [r, a] of [[.5, .95], [.9, .7], [1.35, .42], [1.9, .22]]) s += `<path d="${ring(call.x, call.z, r)}" fill="none" stroke="#ffb040" stroke-width="2" opacity="${a}" class="fx-ring"/>`;
     const [x0, y0, k] = cam.at(call.x, 0, call.z), [x1, y1] = cam.at(call.x, 6.5, call.z);
     s += `<path d="M${f1(x0 - k * .16)} ${f1(y0)}L${f1(x1 - k * .6)} ${f1(y1)}H${f1(x1 + k * .6)}L${f1(x0 + k * .16)} ${f1(y0)}Z" fill="url(#db)"/>`;
     for (const d of spots.filter((d) => d.s[0] === "coming")) { const [mx, my] = cam.at((d.x + call.x) / 2, Math.max(d.h, call.h) + 1.6, (d.z + call.z) / 2); s += `<path d="M${f1(d.sx)} ${f1(d.sy)}Q${f1(mx)} ${f1(my)} ${f1(call.sx)} ${f1(call.sy)}" class="route"/>`; }
@@ -88,13 +98,14 @@ export function deck(el, { v, c, state, distance, hole, box, rem, zoom }) {
     const w = g.name.length * .5 * rem, y = g.sy + g.k * g.r + .3 * rem;
     if (g.k > 7) o += `<span class="pl" style="left:${f1(g.sx - w / 2)}px;top:${f1(y)}px;width:${f1(w)}px">${esc(g.name)}</span>`;
   }
-  if (!globes.length || !seen.length) o += `<p class="deck-note" style="left:${f1(hole[0])}px;width:${f1(hole[2])}px;top:${f1(hole[1] + hole[3] - 2.6 * rem)}px">${esc(!seen.length ? "Nobody shares a position now, so nobody is on the map." : `${system}: this PC doesn't know its planets yet.`)}</p>`;
-  el.querySelector("svg").innerHTML = s;
-  el.querySelector(".words").innerHTML = o;
+  const guess = planets.some((g) => g.x == null);
+  if (!planets.length || !seen.length || guess) o += `<p class="deck-note" style="left:${f1(hole[0])}px;width:${f1(hole[2])}px;bottom:${f1(box[1] - hole[1] - hole[3] + .5 * rem)}px">${esc([seen.length ? "" : v.pilots.some((p) => p.share?.pos) ? `Nobody shares a position in ${system} now.` : "Nobody shares a position now, so nobody is on the map.", guess ? `${system}'s planets are in the right order, but their places are only a sketch.` : planets.length ? "" : `The planets of ${system} aren't known here.`].filter(Boolean).join(" "))}</p>`;
+  show(el.querySelector("svg"), s);
+  show(el.querySelector(".words"), o);
 }
 
 /** B. The window with the planet, the frame around it, and a marker for the call. */
-export function bridge(el, { v, c, hole, box, rem, small }) {
+export function bridge(el, { v, c, system, hole, box, rem, small }) {
   const [W, H] = box, top = hole[1], b = hole[1] + hole[3], u = Math.min(W / 60, H / 26), n = small ? 1 : 3;
   const img = el.querySelector("img"), k = Math.max(W / 2400, hole[3] / 640);
   img.style.cssText = `left:${f1(W / 2 - 1200 * k)}px;top:${f1(top + hole[3] / 2 - 640 * k)}px;width:${f1(2400 * k)}px;height:${f1(1400 * k)}px`;
@@ -107,23 +118,24 @@ export function bridge(el, { v, c, hole, box, rem, small }) {
   let o = "";
   const from = c && v.pilots.find((p) => p.id === c.who), q = 1.5 * rem, x = small ? q * 2 : W * .385, y = top + hole[3] * .4;
   if (c && !c.done) {
-    const t = [c.words, from?.share?.on || c.on].filter(Boolean).join(", "), last = v.commands ? v.log?.findLast((l) => l.by !== "pilot" && (l.call === c.id || !l.call)) : v.notes.at(-1);
+    const t = [c.words, from?.share?.on || c.on, system].filter(Boolean).join(", "), last = v.commands ? v.log?.findLast((l) => l.by !== "pilot" && (l.call === c.id || !l.call)) : v.notes.at(-1);
     s += `<path d="M${x - q} ${y - q * .45}V${y - q}H${x - q * .45}M${x + q} ${y - q * .45}V${y - q}H${x + q * .45}M${x - q} ${y + q * .45}V${y + q}H${x - q * .45}M${x + q} ${y + q * .45}V${y + q}H${x + q * .45}" fill="none" stroke="var(--s-ask)" stroke-width="2"/><circle cx="${x}" cy="${y}" r="3.5" fill="var(--s-ask)"/>`;
     o = `<button type="button" class="k-tag k-big" data-pilot="${esc(c.who)}" style="left:${f1(x + q * 1.4)}px;top:${f1(y - 1.7 * rem)}px;max-width:${f1((small ? W - x - q * 2 : W * .235))}px;--c:var(--s-ask)"><b>${esc(c.name)}</b><span>needs support</span>${t ? `<span class="soft">${esc(t)}</span>` : ""}${last && hole[3] > 9 * rem ? `<span class="said">“${esc(last.text)}”</span>` : ""}</button>`;
   } else o = `<p class="k-tag k-big quiet" style="left:0;width:${W}px;top:${f1(y - 1.5 * rem)}px"><b>All quiet</b><span class="soft">No open calls for support</span></p>`;
-  el.querySelector("svg").innerHTML = s;
-  el.querySelector(".words").innerHTML = o;
+  show(el.querySelector("svg"), s);
+  show(el.querySelector(".words"), o);
 }
 
 /** Around the caller, by distance: every ring is farther than the one inside it. */
-export function radar(v, c, rows) {
+export function radar(v, c, rows, quiet) {
   const R = 170, from = v.pilots.find((p) => p.id === (c ? c.who : v.me));
   const near = rows.filter((r) => r.d.m != null), top = Math.max(1e7, ...near.map((r) => r.d.m)), low = Math.min(1e6, ...near.map((r) => Math.max(r.d.m, 10)));
   const at = (m) => 34 + (R - 52) * Math.log(Math.max(m, low) / low) / Math.log(top / low);
   let s = "", t = "";
   for (let i = 0; i < 72; i++) { const a = i * Math.PI / 36, q = i % 6 ? R - 5 : R - 12; t += `M${f1(Math.cos(a) * q)} ${f1(Math.sin(a) * q)}L${f1(Math.cos(a) * R)} ${f1(Math.sin(a) * R)}`; }
-  s += `<circle r="${R}" fill="none" stroke="#7d8a85" stroke-width="1.6"/><path d="${t}" stroke="#93a39d"/><path d="M0 0L${R} 0A${R} ${R} 0 0 0 ${R * .5} ${-R * .866}Z" fill="var(--s-coming)" opacity=".09"/><path d="M0-${R}V${R}M-${R} 0H${R}" stroke="#38423f"/>`;
+  s += `<circle r="${R}" fill="none" stroke="#7d8a85" stroke-width="1.6"/><path d="${t}" stroke="#93a39d"/><path class="fx-sweep" d="M0 0L${R} 0A${R} ${R} 0 0 0 ${R * .5} ${-R * .866}Z" fill="var(--s-coming)" opacity=".09"/><path d="M0-${R}V${R}M-${R} 0H${R}" stroke="#38423f"/>`;
   for (const [m, n] of [[1e4, "10 km"], [1e6, "1,000 km"], [1e8, "100,000 km"], [1e10, "10 million km"]]) if (m > low && m < top) { const r = at(m); s += `<circle r="${f1(r)}" fill="none" stroke="#56645f"/><text y="${f1(r - 3)}" text-anchor="middle" class="ring">${n}</text>`; }
+  if (quiet) return `<svg viewBox="-176 -176 352 352" role="group" aria-label="Radar">${s}<text y="4" text-anchor="middle" class="none">${esc(quiet)}</text></svg>`;
   const o = from?.share?.pos, used = [[0, 0], [0, 24]];
   near.forEach((r, i) => {
     const p = r.p.share.pos, same = o && local(o) === local(p), d = at(r.d.m), k = r.s[0], col = COLOR(k);

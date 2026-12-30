@@ -214,7 +214,7 @@ fn cleaned(v: Value) -> Value {
         json!({ "id": id(&p["id"]), "name": text(&p["name"], 40), "host": p["host"] == true, "app": p["app"] == true, "away": p["away"] == true, "voice": p["voice"].as_bool(), "control": p["control"] == true, "share": share })
     }).collect();
     let calls: Vec<Value> = rows(&v["calls"], 16).iter().map(|c| json!({
-        "id": c["id"].as_u64(), "who": id(&c["who"]), "name": text(&c["name"], 24), "words": text(&c["words"], 160), "on": text(&c["on"], 40), "atMs": c["atMs"].as_i64(), "spot": c["spot"] == true, "done": c["done"].as_str().map(|d| crate::radio::tidy(d, 10)),
+        "id": c["id"].as_u64(), "who": id(&c["who"]), "name": text(&c["name"], 24), "words": text(&c["words"], 160), "on": text(&c["on"], 40), "system": text(&c["system"], 20), "atMs": c["atMs"].as_i64(), "spot": c["spot"] == true, "done": c["done"].as_str().map(|d| crate::radio::tidy(d, 10)),
         "answers": rows(&c["answers"], 64).iter().map(|a| json!({ "who": id(&a["who"]), "name": text(&a["name"], 24), "what": text(&a["what"], 10) })).collect::<Vec<_>>(),
     })).collect();
     let mut out = json!({ "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
@@ -263,6 +263,20 @@ pub(super) fn left(app: &St) {
 pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool) -> Result<(), String> {
     let text = |k: &str| v[k].as_str().unwrap_or("").to_owned();
     let call = v["id"].as_u64().unwrap_or(0) as u32;
+    if act == "where" {
+        let (news, steps) = {
+            let mut b = app.radio.hails.board.lock().unwrap();
+            let (any, before) = (from == SELF || b.room.control.as_deref() == Some(from), b.room.last());
+            (b.whereabouts(call, from, any, &text("system"), wall_ms())?, (before, b.room.last()))
+        };
+        if let Some(n) = news {
+            if loud {
+                hails::say(app, n.line(&app.radio.settings().station.name, hails::hears(app)), steps);
+            }
+            hails::spread(app, loud);
+        }
+        return Ok(());
+    }
     if matches!(act, "say" | "again" | "close") {
         let all = roster(app).await;
         let (line, steps) = {
@@ -480,6 +494,7 @@ async fn order(app: &St, action: &str, b: Order) -> Result<Option<String>, Strin
             return Ok(Some(said));
         }
         "say" => hails::act(app, json!({ "do": "say", "id": b.call, "to": b.to, "text": b.text })).await?,
+        "where" => hails::act(app, json!({ "do": "where", "id": b.call, "system": b.system })).await?,
         "again" | "close" => hails::act(app, json!({ "do": action, "id": b.call })).await?,
         "control" => {
             let Squad::Host(h) = &*app.squad.lock().await else { return Err("Only the host can put somebody at the station.".into()) };

@@ -127,7 +127,7 @@ pub(super) fn spread(app: &St, aloud: bool) {
 
 /// It is about this player's own call.
 fn own_news(app: &App, n: &News) -> bool {
-    let (News::Asked { by: w, .. } | News::Still { by: w, .. } | News::Over { by: w, .. } | News::Coming { to: w, .. } | News::Hold { to: w, .. } | News::Off { to: w, .. } | News::Nobody { to: w }) = n;
+    let (News::Asked { by: w, .. } | News::Still { by: w, .. } | News::Over { by: w, .. } | News::Coming { to: w, .. } | News::Hold { to: w, .. } | News::Off { to: w, .. } | News::Nobody { to: w } | News::Where { by: w, .. }) = n;
     let own = own_name(app);
     !own.is_empty() && *w == crate::radio::tidy(&own, 24)
 }
@@ -163,7 +163,7 @@ async fn handle(app: &St, from: &str, handle: &str, v: Value) -> Result<Value, S
         app.radio.hails.names.lock().unwrap().insert(from.into(), [name.clone(), crate::radio::tidy(v["discord"].as_str().unwrap_or(""), 40)]);
     }
     let act = v["do"].as_str().unwrap_or("");
-    if matches!(act, "share" | "unshare" | "place" | "say" | "again" | "close") {
+    if matches!(act, "share" | "unshare" | "place" | "say" | "again" | "close" | "where") {
         command::take(app, from, act, &v, loud).await?;
         return listed(app, from, loud).await;
     }
@@ -421,7 +421,7 @@ fn own_open(app: &App) -> bool {
 pub(super) async fn of_call(app: &App, c: &Call, line: &str) -> Option<Value> {
     let answer = |r: Reply| incoming(app).then(|| json!({ "do": "answer", "reply": r }));
     match c.kind.as_str() {
-        "support" | "medic" if !own_open(app) && can(app).await => Some(json!({ "do": "ask", "words": line, "on": hail_place::named(app, line), "said": true })),
+        "support" | "medic" if !own_open(app) && can(app).await => Some(json!({ "do": "ask", "words": line, "on": hail_place::named(app, line), "system": hail::system_in(line), "said": true })),
         "omw" => answer(Reply::Coming),
         "negative" => answer(Reply::No),
         _ => None,
@@ -503,6 +503,7 @@ pub(super) async fn understood(app: &St, said: &str, after: Duration) {
     if let Some(mut v) = meaning(&names, said, incoming(app), own_open(app)).filter(|_| can) {
         if v["do"] == "ask" {
             v["on"] = json!(hail_place::named(app, said));
+            v["system"] = json!(hail::system_in(said));
         }
         return then(app, v, after);
     }
@@ -533,7 +534,7 @@ pub(super) async fn told<F: std::future::Future<Output = String>>(app: &St, p: &
         let (news, more) = if hail::done(message) {
             (b.over(&id, wall_ms()).ok()?, false)
         } else if hail::wants_support(message) {
-            let ask = Ask { name: name.clone(), on: hail_place::named(app, message), said: true, test: id == SELF && testing(app), ..Default::default() };
+            let ask = Ask { name: name.clone(), on: hail_place::named(app, message), system: hail::system_in(message).into(), said: true, test: id == SELF && testing(app), ..Default::default() };
             match b.ask(&id, ask, wall_ms()) {
                 Ok(n) => (n, hail::says_more(message)),
                 Err(e) => return Some((format!("{}, {me}. {e}", name), (0, 0))),

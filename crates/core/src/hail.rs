@@ -45,6 +45,8 @@ pub enum News {
     /// Somebody who was coming isn't any more.
     Off { to: String, who: String },
     Nobody { to: String },
+    /// The star system of a call became known.
+    Where { by: String, system: String },
     /// `helped`: somebody was coming, or waiting to.
     Over { by: String, helped: bool, test: bool },
 }
@@ -66,6 +68,7 @@ impl News {
             Self::Hold { to, who } => format!("{to}, {me}. {who} heard you and asks you to hold on."),
             Self::Off { to, who } => format!("{to}, {me}. {who} can't come after all."),
             Self::Nobody { to } => format!("{to}, {me}. I'm sorry, nobody can come right now."),
+            Self::Where { by, system } => format!("All wings, {me}. {by} is in {system}."),
             Self::Over { by, helped, .. } => format!("All wings, {me}. {by} no longer needs support.{}", if *helped { " Thank you." } else { "" }),
         }
     }
@@ -95,6 +98,8 @@ struct Hail {
     words: String,
     /// The planet or moon they typed or said, if any.
     on: String,
+    /// The star system: named in their words, by that planet, or picked afterwards. "" for not known.
+    system: String,
     at: Instant,
     at_ms: i64,
     touched: Instant,
@@ -129,10 +134,18 @@ pub struct Ask {
     /// What they need, if they typed or picked words.
     pub words: String,
     pub on: String,
+    /// The star system they named or picked, if any.
+    pub system: String,
     /// They said it aloud already, so the station doesn't repeat the words.
     pub said: bool,
     /// The player tries it alone: it is offered to them and to nobody else.
     pub test: bool,
+}
+
+/// The star system that somebody names in their words, "" for none.
+pub fn system_in(words: &str) -> &'static str {
+    let said = plain(words);
+    crate::command::SYSTEMS.into_iter().find(|s| said.split_whitespace().any(|w| w.eq_ignore_ascii_case(s))).unwrap_or("")
 }
 
 #[derive(Default)]
@@ -157,12 +170,13 @@ impl Board {
         }
         let name = Some(tidy(&a.name, 24)).filter(|n| !n.is_empty()).unwrap_or_else(|| "A pilot".into());
         let words = tidy(&a.words, 160);
+        let system = [system_in(&a.system), system_in(&words), crate::nav::system_of_body(&a.on)].into_iter().find(|s| !s.is_empty()).unwrap_or("");
         self.next += 1;
         if !a.test {
             self.room.pilot(self.next, &name, if words.is_empty() { "Needs support." } else { &words }, now_ms);
             self.room.station(self.next, vec![], &format!("{name} needs support. Who can go?"), now_ms);
         }
-        self.hails.push(Hail { id: self.next, from: from.into(), name: name.clone(), words: words.clone(), on: tidy(&a.on, 40), at: now, at_ms: now_ms, touched: now, again: false, asked: now, answers: Vec::new(), spot: None, done: None, test: a.test });
+        self.hails.push(Hail { id: self.next, from: from.into(), name: name.clone(), words: words.clone(), on: tidy(&a.on, 40), system: system.into(), at: now, at_ms: now_ms, touched: now, again: false, asked: now, answers: Vec::new(), spot: None, done: None, test: a.test });
         Ok(News::Asked { by: name, words: if a.said { String::new() } else { words }, test: a.test })
     }
 
@@ -249,6 +263,22 @@ impl Board {
         News::Over { by: h.name.clone(), helped: h.helped(), test: h.test }
     }
 
+    /// The one who asked, or Command (`any`), says which star system the call is in.
+    pub fn whereabouts(&mut self, id: u32, who: &str, any: bool, system: &str, now_ms: i64) -> Result<Option<News>, String> {
+        let h = self.hails.iter_mut().find(|h| h.id == id && h.done.is_none() && !h.test).ok_or("That call is over already.")?;
+        if !any && h.from != who {
+            return Err("Only the one who asked, the host and the station controller can say that.".into());
+        }
+        let system = Some(system_in(system)).filter(|s| !s.is_empty()).ok_or("Pick the star system first.")?;
+        if h.system == system {
+            return Ok(None);
+        }
+        (h.system, h.touched) = (system.into(), Instant::now());
+        let name = h.name.clone();
+        self.room.station(id, vec![], &format!("{name} is in {system}."), now_ms);
+        Ok(Some(News::Where { by: name, system: system.into() }))
+    }
+
     /// Command asks everybody once more.
     pub fn again(&mut self, id: u32, now_ms: i64) -> Result<News, String> {
         let h = self.hails.iter_mut().find(|h| h.id == id && h.done.is_none() && !h.test).ok_or("That call is over already.")?;
@@ -263,7 +293,7 @@ impl Board {
     /// The open calls and those just over, for the command screen: who asked, and who answered what, by their ids.
     pub fn calls(&self) -> Vec<Value> {
         self.hails.iter().filter(|h| !h.test).map(|h| json!({
-            "id": h.id, "who": h.from, "name": h.name, "words": h.words, "on": h.on, "atMs": h.at_ms,
+            "id": h.id, "who": h.from, "name": h.name, "words": h.words, "on": h.on, "system": h.system, "atMs": h.at_ms,
             "answers": h.answers.iter().map(|a| json!({ "who": a.0, "name": a.1, "what": a.2 })).collect::<Vec<_>>(),
             "spot": h.spot.is_some(), "done": h.done.map(|d| match d.0 { Done::Over => "over", Done::Nobody => "nobody", Done::Gone => "gone" }),
         })).collect()
@@ -337,7 +367,7 @@ impl Board {
         let rows: Vec<Value> = self.hails.iter().filter(|h| !h.test || h.from == who).map(|h| {
             let my = h.answers.iter().find(|a| a.0 == who).map(|a| a.2);
             let mut v = json!({
-                "id": h.id, "name": h.name, "words": h.words, "on": h.on, "atMs": h.at_ms, "mine": h.from == who, "test": h.test, "voice": h.from.starts_with("d:"), "my": my, "spot": h.spot.is_some(),
+                "id": h.id, "name": h.name, "words": h.words, "on": h.on, "system": h.system, "atMs": h.at_ms, "mine": h.from == who, "test": h.test, "voice": h.from.starts_with("d:"), "my": my, "spot": h.spot.is_some(),
                 "answers": h.answers.iter().map(|a| json!({ "name": a.1, "what": a.2, "me": a.0 == who })).collect::<Vec<_>>(),
                 "done": h.done.map(|d| match d.0 { Done::Over => "over", Done::Nobody => "nobody", Done::Gone => "gone" }),
             });
@@ -540,5 +570,20 @@ mod tests {
         }
         assert!(done("I don't need support anymore") && done("cancel my call") && !done("I need support") && !done("we have no fuel"));
         assert!(says_more("on my way, I'll be there in five minutes") && !says_more("I'm on my way"));
+    }
+
+    #[test]
+    fn a_call_knows_its_star_system() {
+        let mut b = Board::default();
+        b.ask("a", ask("Viper", "Engine is dead in Pyro"), 0).unwrap();
+        b.ask("b", Ask { on: "Daymar".into(), ..ask("Doc", "Help") }, 0).unwrap();
+        b.ask("c", ask("Echo", "Need fuel"), 0).unwrap();
+        let of = |b: &Board| b.calls().iter().map(|c| c["system"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+        assert_eq!(of(&b), ["Pyro", "Stanton", ""]);
+        assert!(b.whereabouts(3, "a", false, "Nyx", 0).is_err() && b.whereabouts(3, "c", false, "Terra", 0).is_err());
+        let n = b.whereabouts(3, "c", false, "nyx", 0).unwrap().unwrap();
+        assert_eq!(n.line("Command", false), "All wings, Command. Echo is in Nyx.");
+        assert!(b.whereabouts(3, "a", true, "Nyx", 0).unwrap().is_none());
+        assert_eq!(of(&b)[2], "Nyx");
     }
 }

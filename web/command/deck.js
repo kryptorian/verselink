@@ -27,7 +27,7 @@ export function view(hole) {
 const MAX = 14;
 const FRAG = `#version 300 es
 precision highp float; out vec4 o;
-uniform vec2 res; uniform vec4 cam; uniform vec3 dir; uniform float px; uniform int n; uniform vec4 pl[${MAX}]; uniform vec3 pc[${MAX}]; uniform float belt;
+uniform vec2 res; uniform vec4 cam; uniform vec3 dir; uniform float px; uniform int n; uniform vec4 pl[${MAX}]; uniform vec3 pc[${MAX}]; uniform float belt; uniform vec3 sunc; uniform vec3 neb;
 float h3(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
 float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fb(vec3 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*n3(p);p=p*2.03+vec3(1.7,9.2,3.1);a*=.5;}return s;}
@@ -39,7 +39,7 @@ vec3 deck(vec2 p,float px1){float R=length(p),a=atan(-p.y,p.x);float dR=px1,da=p
  float fade=exp(-pow(R/20.5,4.));
  float g=ln(R/2.,.4,dR/2.)*.17+ln(R*2.,.2,dR*2.)*.03*smoothstep(26.,4.,R)+ln(a*5.7296,.3,da*5.7296)*.10*smoothstep(1.,5.,R);
  float rim=band(R-18.,.018)*.75+band(R-18.5,.006)*.4+step(abs(R-18.75),.16)*(1.-smoothstep(0.,.16,abs(fract(a*28.648)-.5)))*.4+step(abs(R-18.95),.36)*(1.-smoothstep(0.,.07,abs(fract(a*5.7296)-.5)))*.7;
- vec3 c=vec3(.16,.72,1.)*(g+rim)*fade+vec3(.02,.24,.42)*pow(fb(vec3(p*.16,2.)),2.4)*.8*exp(-pow(R/16.,2.))+vec3(0.,.036,.056)*exp(-pow(R/18.,8.));
+ vec3 c=vec3(.16,.72,1.)*(g+rim)*fade+neb*pow(fb(vec3(p*.16,2.)),2.4)*.8*exp(-pow(R/16.,2.))+vec3(0.,.036,.056)*exp(-pow(R/18.,8.));
  for(int i=0;i<n;i++){float r=length(pl[i].xz);c+=vec3(.25,.68,1.)*band(R-r,.012+px1*.35)*.5;
   float t=mod(atan(-pl[i].z,pl[i].x)-a,6.28318);c+=pc[i]*band(R-r,.03+px1*.35)*pow(max(1.-t/1.15,0.),1.5)*.8;
   c+=pc[i]*band(length(p-pl[i].xz)-pl[i].w*1.55,.016+px1*.3)*.5;}
@@ -52,8 +52,8 @@ void main(){vec2 s=vec2(gl_FragCoord.x,res.y-gl_FragCoord.y)*px;float S=dir.x,C=
  vec2 g=vec2(floor(s/2.2));float st=h3(vec3(g,1.));col+=vec3(.6,.8,1.)*step(.9985,st)*h3(vec3(g,2.))*.35;
  if(rd.y<-.02){float t=-ro.y/rd.y;vec3 p=ro+rd*t;col+=deck(p.xz,t/cam.z/max(-rd.y,.15)*.75);
   float u2=(-1.4-ro.y)/rd.y;float R=length((ro+rd*u2).xz);col+=vec3(.08,.4,.6)*(band(R-18.,.03)*.35+(1.-smoothstep(0.,.35,abs(R-18.)))*.08);}
- vec3 sun=vec3(0.,.5,0.);float d=near(ro,rd,sun);col+=vec3(1.,.66,.34)*(pow(max(1.-d/4.6,0.),3.4)*.85)+vec3(1.,.86,.62)*pow(max(1.-d/1.9,0.),2.)*.6;
- float t=ball(ro,rd,vec4(sun,.95));if(t>0.){vec3 q=(ro+rd*t-sun)/.95;float e=pow(1.-max(dot(q,-rd),0.),2.);col=mix(mix(vec3(1.,.64,.24),vec3(1.,.95,.8),smoothstep(.3,.62,fb(q*4.))),vec3(1.,.72,.32),e*.6);}
+ vec3 sun=vec3(0.,.5,0.);float d=near(ro,rd,sun);col+=sunc*(vec3(1.,.66,.34)*(pow(max(1.-d/4.6,0.),3.4)*.85)+vec3(1.,.86,.62)*pow(max(1.-d/1.9,0.),2.)*.6);
+ float t=ball(ro,rd,vec4(sun,.95));if(t>0.){vec3 q=(ro+rd*t-sun)/.95;float e=pow(1.-max(dot(q,-rd),0.),2.);col=mix(mix(vec3(1.,.64,.24),vec3(1.,.95,.8),smoothstep(.3,.62,fb(q*4.))),vec3(1.,.72,.32),e*.6)*sunc;}
  float bt=t>0.?t:1e9;for(int i=0;i<n;i++){float dd=near(ro,rd,pl[i].xyz);col+=pc[i]*pow(max(1.-dd/(pl[i].w*2.6),0.),3.)*.55;
   float q0=ball(ro,rd,pl[i]);if(q0>0.&&q0<bt){bt=q0;vec3 q=(ro+rd*q0-pl[i].xyz)/pl[i].w;float f=fb(q*3.+float(i)*7.3),e=pow(1.-max(dot(q,-rd),0.),1.8),w=q0/cam.z/pl[i].w;
    float con=ln(f*9.,.35,w*9.*2.2)*.5,lat=ln(q.y*7.,.35,w*7.)*.22,day=.35+.65*smoothstep(-.3,.7,dot(q,normalize(vec3(-.4,.6,.6))));col=pc[i]*(.10+f*.42*day+(con+lat)*day+e*1.25);}}
@@ -80,8 +80,8 @@ function start(canvas) {
 
 let last = "";
 /** Draws the table. False if this PC can't, and then the page draws plain orbits instead. */
-export function draw(canvas, cam, W, H, zoom, planets, belt) {
-  const key = JSON.stringify([W, H, zoom, devicePixelRatio, cam.f, cam.ox, cam.oy, cam.S, planets, belt]);
+export function draw(canvas, cam, W, H, zoom, planets, belt, star) {
+  const key = JSON.stringify([W, H, zoom, devicePixelRatio, cam.f, cam.ox, cam.oy, cam.S, planets, belt, star]);
   if (key === last && gl && !gl.isContextLost()) return true;
   try {
     if (!tried) {
@@ -102,6 +102,8 @@ export function draw(canvas, cam, W, H, zoom, planets, belt) {
     gl.uniform4fv(u("pl"), pad(l.flatMap((p) => [p.x, p.y, p.z, p.r]), 4));
     gl.uniform3fv(u("pc"), pad(l.flatMap((p) => p.c), 3));
     gl.uniform1f(u("belt"), belt);
+    gl.uniform3fv(u("sunc"), star.sun);
+    gl.uniform3fv(u("neb"), star.mist);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     last = key;
     return true;

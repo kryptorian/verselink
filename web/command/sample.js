@@ -14,6 +14,8 @@ export function sample() {
     p("p6", "Echo", at(18.6, -22.1, 0, 540), km(42_300_000), { voice: false }),
     p("p7", "Odin", at(22.4, 37.1, 0, 5), km(57_500_000)),
     p("p8", "Ghost", null, null, { voice: false }),
+    p("p9", "Kestrel", { system: "Pyro", on: "Bloom", pos: { x: 1.1e6, y: -4e5, z: 2e5 }, at: S(50), n: 1 }, null),
+    p("p10", "Juno", { system: "Pyro", on: "Monox", pos: { x: 6e5, y: 8e5, z: 1e5 }, at: S(95), n: 1 }, null),
   ];
   const a = (who, what) => ({ who, what, name: pilots.find((x) => x.id === who).name });
   let n = 0;
@@ -21,11 +23,12 @@ export function sample() {
   const all = pilots.filter((x) => x.app).map((x) => x.name);
   return {
     role: "host", squad: "Friday patrol", ready: true, station: "Command", aloud: true, me: "p0", commands: true, sharing: null, waypoint: null, systems: ["Stanton", "Pyro", "Nyx"], bodies: ["Daymar", "Yela"], talkKey: "F6", heard: 7,
-    globes: [["Hurston", 12.85, 0], ["Crusader", -18.96, -2.66], ["ArcCorp", 18.59, -22.15], ["microTech", 22.46, 37.19]].map(([name, x, y]) => ({ name, system: "Stanton", x: x * G, y: y * G })),
+    globes: [["Stanton", "Hurston", 12.85, 0], ["Stanton", "Crusader", -18.96, -2.66], ["Stanton", "ArcCorp", 18.59, -22.15], ["Stanton", "microTech", 22.46, 37.19], ["Pyro", "Pyro I"], ["Pyro", "Monox"], ["Pyro", "Bloom"], ["Pyro", "Pyro V"], ["Pyro", "Terminus"], ["Nyx", "Nyx I"], ["Nyx", "Nyx II"], ["Nyx", "Delamar"], ["Nyx", "Nyx III"]].map(([system, name, x, y]) => ({ name, system, x: x == null ? null : x * G, y: y == null ? null : y * G })),
     pilots, notes: [],
     calls: [
       { id: 1, who: "p1", name: "Viper", words: "Engine is dead", on: "Daymar", atMs: S(55), spot: true, done: null, answers: [a("p2", "coming"), a("p3", "coming"), a("p4", "hold"), a("p5", "no"), a("p8", "no")] },
       { id: 2, who: "p7", name: "Odin", words: "Need a medic", on: "", atMs: S(12), spot: false, done: null, answers: [] },
+      { id: 3, who: "p9", name: "Kestrel", words: "Out of fuel", on: "Bloom", system: "Pyro", atMs: S(31), spot: false, done: null, answers: [a("p10", "coming")] },
     ],
     log: [
       step(55, "pilot", "Viper", [], "Engine is dead"),

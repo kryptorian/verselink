@@ -2,7 +2,7 @@
 // pilot's seat shows what they answered. Nothing here reads a shared position. The bars around the station are
 // a drawing: they stand higher beside those who have answered, and don't follow anybody's real voice.
 import { view } from "./deck.js";
-import { esc } from "./map.js";
+import { esc, show } from "./map.js";
 const f1 = (n) => n.toFixed(1), RAD = Math.PI / 180, ORDER = ["coming", "hold", "no", "none", "own"];
 
 /** Who sits where, in degrees: the caller in front, the others around from the left, grouped by their answer. */
@@ -56,7 +56,7 @@ export function voices(el, { v, c, state, hole, rem, small, initials, said }) {
       o[1] += `M${P(at(R, a))}L${P(at(R, a, t * .5))}`;
     }
   });
-  const wide = f1(Math.max(1, cam.at(0, 0, 0)[2] * .055)), wall = (b) => Object.entries(b).map(([k, [d, e]]) => `<g fill="none" stroke="${k ? `var(--s-${k})` : "#4fc8ff"}" stroke-width="${wide}"><path d="${d}" opacity=".5"/><path d="${e}" opacity=".75"/></g>`).join("");
+  const wide = f1(Math.max(1, cam.at(0, 0, 0)[2] * .055)), wall = (b) => Object.entries(b).map(([k, [d, e]]) => `<g class="fx-bar" fill="none" stroke="${k ? `var(--s-${k})` : "#4fc8ff"}" stroke-width="${wide}"><path d="${d}" opacity=".5"/><path d="${e}" opacity=".75"/></g>`).join("");
   s += wall(bars.back);
   const [x0, y0, k0] = cam.at(0, 1.7, 0);
   s += `<circle cx="${f1(x0)}" cy="${f1(y0)}" r="${f1(k0 * 2.9)}" fill="url(#vc)"/>`;
@@ -69,7 +69,7 @@ export function voices(el, { v, c, state, hole, rem, small, initials, said }) {
   const tight = list.length > 10 ? .72 : 1;
   for (const x of [...list].sort((a, b) => Math.sin(b.a * RAD) - Math.sin(a.a * RAD))) {
     const [px, py, k] = at(x.r, x.a), on = x.s[0] !== "none";
-    s += `<g style="color:var(--s-${x.s[0]})"${x.p.away ? ' opacity=".45"' : ""}><ellipse cx="${f1(px)}" cy="${f1(py)}" rx="${f1(k * .85 * tight)}" ry="${f1(k * .55 * tight)}" fill="currentColor" opacity=".6" filter="url(#vb)"/><path d="${hex(x, .95 * tight)}" fill="none" stroke="currentColor" stroke-width="2"/><path d="${hex(x, 1.28 * tight)}${hex(x, 1.6 * tight)}" class="v-l" stroke="currentColor" opacity=".35"/>${on && x.s[0] !== "own" ? `<path d="M${P(at(8.7, x.a, .2))}Q${P(at(7.5, x.a, 1.5))} ${P(at(6.3, x.a, .2))}" class="v-l" stroke="currentColor" style="stroke-width:2.4;stroke-dasharray:6 4"/>` : ""}</g>`;
+    s += `<g style="color:var(--s-${x.s[0]})"${x.p.away ? ' opacity=".45"' : ""}><ellipse cx="${f1(px)}" cy="${f1(py)}" rx="${f1(k * .85 * tight)}" ry="${f1(k * .55 * tight)}" fill="currentColor" opacity=".6" filter="url(#vb)"/><path d="${hex(x, .95 * tight)}" fill="none" stroke="currentColor" stroke-width="2"/><path d="${hex(x, 1.28 * tight)}${hex(x, 1.6 * tight)}" class="v-l" stroke="currentColor" opacity=".35"/>${on && x.s[0] !== "own" ? `<path d="M${P(at(8.7, x.a, .2))}Q${P(at(7.5, x.a, 1.5))} ${P(at(6.3, x.a, .2))}" class="v-l" stroke="currentColor" style="stroke-width:2.4;stroke-dasharray:6 4" data-flow=""/>` : ""}</g>`;
   }
 
   // The words: where two would cover each other, the later one gets shorter.
@@ -90,6 +90,7 @@ export function voices(el, { v, c, state, hole, rem, small, initials, said }) {
     taken.push(best.b);
     o += `<button type="button" class="v-seat s-${x.s[0]}" data-pilot="${esc(x.p.id)}" aria-label="${esc(`${x.p.name}: ${x.p.away ? "Away" : x.s[1]}`)}" style="left:${f1(best.cx)}px;top:${f1(best.y)}px;--a:${f1(size)}px"><i class="k-av">${esc(initials(x.p.name))}</i>${best.lines ? `<b>${esc(x.p.name)}</b>` : ""}${best.lines > 1 ? `<span>${esc(q)}</span>` : ""}</button>`;
   }
-  el.querySelector("svg").innerHTML = s;
-  el.querySelector(".words").innerHTML = o;
+  { const [x, y] = cam.at(0, 1.7, 0); el.querySelector(".fx").style.cssText = `--x:${f1(x)}px;--y:${f1(y)}px;--w:${f1(cam.f * 18 / cam.D)}px;--s:${cam.S.toFixed(3)};--sun:#ffbe6e`; }
+  show(el.querySelector("svg"), s);
+  show(el.querySelector(".words"), o);
 }

@@ -260,22 +260,16 @@ impl Nav {
     pub fn body_named_in(&self, words: &str) -> String {
         let plain = |t: &str| format!(" {} ", t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" "));
         let said = plain(words);
-        let known = JUMP_ALT_M.iter().map(|(n, _)| *n).chain(self.saved.spins.keys().map(String::as_str)).chain(self.saved.kinds.iter().filter(|(_, k)| is_globe(k)).map(|(n, _)| n.as_str()));
+        let known = JUMP_ALT_M.iter().map(|(n, _)| *n).chain(planets::names()).chain(self.saved.spins.keys().map(String::as_str)).chain(self.saved.kinds.iter().filter(|(_, k)| is_globe(k)).map(|(n, _)| n.as_str()));
         known.filter(|n| said.contains(&plain(n))).max_by_key(|n| n.len()).unwrap_or("").to_owned()
     }
 
     /// The planets and moons this PC knows by name, for the player to pick from.
     pub fn body_names(&self) -> Vec<String> {
-        let mut l: Vec<String> = JUMP_ALT_M.iter().map(|(n, _)| (*n).to_owned()).chain(self.saved.spins.keys().cloned()).filter(|n| !is_space(n)).collect();
+        let mut l: Vec<String> = JUMP_ALT_M.iter().map(|(n, _)| *n).chain(planets::names()).map(str::to_owned).chain(self.saved.spins.keys().cloned()).filter(|n| !is_space(n)).collect();
         l.sort_by_key(|n| n.to_lowercase());
         l.dedup();
         l
-    }
-
-    /// Where the planets and moons are that the player calibrated, with their star system, for a map.
-    pub fn globes(&self) -> Vec<Value> {
-        let system = |n: &str| JUMP_ALT_M.iter().position(|j| j.0 == n).map_or("", |i| if i < 14 { "Stanton" } else if i < 31 { "Pyro" } else { "" });
-        self.saved.spins.iter().filter(|(_, s)| s.cx.hypot(s.cy) > LOCAL_MAX_M).map(|(n, s)| json!({ "name": n, "system": system(n), "x": s.cx, "y": s.cy })).collect()
     }
 
     /// A mark at the position of somebody who asked for support, for as long as the player is on the way.
@@ -321,8 +315,11 @@ impl Nav {
         if let Some(m) = self.apart(At { pos: a.0, t: a.1, body: na, system: "" }, At { pos: b.0, t: b.1, body: nb, system: "" }) {
             return Some((m, false));
         }
-        // From space or another planet: to the planet's middle, which this PC knows once it is calibrated.
-        let middle = |p: Pos, on: &str| if body_local(p) { self.saved.spins.get(on).map(|s| Pos { x: s.cx, y: s.cy, z: 0.0 }) } else { Some(p) };
+        // From space or another planet: to the planet's middle, a moon's too while this PC hasn't calibrated it.
+        if la.0 && lb.0 && Self::one_planet(na, nb) {
+            return None;
+        }
+        let middle = |p: Pos, on: &str| if body_local(p) { self.stands(on).map(|s| s.0) } else { Some(p) };
         Some((middle(a.0, na)?.sub(middle(b.0, nb)?).len(), true))
     }
 

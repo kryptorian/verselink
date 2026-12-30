@@ -8,6 +8,17 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.220
+  Squad command screen: star systems. Buttons over the map switch between Stanton, Pyro and Nyx. A system where somebody
+  needs support is amber with their name, and a line tells you when a new call comes from a system you aren't looking at.
+  One press goes there and shows who asked and who is nearest; pilots in other systems are marked "needs a jump".
+  VerseLink knows the system from what the caller says or types ("I need support in Pyro"), from the planet they name, or
+  from their shared position. If it doesn't know, the caller or Command picks it with one press, and the station tells all.
+  Planets: Stanton's stand at their places from the start. Pyro's and Nyx's are in the right order, but where they stand is
+  only a sketch until you calibrate them. Moons count as at their planet, so more distances can be told, marked "about".
+  Effects: a turning light, glowing star, rings around a call, moving routes, radar and voice bars. In Performance Mode, or
+  with animations off, nothing moves.
+
 New in 0.4.219
   Squad command screen: a third look, Roleplay. It leaves every location out: no map, no radar, no distances and no
   waypoints. The squad sits around Command, grouped by what they answered, with the last thing each one said. In place of
