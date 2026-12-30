@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.229
+  Squad command screen, Roleplay look without Performance Mode: the waves move smoothly while somebody speaks. The turning beam and
+  the glow of the table took as much of the graphics card as the waves themselves and could hold them up; they now make room
+  while somebody speaks, and take less the rest of the time. If the PC still can't keep up, the lighter waves take over within
+  about two seconds. Record a test says which ones you got.
+
 New in 0.4.228
   Radio speakers overlay: while nobody else is connected, it stayed on "Processing..." for about 25 seconds after you spoke to your station,
   and showed the station's answer only then. Now it says that the station heard you, and shows the answer while it is spoken.

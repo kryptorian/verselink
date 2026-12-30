@@ -44,6 +44,7 @@ pub(in crate::server) struct Page {
 struct Waves {
     n: f64,
     ms: f64,
+    light: f64,
 }
 
 fn view(app: &App) -> Value {
@@ -177,7 +178,7 @@ fn report(took: &[Load], seconds: u64, words: &str, page: Page, waits: &[(f64, f
     let _ = writeln!(t, "{words}");
     let _ = writeln!(t, "Page: {} x {}, Performance Mode {}, animations {}", page.width, page.height, if page.perf { "on" } else { "off" }, if page.still { "off" } else { "on" });
     if page.waves.ms > 500.0 {
-        let _ = writeln!(t, "Waves while somebody spoke: {:.0} pictures a second", page.waves.n * 1000.0 / page.waves.ms);
+        let _ = writeln!(t, "Waves while somebody spoke: {:.0} pictures a second, {}", page.waves.n * 1000.0 / page.waves.ms, match page.waves.light { 0.0 => "full", l if l < page.waves.n => "first full, then light", _ => "light" });
     }
     let _ = writeln!(t, "\nAll of VerseLink");
     let _ = writeln!(t, "  Processor: {}", pct(both(took.iter().filter_map(|l| l.cpu.map(|c| c.own)))));
@@ -236,8 +237,8 @@ mod tests {
             hosting: json!({ "cores": 16.0, "parts": [{ "cpu": 0.1 }, {}, { "cpu": own, "times": times, "each": 0.8, "ram": 940 }, {}] }),
             ..Default::default()
         };
-        let t = report(&[l(2.0, 3), l(10.0, 8)], 75, "Squad: none.", Page { perf: true, waves: Waves { n: 40.0, ms: 2000.0 }, ..Default::default() }, &[(0.4, 2.25)]);
-        for x in ["1:15 min", "Processor: 6.0 % on average, 10.0 % at most", "Understanding speech: 6.0 % on average, 10.0 % at most, 5 times", "Performance Mode on", "20 pictures a second", "understood after 0.4 s, spoke after 2."] {
+        let t = report(&[l(2.0, 3), l(10.0, 8)], 75, "Squad: none.", Page { perf: true, waves: Waves { n: 40.0, ms: 2000.0, light: 40.0 }, ..Default::default() }, &[(0.4, 2.25)]);
+        for x in ["1:15 min", "Processor: 6.0 % on average, 10.0 % at most", "Understanding speech: 6.0 % on average, 10.0 % at most, 5 times", "Performance Mode on", "20 pictures a second, light", "understood after 0.4 s, spoke after 2."] {
             assert!(t.contains(x), "{x}\n{t}");
         }
         let o = |on: bool| overlays(&json!({ "enabled": on, "items": [{ "w": "radio" }, { "w": "hail" }] }));

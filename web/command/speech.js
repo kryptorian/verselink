@@ -34,7 +34,13 @@ function watch() {
   const t = now(), s = heard(t).join("\n");
   for (const [n, k] of on) if (over(k, t) && !(k.end ??= t, t - k.end < 900)) on.delete(n);
   if (s !== told) { told = s; changed(); }
-  if (on.size) { timer = setTimeout(watch, 120); run(); }
+  if (on.size) {
+    // No new picture for most of a second, though the window is open: the full waves are too much right now.
+    if (document.hidden) last = t;
+    if (frame && el?.classList.contains("talking") && !document.hidden && t - last > 700 && slow < SLOW) slow = SLOW;
+    timer = setTimeout(watch, 120);
+    run();
+  }
 }
 function add(station, who, k) {
   const id = key(station, who), was = on.get(id);
@@ -62,20 +68,22 @@ export function mine(m, who) {
 export function hush() { on.clear(); watch(); }
 
 const WAVES = "scdash.command.waves.v1", LIGHT = .75;
-let slow = 0;
+/** Points for waiting on pictures. From SLOW on it stays light, until the page loads again. */
+const SLOW = 6;
+let slow = 0, last = 0;
 /** "full"; "light" in Performance Mode, or where the full picture came too slowly: fewer pictures, only the bars and the
     wave; "still" with animations off, unless the player let the waves move. */
 export function moves() {
   const c = document.documentElement.classList;
   if (c.contains("perf")) return "light";
   if (c.contains("hud-off")) return localStorage.getItem(WAVES) === "on" ? "light" : "still";
-  return slow > 12 ? "light" : "full";
+  return slow >= SLOW ? "light" : "full";
 }
 export function letMove() { localStorage.setItem(WAVES, "on"); changed(); }
 const still = () => moves() === "still";
 /** For a recorded test: how many pictures the waves got, and how long somebody spoke. */
-const shown = { n: 0, ms: 0 };
-export function pictures() { const r = { ...shown }; shown.n = shown.ms = 0; return r; }
+const shown = { n: 0, ms: 0, light: 0 };
+export function pictures() { const r = { ...shown }; shown.n = shown.ms = shown.light = 0; return r; }
 /** The drawing underneath is new: `g` tells where everything is. null: another look is shown. */
 export function place(scene, g) { el = scene; geo = g; colors = null; if (!g) stop(); else { mark(); run(); } }
 export const onChange = (f) => { changed = f; };
@@ -109,15 +117,17 @@ function step(t) {
   drawn = t;
   if (before) {
     shown.n++; shown.ms += gap;
-    if (how === "full") slow = gap > 110 ? slow + 1 : Math.max(0, slow - .5);
+    if (how === "light") shown.light++;
+    else if (slow < SLOW) slow = gap > 110 ? slow + Math.min(4, gap / 110) : Math.max(0, slow - .5);
   }
   before = t;
+  last = now();
   paint(now(), how === "light");
 }
 
 const noise = (i, n) => { const x = Math.sin(i * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); };
 function paint(t, light) {
-  const { cam, list, rem, box } = geo, c = el.querySelector(".k-voice"), q = Math.min(light ? LIGHT : 2, (devicePixelRatio || 1) * (Number(document.documentElement.style.zoom) || 1));
+  const { cam, list, rem, box } = geo, c = el.querySelector(".k-voice"), q = Math.min(light ? LIGHT : 1.25, (devicePixelRatio || 1) * (Number(document.documentElement.style.zoom) || 1));
   const w = Math.round(box[0] * q), h = Math.round(box[1] * q);
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   const g = c.getContext("2d");
