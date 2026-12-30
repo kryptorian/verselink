@@ -4,6 +4,8 @@ import { connectTelemetry } from "../common.js";
 import { isDead, mountEcg } from "../ecgtrace.js";
 import { MiniBeat } from "../minibeat.js";
 import { TrendEstimator } from "./trend.js";
+import { BodyCards, DESIGNS, isDesign } from "../bodycards.js";
+import { BodyModel } from "../bodymodel.js";
 
 const $ = (id) => document.getElementById(id);
 const GAUGES = [
@@ -18,6 +20,23 @@ const CIRC = 2 * Math.PI * R;
 const trends = Object.fromEntries(GAUGES.filter((g) => !g.temp).map((g) => [g.key, new TrendEstimator()]));
 let bpm = 0, dead = false;
 let mini = null; // Performance Mode: a small line with one moving dot instead of the long trace
+
+// All cards in the picked design; "classic" is the older look with rings and lists.
+const page = document.querySelector("main"), pick = $("design");
+let cards = null;
+function showDesign(v) {
+  if (v !== "classic" && !isDesign(v)) v = "first";
+  pick.value = v;
+  page.classList.toggle("cards", v !== "classic");
+  page.classList.toggle("first", v === "first");
+  page.classList.toggle("tubes", v === "tubes");
+  if (v === "classic") return;
+  // The heart rate has its own big line below, so only the capsules, which have one built in, move here.
+  const live = v === "tubes";
+  if (cards) cards.set({ design: v, live }); else cards = new BodyCards($("cards"), { design: v, live, flow: true, model: new BodyModel({ keep: true }) });
+}
+pick.append(...DESIGNS.map(([v, name]) => new Option(name, v)), new Option("Rings and lists (as before)", "classic"));
+pick.addEventListener("change", () => { try { localStorage.setItem("scdash.bodyPage", pick.value); } catch { /* this visit only */ } showDesign(pick.value); });
 
 function buildGauges() {
   const box = $("gauges");
@@ -90,6 +109,8 @@ function onFrame(f) {
   const v = f.actor?.vitals;
   const st = f.actor?.state;
   $("who").textContent = st?.player_name || "";
+  cards?.update(f);
+  page.classList.toggle("live", !!v);
   const alerts = [];
   for (const g of GAUGES) {
     const a = renderGauge(g, v ? g.path(v) : null);
@@ -140,6 +161,7 @@ function onFrame(f) {
 }
 
 buildGauges();
+{ let v = null; try { v = localStorage.getItem("scdash.bodyPage"); } catch { /* the usual one */ } showDesign(v); }
 if (document.documentElement.classList.contains("perf")) {
   const el = document.createElement("span");
   $("ecg").replaceWith(el);

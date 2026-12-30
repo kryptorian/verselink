@@ -7,10 +7,14 @@
 // a gauge is out of sight, there are no vitals, or Animations is Off (then: one still picture).
 // "Light" doesn't use the 3D part at all. It also stands in without a real graphics card, and while
 // a 3D style is being prepared.
-// The two "Body scan" styles are another picture (bodyscan.js) in the Vitals panel; the small gauges of
-// Pilot vitals are then the flat ones, standing still with the still one.
+// The card styles are another picture (bodycards.js) in the Vitals panel; the small gauges of Pilot vitals are
+// then the flat ones, standing still ("scanlive": moving).
+import { DESIGNS, isDesign } from "./bodycards.js";
+
 const TAU = Math.PI * 2;
-export const STYLES = [["canister", "Life-support canisters"], ["organ", "Organ holograms"], ["micro", "Under the microscope"], ["light", "Neon rings (light, for low-end PCs)"], ["scanlive", "Body scan, moving heartbeat"], ["scan", "Body scan, still (for low-end PCs)"]];
+export const STYLES = [["canister", "Life-support canisters"], ["organ", "Organ holograms"], ["micro", "Under the microscope"], ["light", "Neon rings (light, for low-end PCs)"], ["scanlive", "Cards, compact"], ["scan", "Cards, compact, always still"], ...DESIGNS.filter(([k]) => k !== "scan")];
+/** Cards with everything about your body and the air around you, instead of four gauges. */
+export const isCards = (style) => style === "scanlive" || isDesign(style);
 export const FPS = 30;
 const MAX_PX = 420; // longest side of one gauge in real pixels
 
@@ -286,13 +290,13 @@ export class VitalGauges {
     this.getState = getState;
     this.gauges = [];
     const perf = document.documentElement.classList.contains("perf"); // Performance Mode (theme.js)
-    this.style = perf ? "scan" : savedStyle();
+    this.style = perf && !isCards(savedStyle()) ? "scan" : savedStyle();
     this.motion = perf ? "still" : savedMotion();
     this.clock = 4; this.beats = 0; this.breaths = 0; // each runs on: a new heart rate never jumps
     this.last = 0; this.due = 0;
     this.cost = { ms: null, fps: 0 }; // graphics-card time for one round of all gauges
     this.times = [];
-    this.tick = (t) => { if (perf || this.style === "scan") setTimeout(() => requestAnimationFrame(this.tick), 200); else requestAnimationFrame(this.tick); this.frame(t); };
+    this.tick = (t) => { if (perf || isDesign(this.style)) setTimeout(() => requestAnimationFrame(this.tick), 200); else requestAnimationFrame(this.tick); this.frame(t); };
     requestAnimationFrame(this.tick);
   }
 
@@ -302,7 +306,7 @@ export class VitalGauges {
     try { localStorage.setItem("scdash.vitalStyle", v); } catch { /* this visit only */ }
     this.style = v;
     this.program = null; this.failed = false; this.cost.ms = null; this.due = 0;
-    if (v === "light" || v.startsWith("scan")) this.release();
+    if (v === "light" || isCards(v)) this.release();
   }
 
   setMotion(v) { try { localStorage.setItem("scdash.vitalMotion", v); } catch { /* this visit only */ } this.motion = v; this.due = 0; }
@@ -369,11 +373,11 @@ export class VitalGauges {
     this.last = now;
     const seen = this.gauges.filter((g) => g.canvas.isConnected && this.inView(g.canvas.parentElement));
     if (!seen.length) return;
-    const light = this.style === "light" || this.style.startsWith("scan") || !this.prepare();
+    const light = this.style === "light" || isCards(this.style) || !this.prepare();
     if (light) this.due = Math.max(this.due, now + 1000 / LIGHT_FPS - 9);
     this.accentRgb();
     const { bpm, live } = this.getState();
-    const still = !live || this.motion === "still" || this.style === "scan" || document.documentElement.classList.contains("hud-off");
+    const still = !live || this.motion === "still" || isDesign(this.style) || document.documentElement.classList.contains("hud-off");
     if (!still) { this.clock += dt; this.beats += (dt * bpm) / 60; this.breaths += dt * Math.min(0.5, Math.max(0.2, (bpm || 60) / 290)); }
     const jobs = [];
     for (const g of seen) {

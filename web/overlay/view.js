@@ -194,11 +194,13 @@ if (W === "stats") {
     svg.querySelector("text").textContent = v?.shields ? `${Math.round((v.shields.level ?? 0) * 100)}%` : "—";
   } });
 } else if (W === "body") {
-  // The body scan, only on foot (or always, ?seat=1): a still heartbeat, or a moving one (?live=1).
-  const { BodyScan, SAMPLE } = await import("../bodyscan.js");
+  // Your body and the air around you, only on foot (or always, ?seat=1), in one of the designs (?design=), as big as
+  // the window allows. A still heartbeat, or a moving one (?live=1).
+  const [{ BodyCards }, { SAMPLE }] = await Promise.all([import("../bodycards.js"), import("../bodymodel.js")]);
   const panel = el("div", "panel body-ov");
   root.appendChild(panel);
-  const scan = new BodyScan(panel, { fixed: true, shape: q.get("look") || "cards", live: q.get("live") === "1", calm: BOARD });
+  const scan = new BodyCards(panel, { design: q.get("design") || "scan", main: q.get("cards") === "main", live: q.get("live") === "1", still: BOARD, size: () => [Math.max(120, innerWidth - 52), Math.max(90, innerHeight - 42)], off: q.has("off") ? () => q.get("off").split(",") : () => ["rad", "tox"] });
+  addEventListener("resize", () => scan.again());
   if (q.get("preview") === "1") scan.update(SAMPLE);
   else {
     const walking = (f) => /_(ON_FOOT|EVA)$/.test(f.actor?.state?.locomotion ?? "") || !f.vehicle?.state;
@@ -748,7 +750,7 @@ function fitToSource() {
   root.style.zoom = Math.abs(s - 1) > 0.005 ? String(Math.max(0.3, s)) : "1";
 }
 const queueFit = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitToSource); } };
-const setScale = (s) => { if (s !== scale) { scale = s; queueFit(); } };
+const setScale = (s) => { if (s !== scale && (typeof CAP === "number" || CAP === undefined)) { scale = s; queueFit(); } };
 new MutationObserver(queueFit).observe(root, { childList: true, subtree: true, characterData: true });
 addEventListener("resize", queueFit);
 queueFit();

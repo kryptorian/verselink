@@ -8,6 +8,18 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.218
+  Your vitals in six new designs: What needs you first, Precision dials, Readout rows, Liquid capsules, Honeycomb and
+  Trends (the last 10 minutes of every value). All your earlier styles stay.
+  The Vitals page now shows every card about your body and the air around you, starting with What needs you first: big
+  cards with advice for whatever is low or dangerous, small ones for the rest. Pick another design at the top of the page;
+  "Rings and lists" is the earlier look.
+  The Vitals panel on the Dashboard shows the most important cards (health, heart, blood oxygen, water, food), and any
+  other card only while it needs you. With the moving gauges, a line below them says the same. Settings > Vitals has the
+  design, all cards or only these, and a switch for each card. Radiation and Intoxication start off, because the game may
+  not report them; they still appear when it reports more than 0.
+  The Body scan overlay has the same designs, and fills any size you give it.
+
 New in 0.4.217
   Body scan: the pilot figure is gone. It showed nothing that the readings beside it don't already show, and the game
   doesn't report damage to legs, torso or arms. The twelve readings now use the whole panel and are bigger. The two

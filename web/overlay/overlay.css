@@ -300,6 +300,6 @@ html.perf *:not(.talking .bar) { animation-duration: .001s !important; animation
 .hl-keys span { display: flex; align-items: center; gap: 7px; }
 .hl-keys kbd { padding: 2px 8px; border: 1px solid var(--c); color: var(--c); font: 700 14px var(--sans, inherit); }
 
-/* The body scan (bodyscan.js) */
+/* Your body and the air around you (bodycards.js) */
 body #root > .panel.body-ov { width: max-content; --bs-ok: var(--accent); --bs-good: var(--good); --bs-warn: var(--warn); --bs-bad: var(--bad); }
 body #root > .panel.body-ov[hidden] { display: none; }

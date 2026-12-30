@@ -19,10 +19,11 @@
 
   <main class="vitals">
     <section class="card vit-alerts" id="alerts-card">
-      <div class="card-head"><span class="eyebrow">Biomonitor</span><span id="who" class="chip"></span></div>
+      <div class="card-head"><span class="eyebrow">Biomonitor</span><span class="vit-head"><label class="field-inline">Design <select id="design"></select></label><a class="btn small" href="/dashboard/#settings">Choose cards</a><span id="who" class="chip"></span></span></div>
       <ul id="alerts" class="attention"></ul>
     </section>
 
+    <section class="v-cards" id="cards" aria-label="Your body and the air around you"></section>
     <section class="gauges" id="gauges"></section>
 
     <div class="vit-row">
@@ -30,7 +31,7 @@
         <div class="card-head"><span class="eyebrow">Heart rate</span><b id="bpm" class="bpm">—</b></div>
         <canvas id="ecg"></canvas>
       </section>
-      <section class="card">
+      <section class="card env-card">
         <div class="card-head"><span class="eyebrow">Environment</span></div>
         <dl class="env" id="env"></dl>
       </section>

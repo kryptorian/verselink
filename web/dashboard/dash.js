@@ -5,12 +5,13 @@ import { connectTelemetry } from "../common.js";
 import { setIconText, fillIcons } from "../icons.js";
 import { isDead, mountEcg } from "../ecgtrace.js";
 import { MiniBeat } from "../minibeat.js";
-import { VitalGauges, STYLES as VITAL_STYLES } from "../vitalgauges.js";
+import { VitalGauges, STYLES as VITAL_STYLES, isCards } from "../vitalgauges.js";
 import { severity } from "../engineering/schematic.js";
 import { ShipView, turretText } from "../ships/view.js";
 import { shipToDraw, shipPicker } from "../turret.js";
 import { TrendEstimator } from "../vitals/trend.js";
-import { BodyScan } from "../bodyscan.js";
+import { BodyCards, DESIGNS } from "../bodycards.js";
+import { BodyModel, KEYS as CARDS, MAIN as MAIN_CARDS, NAMES as CARD_NAMES, cardsOff, setCardOff } from "../bodymodel.js";
 import { ControlBoard } from "../controls.js";
 import { renderWeapons, inTurretSeat, seatText, weaponsDiag } from "../weapons.js";
 import { mountVoiceBar } from "../voicebar.js";
@@ -868,7 +869,24 @@ const themeNow = (v) => {
   $("theme-now").textContent = !v?.theme ? "" : v.foot ? "You're on foot now, so you see the theme picked under On foot." : `You're in ${v.ship} now, which has its own look.`;
 };
 window.addEventListener("scdash-shiplook", (e) => themeNow(e.detail));
-for (const [v, name] of VITAL_STYLES) $("vital-style").append(new Option(name, v));
+for (const [label, cards] of [["Cards: body and air around you", true], ["Moving gauges: HP, oxygen, food, water", false]]) {
+  const g = document.createElement("optgroup");
+  g.label = label;
+  for (const [v, name] of VITAL_STYLES) if (isCards(v) === cards) g.append(new Option(name, v));
+  $("vital-style").append(g);
+}
+$("body-page").append(...DESIGNS.map(([v, name]) => new Option(name, v)), new Option("Rings and lists (as before)", "classic"));
+$("body-page").value = localStorage.getItem("scdash.bodyPage") || "first";
+$("body-page").addEventListener("change", (e) => localStorage.setItem("scdash.bodyPage", e.target.value));
+$("body-main").value = allCards() ? "all" : "";
+$("body-main").addEventListener("change", (e) => { localStorage.setItem("scdash.bodyMain", e.target.value); showScan(); });
+for (const k of CARDS) {
+  const l = document.createElement("label"), c = document.createElement("input");
+  c.type = "checkbox"; c.checked = !cardsOff().includes(k);
+  c.addEventListener("change", () => { setCardOff(k, !c.checked); scan?.again(); });
+  l.append(c, ` ${CARD_NAMES[k]}`);
+  $("body-cards").append(l);
+}
 $("text-size").value = localStorage.getItem("scdash.textSize") || "auto";
 $("text-size").addEventListener("change", () => {
   localStorage.setItem("scdash.textSize", $("text-size").value);
@@ -1623,13 +1641,18 @@ const FACE_NAMES = { 1: ["Bubble"], 2: ["Front", "Back"], 4: ["Front", "Back", "
 
 // Vitals as moving gauges (vitalgauges.js); the Pilot vitals panel has a small set of the same.
 let gauges = null;
-// Or, as "Body scan", cards with everything about your body and the air around you (bodyscan.js).
+// Or cards about your body and the air around you, in one of seven designs (bodycards.js). Here only the most
+// important ones and what needs you, unless "All cards" is picked; the Vitals page has them all.
+const body = new BodyModel({ keep: true });
 let scan = null;
+function allCards() { return localStorage.getItem("scdash.bodyMain") === "all"; }
 function showScan() {
-  const on = gauges.style.startsWith("scan");
+  const on = isCards(gauges.style), design = gauges.style === "scanlive" ? "scan" : gauges.style;
   panelEls.vitals.classList.toggle("scan", on);
-  const live = gauges.style === "scanlive" && gauges.motion !== "still";
-  if (on) { scan ??= new BodyScan($("d-scan"), { live }); scan.setLive(live); } else scan?.setLive(false);
+  // In Performance Mode the one dot always moves, so the picture isn't dead still.
+  const live = on && (document.documentElement.classList.contains("perf") || (gauges.style !== "scan" && gauges.motion !== "still"));
+  if (on && !scan) scan = new BodyCards($("d-scan"), { design, live, main: !allCards(), model: body });
+  else scan?.set({ design: on ? design : scan.design, live, main: !allCards() });
 }
 function buildVitals() {
   gauges = new VitalGauges(() => ({ bpm: ecg.bpm, live: !panelEls.vitals.classList.contains("vitals-idle") }));
@@ -1763,7 +1786,8 @@ function setVitalsIdle(idle) {
   if (idle === panelEls.biomon.classList.contains("vitals-idle")) return;
   for (const id of ["biomon", "vitals"]) panelEls[id].classList.toggle("vitals-idle", idle);
   if (idle) {
-    scan?.update(null);
+    body.read(null);
+    if (isCards(gauges.style)) scan?.paint();
     ecg.bpm = 0; ecg.dead = false;
     mini?.set(0);
     $("d-bpm").textContent = $("d-bm-bpm").textContent = "—";
@@ -1904,7 +1928,8 @@ function onFrame(f) {
   $("d-attn").textContent = !veh ? "Sit in a seat to see the ship's systems." : attn.length ? `Needs attention: ${attn.join(", ")}` : "All systems nominal";
 
   // Vitals
-  if (gauges.style.startsWith("scan")) scan.update(f);
+  body.read(f);
+  if (isCards(gauges.style)) scan.paint();
   const v = f.actor?.vitals;
   const now = performance.now() / 1000;
   let worst = null;
@@ -1933,6 +1958,9 @@ function onFrame(f) {
     $(id).hidden = !worst;
     $(id).textContent = worst ? `▲ ${worst.text}` : "";
   }
+  // The gauges don't show the air around you, so what needs you there is said below them.
+  const around = CARDS.filter((k) => body.cards[k].needs && !MAIN_CARDS.includes(k)).map((k) => body.cards[k].act);
+  if (around.length) { $("d-v-alert").hidden = false; $("d-v-alert").textContent = `▲ ${[worst?.text, ...around].filter(Boolean).join(" · ")}`; }
   panelEls.biomon.classList.toggle("alerting", !!worst);
   // Animate only with real vitals from the game (heart rate or any gauge).
   const live = !!(v && (v.heart_rate || VITALS.some(([k]) => v[k]?.max > 0)));
@@ -2145,7 +2173,7 @@ function renderFaces(faces, names) {
 
 // Heartbeat traces (Vitals and Pilot vitals): red, beating at the game's heart rate.
 const ecg = { bpm: 0, dead: false };
-let mini = null; // Performance Mode: a small line with one moving dot instead (Vitals has it in the body scan)
+let mini = null; // Performance Mode: a small line with one moving dot instead (Vitals has it in its cards)
 let lastBeat = 0;
 function beat() {
   const now = performance.now();
@@ -2174,7 +2202,7 @@ setInterval(() => {
   if (!el.offsetParent) return;
   const { fps, ms } = gauges.cost;
   gauges.trim();
-  el.textContent = gauges.style.startsWith("scan") && scan?.live ? "Very little: one small dot moves" : gauges.failed ? "3D isn't available on this PC, so Neon rings show" : fps < 2 ? "Drawn only when a value changes" : `${fps} pictures a second${ms == null ? "" : `, ${ms.toFixed(2)} ms of graphics-card time each`}`;
+  el.textContent = isCards(gauges.style) && scan?.live ? "Very little: one small dot moves" : gauges.failed ? "3D isn't available on this PC, so Neon rings show" : fps < 2 ? "Drawn only when a value changes" : `${fps} pictures a second${ms == null ? "" : `, ${ms.toFixed(2)} ms of graphics-card time each`}`;
 }, 1000);
 setupCommand();
 mountVoiceBar($("d-vbar"), { input: $("d-cmd") });

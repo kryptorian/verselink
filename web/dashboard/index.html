@@ -54,7 +54,11 @@
         <div class="set-row" id="bg-dim-row" hidden><span class="set-text"><b>Background dim</b><small>Darkens your own background picture so text stays easy to read.</small></span><span class="set-ctl"><input type="range" id="bg-dim" min="0" max="90" step="5" aria-label="Background dim"> <label class="set-auto"><input type="checkbox" id="bg-dim-auto"> Auto</label></span></div>
       </section>
       <section class="set-group"><h2>Vitals</h2>
-        <div class="set-row"><span class="set-text"><b>Style</b><small>How HP, oxygen, food and water look. Only the picked one runs. Body scan also shows the air, temperature, radiation, pressure and gravity around you.</small></span><span class="set-ctl"><select id="vital-style" aria-label="Vitals style"></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Style</b><small>How your vitals look on the Dashboard. Only the picked one runs. Cards are the least work for your PC.</small></span><span class="set-ctl"><select id="vital-style" aria-label="Vitals style"></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Cards on the Dashboard</b><small>The most important: health, heart, blood oxygen, water and food. Any other card shows while it needs you.</small></span><span class="set-ctl"><select id="body-main" aria-label="Cards on the Dashboard"><option value="">Most important and alerts</option><option value="all">All cards</option></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Vitals page</b><small>The design of the <a href="/vitals/">Vitals page</a>, which shows every card.</small></span><span class="set-ctl"><select id="body-page" aria-label="Design of the Vitals page"></select></span></div>
+        <div class="set-row"><span class="set-text"><b>Cards</b><small>Switch off what you don't want to see. Radiation and Intoxication start off, because the game may not report them; they still show if it does and the number is above 0.</small></span></div>
+        <div class="set-checks" id="body-cards"></div>
         <div class="set-row"><span class="set-text"><b>Movement</b><small>Still is the least work for your PC.</small></span><span class="set-ctl"><select id="vital-motion" aria-label="Vitals movement"><option value="moving">Moving</option><option value="still">Still, only the level changes</option></select></span></div>
         <div class="set-row"><span class="set-text"><b>Work for this PC</b></span><span class="set-ctl"><span class="set-value" id="vital-cost">—</span></span></div>
       </section>
