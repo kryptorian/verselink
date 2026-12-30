@@ -144,7 +144,7 @@ fn own_news(app: &App, n: &News) -> bool {
 
 /// `steps`: where these words are in what the command screen shows.
 fn announce(app: &St, news: News, steps: (u64, u64)) {
-    let line = news.line(&app.radio.settings().station.name, hears(app));
+    let line = news.line(&app.radio.settings().station, hears(app));
     say(app, line, steps);
 }
 
@@ -537,7 +537,8 @@ pub(super) async fn told<F: std::future::Future<Output = String>>(app: &St, p: &
     if matches!(&*app.squad.lock().await, Squad::Member(_)) {
         return None;
     }
-    let ((id, name), me) = (who(app, p).await, app.radio.settings().station.name);
+    let ((id, name), station) = (who(app, p).await, app.radio.settings().station);
+    let me = station.name.clone();
     let (news, more, steps) = {
         let mut b = app.radio.hails.board.lock().unwrap();
         let before = b.room.last();
@@ -561,7 +562,7 @@ pub(super) async fn told<F: std::future::Future<Output = String>>(app: &St, p: &
         (news, more, steps)
     };
     spread(app, true);
-    let line = news.line(&me, true);
+    let line = news.line(&station, true);
     if !more {
         return Some((if matches!(news, News::Off { .. }) || !line.is_empty() { line } else { format!("Copy, {}.", name) }, steps));
     }

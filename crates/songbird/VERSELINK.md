@@ -6,3 +6,4 @@ from crates.io, with these changes for VerseLink. Each is marked "VerseLink" in 
 - Packets that hold only padding are left out.
 - Somebody who comes back within seconds isn't forgotten by the late clean-up.
 - A voice server on 127.0.0.1 is reached without TLS, for our tests.
+- `BUSY_NS`: how long sending and receiving took, for VerseLink's load display.

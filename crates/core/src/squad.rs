@@ -5,6 +5,7 @@
 //! The host runs a separate HTTP server (default port 8643) that serves only the squad endpoints.
 //! The dashboard itself, telemetry and game controls stay on the local-only port.
 
+use crate::hostcost::{self, Job};
 use std::{
     collections::{HashMap, VecDeque},
     net::IpAddr,
@@ -472,6 +473,16 @@ async fn h_leave(State(s): State<Shared>, headers: HeaderMap) -> Response {
     Json(json!({ "ok": true })).into_response()
 }
 
+/// What each request takes of this PC, and how much goes back and forth.
+async fn counted(r: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    use axum::body::HttpBody;
+    let sent = r.body().size_hint().lower();
+    hostcost::count(Job::Squad);
+    let a = hostcost::timed(Job::Squad, next.run(r)).await;
+    hostcost::traffic(sent + a.body().size_hint().lower());
+    a
+}
+
 impl SquadHost {
     /// Starts hosting on `port` of each picked network (port 0 picks a free one). With `ask`, the
     /// host lets each one in. `through`: our relay's address and its key, for a session without open ports.
@@ -495,7 +506,9 @@ impl SquadHost {
             .merge(Router::new().route("/squad/talk", post(h_talk)).layer(DefaultBodyLimit::max(TALK_MAX)))
             .merge(Router::new().route("/squad/picture", post(h_picture_in)).layer(DefaultBodyLimit::max(portraits::MAX)))
             .layer(axum::middleware::from_fn_with_state(Pace::default(), guard::pace))
+            .layer(axum::middleware::from_fn(counted))
             .with_state(inner.clone());
+        hostcost::begin();
         let relay = match through {
             Some((base, key)) => {
                 let w = Arc::downgrade(&inner);

@@ -70,7 +70,10 @@ impl UdpRx {
                     let mut pkt = byte_dest.take().unwrap();
                     pkt.truncate(len);
 
+                    // VerseLink: for its load display.
+                    let began = Instant::now();
                     self.process_udp_message(interconnect, pkt).await;
+                    crate::BUSY_NS.fetch_add(began.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
                 },
                 msg = self.rx.recv_async() => {
                     match msg {

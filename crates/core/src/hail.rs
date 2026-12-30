@@ -53,23 +53,24 @@ pub enum News {
 
 impl News {
     /// In the station's words. `ears`: it hears the channel, so people can answer by voice.
-    pub fn line(&self, me: &str, ears: bool) -> String {
+    pub fn line(&self, station: &crate::radio::Station, ears: bool) -> String {
+        let (me, all) = (&station.name, station.to_all());
         match self {
             Self::Over { by, test: true, .. } => format!("{by}, {me}. The test is over."),
             Self::Still { by, test: true } => format!("{by}, {me}. Your test call is still open. Answer it with your key, or on the page."),
             Self::Asked { by, words, test } => {
-                let all = if *test { "This is a test, for nobody else." } else { "All wings," };
+                let all = if *test { format!("This is a test, for nobody else. {me}.") } else { all };
                 let words = if words.is_empty() { String::new() } else if words.ends_with(['.', '!', '?']) { format!(" {words}") } else { format!(" {words}.") };
                 let how = if ears { format!(" Say \u{201c}{me}, on my way\u{201d}, or \u{201c}{me}, hold on\u{201d}.") } else { String::new() };
-                format!("{all} {me}. {by} requests support.{words} Who can respond?{how}")
+                format!("{all} {by} requests support.{words} Who can respond?{how}")
             }
-            Self::Still { by, .. } => format!("All wings, {me}. {by} still needs support. Who can respond?"),
+            Self::Still { by, .. } => format!("{all} {by} still needs support. Who can respond?"),
             Self::Coming { to, who } => format!("{to}, {me}. Your call was answered. {who} is on the way."),
             Self::Hold { to, who } => format!("{to}, {me}. {who} heard you and asks you to hold on."),
             Self::Off { to, who } => format!("{to}, {me}. {who} can't come after all."),
             Self::Nobody { to } => format!("{to}, {me}. I'm sorry, nobody can come right now."),
-            Self::Where { by, system } => format!("All wings, {me}. {by} is in {system}."),
-            Self::Over { by, helped, .. } => format!("All wings, {me}. {by} no longer needs support.{}", if *helped { " Thank you." } else { "" }),
+            Self::Where { by, system } => format!("{all} {by} is in {system}."),
+            Self::Over { by, helped, .. } => format!("{all} {by} no longer needs support.{}", if *helped { " Thank you." } else { "" }),
         }
     }
 }
@@ -459,7 +460,7 @@ mod tests {
         let mut b = Board::default();
         assert!(b.spot("a", AT, Duration::ZERO).is_err());
         let n = b.ask("a", ask("Viper", "Two fighters on me"), 1).unwrap();
-        assert_eq!(n.line("Command", false), "All wings, Command. Viper requests support. Two fighters on me. Who can respond?");
+        assert_eq!(n.line(&Default::default(), false), "All wings, this is Command: Viper requests support. Two fighters on me. Who can respond?");
         assert!(b.ask("a", ask("Viper", ""), 2).is_err());
         b.spot("a", AT, Duration::from_secs(3)).unwrap();
         assert!(b.spot("b", AT, Duration::ZERO).is_err() && b.spot("a", Pos { x: f64::NAN, ..AT }, Duration::ZERO).is_err());
@@ -582,7 +583,7 @@ mod tests {
         assert_eq!(of(&b), ["Pyro", "Stanton", ""]);
         assert!(b.whereabouts(3, "a", false, "Nyx", 0).is_err() && b.whereabouts(3, "c", false, "Terra", 0).is_err());
         let n = b.whereabouts(3, "c", false, "nyx", 0).unwrap().unwrap();
-        assert_eq!(n.line("Command", false), "All wings, Command. Echo is in Nyx.");
+        assert_eq!(n.line(&Default::default(), false), "All wings, this is Command: Echo is in Nyx.");
         assert!(b.whereabouts(3, "a", true, "Nyx", 0).unwrap().is_none());
         assert_eq!(of(&b)[2], "Nyx");
     }

@@ -5,6 +5,7 @@
 //! Runtime (onnxruntime.dll) ships next to the app. Speech is made on this PC; no text or
 //! telemetry leaves it. When the voice isn't ready the desktop app uses the Windows voices.
 
+use crate::hostcost::{self, Job};
 use std::{
     collections::VecDeque,
     path::{Path, PathBuf},
@@ -120,6 +121,7 @@ impl Voice {
             st.error = r.err();
             // Let the next speech load the new files.
             *me.engine.lock().unwrap() = None;
+            hostcost::unloaded(Job::Speak);
         });
         true
     }
@@ -171,6 +173,7 @@ impl Voice {
             return Err("Wait for the download to finish.".into());
         }
         *self.engine.lock().unwrap() = None;
+        hostcost::unloaded(Job::Speak);
         self.cache.lock().unwrap().clear();
         for f in FILES {
             let p = self.dir.join(f.name);
@@ -195,7 +198,7 @@ impl Voice {
         let mut engine = self.engine.lock().unwrap();
         if engine.is_none() {
             let rt = runtime_path().ok_or("ONNX Runtime (onnxruntime.dll) is missing next to the app.")?;
-            *engine = Some(scdash_tts::Kokoro::load(&rt, &self.dir.join(FILES[0].name), &self.dir.join(FILES[1].name)));
+            *engine = Some(hostcost::loading(Job::Speak, || scdash_tts::Kokoro::load(&rt, &self.dir.join(FILES[0].name), &self.dir.join(FILES[1].name))));
         }
         let k = match engine.as_mut().unwrap() {
             Ok(k) => k,

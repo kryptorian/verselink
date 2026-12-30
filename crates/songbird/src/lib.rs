@@ -79,6 +79,9 @@
     clippy::doc_markdown,
 )]
 
+/// VerseLink: nanoseconds that sending and receiving voice took on this PC, for its load display.
+pub static BUSY_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 mod config;
 pub mod constants;
 #[cfg(feature = "driver")]

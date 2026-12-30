@@ -2,7 +2,7 @@
 // to whom, and where those are who chose to share it. Three looks: two show where, the third, Roleplay, leaves every location out. What it shows comes
 // from what players typed, picked or said, never from the game.
 import { ask } from "/dialog.js";
-import { sample, sampleLoad } from "./sample.js";
+import { sample, sampleLoad, sampleLoads } from "./sample.js";
 import { deck, bridge, radar, show } from "./map.js";
 import { voices } from "./voices.js";
 import * as speech from "./speech.js";
@@ -230,18 +230,57 @@ function renderSay(c, rows) {
   to.value = v.pilots.some((p) => p.id === was) ? was : "";
 }
 
+const share = (n) => n == null ? "…" : n === 0 ? "0 %" : n < .05 ? "<0.1 %" : `${n < 10 ? n.toFixed(1) : Math.round(n)} %`;
+const gb = (m) => m >= 1000 ? `${(m / 1024).toFixed(1)} GB` : `${Math.round(m)} MB`;
+const amount = (b) => b < 1e3 ? `${Math.round(b)} B` : b < 1e6 ? `${(b / 1e3).toFixed(1)} KB` : `${(b / 1e6).toFixed(1)} MB`;
+const lasting = (s) => s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+/** What hosting works in percent of the processor, all its jobs together. */
+const hostCpu = (l) => l.hosting?.parts.some((p) => p.cpu == null) ? null : l.hosting?.parts.reduce((a, p) => a + p.cpu, 0) ?? null;
+/** The last minutes of VerseLink and of hosting alone, as one small picture. */
+function curve() {
+  const l = loads.filter((x) => x.cpu), W = 600, H = 70, top = Math.max(1, ...l.map((x) => x.cpu.own)) * 1.1;
+  if (l.length < 3) return h("p", { class: "nothing" }, "The curve starts after some seconds.");
+  const line = (f) => l.map((x, i) => `${i ? "L" : "M"}${(i / (l.length - 1) * W).toFixed(1)} ${(H - Math.max(0, f(x) ?? 0) / top * (H - 3) - 1).toFixed(1)}`).join("");
+  const e = h("figure", { class: "lo-curve" });
+  e.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Processor use over time"><path class="all" d="${line((x) => x.cpu.own)}"/><path class="host" d="${line(hostCpu)}"/></svg><figcaption><span class="host">Hosting</span><span class="all">All of VerseLink</span><small>Processor, last ${lasting(Math.round((l.at(-1).at - l[0].at) / 1000))}, top of the picture ${top.toFixed(1)} %</small></figcaption>`;
+  return e;
+}
+const PARTS = {
+  squad: ["Squad line", (p) => `${v.pilots.filter((x) => x.app && !x.host).length} connected, ${p.times} requests answered`],
+  bot: ["Discord bot", (p) => p.avg ? "Sends and receives the voice channel" : "Off"],
+  listen: ["Understanding speech", (p) => p.times ? `${p.times} ${p.times === 1 ? "message" : "messages"}, ${p.each.toFixed(1)} s of processor time each` : "Nothing to understand yet"],
+  speak: ["Station's voice", (p) => p.times ? `${p.times} ${p.times === 1 ? "line" : "lines"}, ${p.each.toFixed(1)} s of processor time each` : "Nothing said yet"],
+};
+const PROGRAMS = { main: ["VerseLink itself", "Game data, squad, voice and speech"], window: ["Window and overlays", "Draws the pages. Performance Mode makes this smaller"], ai: ["Local AI engine", "For your copilot and the station's wording. Hosting works without it, and you can turn it off on the Copilot page"], other: ["Helpers", "Small programs that VerseLink started"] };
 function renderLoad() {
   $("load-chip").hidden = v?.role !== "host";
   if (!load || v?.role !== "host") { $("load-chip").textContent = "This PC"; return; }
-  const pct = (p) => p && [p.rest, p.own, `${Math.round(p.own)} %`], mb = (p, all, t) => p && [p.rest / all * 100, p.own / all * 100, t];
-  const gb = (m) => m >= 1000 ? `${(m / 1024).toFixed(1)} GB` : `${Math.round(m)} MB`;
-  const all = load.vram ? Math.max(load.vram.own + load.vram.rest, 1) : 1;
-  const rows = [["Processor", pct(load.cpu)], ["Memory", load.ramTotal ? mb(load.ram, load.ramTotal, gb(load.ram.own)) : null], ["Graphics card", pct(load.gpu)], ["Graphics memory", load.vram ? mb(load.vram, all, gb(load.vram.own)) : null]];
-  $("load-chip").replaceChildren("VerseLink here ", h("b", {}, load.cpu ? `${Math.round(load.cpu.own)} %` : "…"), h("b", {}, gb(load.ram.own)));
-  $("load").replaceChildren(...rows.map(([n, r]) => {
-    const [rest, own, t] = r ?? [0, 0, load.cpu ? "not known" : "measuring"], e = h("div", { class: "lo" }, h("span", {}, n), h("span", { class: "lo-bar" }, h("i", { style: `width:${Math.min(100, rest)}%` }), h("i", { class: "own", style: `width:${r ? Math.max(own, 1) : 0}%` })), h("b", {}, t));
-    return e;
-  }), h("p", { class: "nothing" }, `The bright part is VerseLink, the rest is everything else, mostly the game.${load.relay ? ` Relay: ${load.relay.connected ? "connected" : "not connected"}${loadBefore?.relay ? `, ${Math.max(0, load.relay.messages - loadBefore.relay.messages)} messages in the last minute` : ""}.` : ""}`));
+  const all = load.vram ? Math.max(load.vram.own + load.vram.rest, 1) : 1, o = load.hosting, host = hostCpu(load), th = (...t) => h("div", { class: "lo-r lo-th" }, ...t.map((x) => h("span", {}, x)));
+  $("load-chip").replaceChildren("Hosting ", h("b", {}, share(host)), " VerseLink ", h("b", {}, load.cpu ? share(load.cpu.own) : "…"), h("b", {}, gb(load.ram.own)));
+  if (!$("load-d").open) return;
+  const was = $("load").scrollTop, row = (n, small, ...c) => h("div", { class: "lo-r" }, h("span", {}, h("b", {}, n), h("small", {}, small)), ...c.map((x) => h("span", { class: "n" }, x)));
+  const peak = Math.max(0, ...loads.map(hostCpu)), avg = o?.parts.reduce((a, p) => a + p.avg, 0) ?? 0, held = o?.parts.reduce((a, p) => a + p.ram, 0) ?? 0;
+  const out = [];
+  if (o) out.push(
+    h("div", { class: "lo-big" }, ...[["Processor now", share(host)], ["Average", share(avg)], ["Highest seen", share(peak)], ["Memory", held ? gb(held) : "very little"], ["Internet", o.perSecond == null ? "…" : `${amount(o.perSecond)}/s`]].map(([t, n]) => h("div", {}, h("small", {}, t), h("b", {}, n)))),
+    curve(),
+    th("What hosting does", "Now", "Average", "Memory"),
+    ...o.parts.map((p) => row(PARTS[p.id][0], PARTS[p.id][1](p), share(p.cpu), share(p.avg), p.ram ? gb(p.ram) : "")),
+    h("p", { class: "nothing" }, `Hosting for ${lasting(o.seconds)}. Percent of your whole processor with its ${o.cores} threads. The speech and voice models stay in memory for your copilot too, so that part may be there without hosting. Hosting uses no graphics card.`));
+  const r = load.relay;
+  if (r) {
+    const min = loadBefore?.relay ? Math.max(0, r.messages - loadBefore.relay.messages) : null;
+    out.push(h("p", { class: "nothing" }, r.connected ? `Relay: connected, ${amount(r.bytes)} so far${min == null ? "" : `, ${min} messages in the last minute. An hour like this takes ${(min * 60 / 20 / 1000).toFixed(min ? 2 : 0)} % of what Cloudflare gives free each day`}.` : "Relay: not connected."));
+  }
+  if (load.programs?.length) out.push(h("h3", {}, "All of VerseLink, by program"), th("Program", "Processor", "Memory", "Graphics card"),
+    ...load.programs.map((p) => row(...PROGRAMS[p.id], share(p.cpu), gb(p.ram), p.gpu == null ? "not known" : `${share(p.gpu)}, ${gb(p.vram)}`)));
+  const pct = (p) => p && [p.rest, p.own, `${share(p.own)} of ${Math.round(p.own + p.rest)} % in use`], mb = (p, all) => p && [p.rest / all * 100, p.own / all * 100, `${gb(p.own)} of ${gb(p.own + p.rest)} in use`];
+  out.push(h("h3", {}, "Next to the game and everything else"), ...[["Processor", pct(load.cpu)], ["Memory", load.ramTotal ? mb(load.ram, load.ramTotal) : null], ["Graphics card", pct(load.gpu)], ["Graphics memory", load.vram ? mb(load.vram, all) : null]].map(([n, r]) => {
+    const [rest, own, t] = r ?? [0, 0, load.cpu ? "not known" : "measuring"];
+    return h("div", { class: "lo" }, h("span", {}, n), h("span", { class: "lo-bar" }, h("i", { style: `width:${Math.min(100, rest)}%` }), h("i", { class: "own", style: `width:${r ? Math.max(own, .6) : 0}%` })), h("b", {}, t));
+  }), h("p", { class: "nothing" }, h("span", { class: "own" }, "Amber is VerseLink"), ", blue is everything else, mostly the game."));
+  $("load").replaceChildren(...out);
+  $("load").scrollTop = was;
 }
 
 function renderShare() {
@@ -272,7 +311,7 @@ function render() {
   if (sys && !v.pilots.some((p) => p.share?.system === sys) && !v.systems.includes(sys)) sys = "";
   const calls = v.calls, c = chosen();
   $("calls").replaceChildren(...calls.map((x) => { const n = x.answers.filter((a) => a.what === "coming").length; return h("button", { type: "button", "aria-pressed": String(x === c), class: x.done ? "over" : "", onclick: () => { call = x.id; sys = ""; render(); } }, h("b", {}, x.name), !talk() && inSystem(x) ? ` ${inSystem(x)},` : "", ` ${x.done ? "over" : n ? `${n} on the way` : "asking"}`); }),
-    ...(demo ? [h("button", { type: "button", class: "leave-demo", onclick: () => { demo = false; speech.example(false); load = null; sys = ""; heardOf = null; start(); } }, "Leave the example")] : []));
+    ...(demo ? [h("button", { type: "button", class: "leave-demo", onclick: () => { demo = false; speech.example(false); load = null; loads.length = 0; sys = ""; heardOf = null; start(); } }, "Leave the example")] : []));
   // One call needs no buttons to choose from.
   $("calls").classList.toggle("one", calls.length < 2);
   const rows = ranked(c);
@@ -414,10 +453,10 @@ document.addEventListener("fullscreenchange", () => { refit(); $("full").textCon
 const tab = (t) => { $("cmd").dataset.tab = t; for (const b of document.querySelectorAll(".k-tabs button")) b.setAttribute("aria-pressed", String(b.dataset.tab === t)); };
 for (const b of document.querySelectorAll(".k-tabs button")) b.onclick = () => tab(b.dataset.tab);
 tab("call");
-$("load-chip").onclick = () => { renderLoad(); $("load-d").showModal(); };
+$("load-chip").onclick = () => { $("load-d").showModal(); renderLoad(); };
 $("load-no").onclick = () => $("load-d").close();
 
-function example() { demo = true; v = sample(); load = sampleLoad; loadBefore = null; call = 1; sys = ""; note("An example squad. Nothing here is real."); render(); speech.example(true); }
+function example() { demo = true; v = sample(); load = sampleLoad; loadBefore = null; loads.length = 0; loads.push(...sampleLoads()); call = 1; sys = ""; note("An example squad. Nothing here is real."); render(); speech.example(true); }
 async function start() { if (demo) return; try { const n = await api(); if (!demo) { v = n; render(); } } catch { /* restarting */ } }
 /** Only while somebody looks, and only on the host's PC. */
 const loads = [];
@@ -425,9 +464,11 @@ async function measure() {
   if (demo || document.hidden || v?.role !== "host") return;
   try {
     load = await api("/load");
+    load.at = Date.now();
     loads.push(load);
-    if (loads.length > 13) loads.shift();
-    loadBefore = loads.length > 12 ? loads[0] : null;
+    if (loads.length > 121) loads.shift();
+    // About a minute ago, for what the relay carried since.
+    loadBefore = loads.findLast((l) => load.at - l.at >= 57_000 && load.at - l.at < 75_000) ?? null;
     renderLoad();
   } catch { /* the session ended */ }
 }

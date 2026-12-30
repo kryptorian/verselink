@@ -6,6 +6,7 @@
 //!
 //! Inside, a member's requests are the same as over the squad port and are answered by the same code.
 
+use crate::hostcost::{self, Job};
 use std::{
     collections::HashMap,
     sync::{
@@ -132,7 +133,8 @@ async fn connect(base: &str, path: &str, headers: &[(&'static str, String)]) -> 
 }
 
 /// Sends what comes through the channel, with pings between.
-fn writer(mut out: futures_util::stream::SplitSink<Ws, Message>, mut rx: mpsc::Receiver<Message>) -> JoinHandle<()> {
+/// `count`: the host's line, which counts what it sends too.
+fn writer(mut out: futures_util::stream::SplitSink<Ws, Message>, mut rx: mpsc::Receiver<Message>, count: Option<Arc<HostSide>>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut ping = tokio::time::interval(PING);
         loop {
@@ -140,6 +142,11 @@ fn writer(mut out: futures_util::stream::SplitSink<Ws, Message>, mut rx: mpsc::R
                 m = rx.recv() => match m { Some(m) => m, None => break },
                 _ = ping.tick() => Message::text("ping"),
             };
+            if let (Some(h), Message::Binary(b)) = (&count, &m) {
+                let mut l = h.line.lock().unwrap();
+                l.messages += 1;
+                l.bytes += b.len() as u64;
+            }
             if out.send(m).await.is_err() {
                 return;
             }
@@ -323,11 +330,11 @@ impl HostSide {
             return Err(());
         }
         let (app, who, running, tx) = (self.app.clone(), m.who.clone(), m.running.clone(), tx.clone());
-        tokio::spawn(async move {
+        tokio::spawn(hostcost::timed(Job::Squad, async move {
             let (status, body) = answer(app, who, whole).await;
             let _ = sealed.send(id, &with_head(&json!({ "status": status }), &body), |b| to_member(n, DATA, &b), &tx).await;
             running.fetch_sub(1, Relaxed);
-        });
+        }));
         Ok(())
     }
 
@@ -363,7 +370,7 @@ impl HostSide {
     async fn serve(self: &Arc<Self>, ws: Ws) {
         let (out, mut input) = ws.split();
         let (tx, rx) = mpsc::channel(64);
-        let w = writer(out, rx);
+        let w = writer(out, rx, Some(self.clone()));
         let mut members: HashMap<u32, Member> = HashMap::new();
         while let Ok(Some(Ok(m))) = tokio::time::timeout(SILENT, input.next()).await {
             let b = match m {
@@ -439,7 +446,7 @@ impl RelayHost {
             line: Mutex::new(Line { connected: true, ..Default::default() }),
         });
         let first = side.join().await.map_err(|(_, e)| e)?;
-        Ok(Self { task: tokio::spawn(side.clone().run(first)), side })
+        Ok(Self { task: tokio::spawn(hostcost::timed(Job::Squad, side.clone().run(first))), side })
     }
 
     pub fn invite(&self, code: &str) -> Invite {
@@ -569,7 +576,7 @@ impl RelayMember {
                 pending.lock().unwrap().clear();
             }
         });
-        Ok(Conn { sealed, tasks: [writer(out, rx), reader], tx, pending, alive })
+        Ok(Conn { sealed, tasks: [writer(out, rx, None), reader], tx, pending, alive })
     }
 
     pub fn is_in(&self, token: &str) {

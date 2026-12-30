@@ -232,6 +232,8 @@ impl Live {
         let end_of_work = pre_pkt_time;
 
         if let Some(start_of_work) = self.start_of_work {
+            // VerseLink: for its load display.
+            crate::BUSY_NS.fetch_add((end_of_work - start_of_work).as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
             let ns_cost = self.stats.store_compute_cost(end_of_work - start_of_work);
 
             if self.config.move_expensive_tasks

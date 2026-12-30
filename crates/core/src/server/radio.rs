@@ -308,9 +308,11 @@ async fn plain_sound(app: &St, c: &Sent) -> Result<Sound, String> {
     }
     let (voice, c) = (app.voice.clone(), c.clone());
     tokio::task::spawn_blocking(move || {
-        let wav = voice.render(&c.text, &c.voice, c.speed)?;
-        let (s, rate) = crate::radio::samples(&wav);
-        Ok((if c.effect { crate::radiofx::radio_sound(&s, rate, &c.fx) } else { s }, rate))
+        crate::hostcost::work(crate::hostcost::Job::Speak, || {
+            let wav = voice.render(&c.text, &c.voice, c.speed)?;
+            let (s, rate) = crate::radio::samples(&wav);
+            Ok((if c.effect { crate::radiofx::radio_sound(&s, rate, &c.fx) } else { s }, rate))
+        })
     })
     .await
     .map_err(|_| "The voice stopped.".to_owned())?
@@ -659,12 +661,12 @@ async fn voice_fx(sound: Vec<f32>, c: &Sent) -> Vec<f32> {
     tokio::task::spawn_blocking(move || crate::radiofx::radio_sound(&sound, TALK_RATE, &fx)).await.unwrap_or_default()
 }
 
-/// Tells the page and the player's own overlay what becomes of their voice. Nobody else sees it.
 /// How high a voice wave stands for this loudness, from 0 to 1.
 fn height(rms: f32) -> f64 {
     ((rms / 0.12).sqrt().min(1.0) as f64 * 100.0).round() / 100.0
 }
 
+/// Tells the page and the player's own overlay what becomes of their voice. Nobody else sees it.
 fn talking(app: &App, mut v: Value) {
     let s = app.radio.settings();
     v["who"] = json!(s.callsign);
@@ -891,7 +893,7 @@ async fn view(app: &St) -> Value {
     };
     let ptt = app.ptt.lock().unwrap()["method"].clone();
     json!({
-        "settings": s, "examples": examples, "answers": answers, "ears": *app.radio.ears.lock().unwrap(), "hearing": listening::hearing(app), "earsNeed": listening::missing(app), "recogniser": app.listen.active().map(|m| m.id), "mic": *app.radio.mic.lock().unwrap(), "talking": *app.radio.talking.lock().unwrap(), "kinds": kinds, "characters": characters,
+        "settings": s, "toAll": s.station.to_all(), "examples": examples, "answers": answers, "ears": *app.radio.ears.lock().unwrap(), "hearing": listening::hearing(app), "earsNeed": listening::missing(app), "recogniser": app.listen.active().map(|m| m.id), "mic": *app.radio.mic.lock().unwrap(), "talking": *app.radio.talking.lock().unwrap(), "kinds": kinds, "characters": characters,
         "voices": crate::voice::VOICES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
         "voiceReady": voices(app), "engine": *app.radio.engine.lock().unwrap(), "ai": roleplay::ai_ready(app), "writing": app.radio.writing.load(Ordering::SeqCst),
         "hails": hails::view(app), "canHail": hails::can(app).await, "mates": faces::mates(app), "bot": bot, "hasKey": has_key, "keeps": crate::secret::available(),
@@ -1639,14 +1641,14 @@ mod tests {
         // The squadmate by their name in Discord.
         assert_eq!(says("viper_99", "on my way").await.unwrap(), "Eagle One, Command. Your call was answered. Viper is on the way.");
         until("it isn't the squadmate who comes", || hail(&mate)["my"] == "coming").await;
-        assert_eq!(says("Eagle One", "I don't need support any more").await.unwrap(), "All wings, Command. Eagle One no longer needs support. Thank you.");
+        assert_eq!(says("Eagle One", "I don't need support any more").await.unwrap(), "All wings, this is Command: Eagle One no longer needs support. Thank you.");
         // Under a name that nobody told the station: offered, until the player says that it is them.
         *host.app.radio.hails.board.lock().unwrap() = Default::default();
         says("rookie", "I need support").await.unwrap();
         assert!(hail(&host)["mine"] == false && hail(&host)["voice"] == true);
         assert_eq!(ask(&a, json!({ "do": "me", "id": hail(&host)["id"] })).await.0, 200);
         assert!(hail(&host)["mine"] == true && hail(&host)["name"] == "Eagle One" && host.app.radio.settings().discord_name == "rookie");
-        assert_eq!(says("Rookie", "cancel my call").await.unwrap(), "All wings, Command. Eagle One no longer needs support.");
+        assert_eq!(says("Rookie", "cancel my call").await.unwrap(), "All wings, this is Command: Eagle One no longer needs support.");
         // A squadmate's test stays with them.
         *host.app.radio.hails.board.lock().unwrap() = Default::default();
         assert_eq!(ask(&b, json!({ "do": "test", "on": true })).await.0, 200);
@@ -1803,7 +1805,7 @@ mod tests {
         }
         let seen: Vec<String> = host.app.radio.seen.lock().unwrap().iter().rev().map(|n| n["text"].as_str().unwrap().to_owned()).collect();
         assert_eq!(seen.len(), 2, "{seen:?}");
-        assert!(seen[0].starts_with("Talon two, Command.") && seen[1].starts_with("All wings, Command. Talon two requests support."), "{seen:?}");
+        assert!(seen[0].starts_with("Talon two, Command.") && seen[1].starts_with("All wings, this is Command: Talon two requests support."), "{seen:?}");
         // Until the station has finished.
         drop(host.app.radio.turn.lock().await);
         let loud = f.seen.lock().unwrap().sound.iter().filter(|x| x.abs() > 0.05).count();
@@ -1875,7 +1877,7 @@ mod tests {
         wait("relay", 1, 60).await;
         println!("{:?} after {:?}", seen("relay"), t.elapsed());
         let r = seen("relay")[0].clone();
-        assert!(r.starts_with("All wings, Command. ") && r.contains("Falcon Two") && r.contains("hold position"), "{r}");
+        assert!(r.starts_with("All wings, this is Command: ") && r.contains("Falcon Two") && r.contains("hold position"), "{r}");
         // Talk among themselves is none of its business.
         speak(5002, "bf_emma", "I don't think he is in command of anything.").await;
         speak(5002, "bf_emma", "Did you see that game last night? It was crazy.").await;
@@ -1924,14 +1926,14 @@ mod tests {
         speak(5004, "am_puck", "Command, I need support at the jump point, my engines are dead.").await;
         wait("relay", 4, 40).await;
         println!("{:?}", seen("relay")[0]);
-        assert!(seen("relay")[0].starts_with("All wings, Command. ") && seen("relay")[0].contains("Marcus") && seen("relay")[0].contains("Who can respond?"));
+        assert!(seen("relay")[0].starts_with("All wings, this is Command: ") && seen("relay")[0].contains("Marcus") && seen("relay")[0].contains("Who can respond?"));
         assert!(hails::view(&host.app)["hails"][0]["name"] == "Marcus" && hails::view(&host.app)["hails"][0]["words"] == "");
         speak(5001, "am_michael", "Command, I'm on my way.").await;
         wait("relay", 5, 40).await;
         assert_eq!(seen("relay")[0], "Marcus, Command. Your call was answered. Falcon Two is on the way.");
         speak(5004, "am_puck", "Command, I don't need support any more.").await;
         wait("relay", 6, 40).await;
-        assert_eq!(seen("relay")[0], "All wings, Command. Marcus no longer needs support. Thank you.");
+        assert_eq!(seen("relay")[0], "All wings, this is Command: Marcus no longer needs support. Thank you.");
         std::fs::write("/tmp/radio-relay.wav", scdash_tts::wav(&f.seen.lock().unwrap().sound, 48_000)).unwrap();
         assert_eq!(f.seen.lock().unwrap().sent.iter().find(|v| v["op"] == 4).unwrap()["d"]["self_deaf"], false);
         send(format!("{a}/api/radio/leave"), json!({})).await;

@@ -440,6 +440,7 @@ function render() {
   $("st-chip").className = "chip safe";
   if (here !== $("st-name")) $("st-name").value = s.station.name;
   $("st-role").value = s.station.role;
+  $("st-all").textContent = `To everybody it opens with “${v.toAll ?? ""} …”`;
   fill($("st-voice"), v.voices, s.station.voice);
   renderPicture();
   renderMic();

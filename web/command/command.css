@@ -240,8 +240,24 @@ html:not(.perf, .hud-off, .hud-still) .k-scene.jump { animation: fx-jump .7s eas
 [data-fit="small"] .k-say button { flex: 1 1 30%; min-height: 40px; padding: .3rem .4rem !important; }
 
 /* ---------------------------------------------------------------- the boxes */
-#load { margin: 14px 0; }
-.lo { display: grid; grid-template-columns: 130px 1fr 80px; gap: 10px; align-items: center; margin-top: 9px; }
+dialog.card.load-d { width: min(860px, calc(100vw - 24px)); max-width: none; }
+#load { margin: 14px 0; max-height: min(68vh, 900px); overflow-y: auto; scrollbar-gutter: stable; }
+#load h3 { margin: 24px 0 4px; }
+.lo-big { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; }
+.lo-big small { display: block; font-size: 14px; color: var(--muted); }
+.lo-big b { font-size: 25px; font-weight: 600; color: var(--amber); white-space: nowrap; }
+.lo-curve { margin: 14px 0 18px; }
+.lo-curve svg { display: block; width: 100%; height: 70px; background: rgba(111, 230, 255, .06); border-bottom: 1px solid #2f7f99; }
+.lo-curve path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.lo-curve path.all { stroke: #49a6c4; } .lo-curve path.host { stroke: var(--amber); }
+.lo-curve figcaption { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 5px; font-size: 14px; }
+.lo-curve .all { color: #6fc3de; } .lo-curve span.host, #load .own { color: var(--amber); } .lo-curve small { margin-left: auto; font-size: inherit; color: var(--muted); }
+.lo-r { display: grid; grid-template-columns: minmax(0, 1fr) 100px 100px 130px; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(111, 230, 255, .14); }
+.lo-r small { display: block; font-size: 14px; color: var(--muted); }
+.lo-r .n, .lo-th span + span { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lo-th { border: 0; font-size: 14px; color: var(--muted); }
+@media (max-width: 620px) { .lo-r .n { white-space: normal; } .lo-r { grid-template-columns: minmax(0, 1fr) 62px 62px 74px; gap: 6px; font-size: 14px; } .lo-big { grid-template-columns: 1fr 1fr; } }
+.lo { display: grid; grid-template-columns: 130px 1fr minmax(90px, 210px); gap: 10px; align-items: center; margin-top: 9px; }
 .lo b { text-align: right; color: var(--amber); white-space: nowrap; }
 .lo-bar { height: 10px; display: flex; gap: 1px; background: rgba(111, 230, 255, .12); overflow: hidden; }
 .lo-bar i { background: #2f7f99; }

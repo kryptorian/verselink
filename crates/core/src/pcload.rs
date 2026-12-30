@@ -31,6 +31,37 @@ pub struct Load {
     pub gpu: Option<Part>,
     /// MB.
     pub vram: Option<Part>,
+    /// VerseLink's own programs, one by one.
+    pub programs: Vec<Program>,
+    pub hosting: serde_json::Value,
+}
+
+/// One of VerseLink's programs, or several of a kind together.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+pub struct Program {
+    /// main, window, ai or other.
+    pub id: &'static str,
+    /// Percent of the whole processor, MB, percent of the graphics card's busiest part, MB.
+    pub cpu: Option<f64>,
+    pub ram: f64,
+    pub gpu: Option<f64>,
+    pub vram: Option<f64>,
+}
+
+/// This program's seconds of work so far, and its MB.
+pub fn myself() -> Option<(f64, f64)> {
+    os::process(std::process::id())
+}
+
+/// Which of VerseLink's programs this is, by its file name.
+fn kind(pid: u32, name: &str) -> &'static str {
+    let n = name.to_lowercase();
+    match () {
+        _ if pid == std::process::id() => "main",
+        _ if n.contains("webview") || n.contains("webkit") => "window",
+        _ if n.starts_with("llama") => "ai",
+        _ => "other",
+    }
 }
 
 /// Seconds the processor worked since the start, all cores together: this program's, everybody's, and what there was.
@@ -41,18 +72,19 @@ struct Work {
 }
 
 pub struct Meter {
+    hosting: crate::hostcost::Watch,
     last: Option<Work>,
     cores: f64,
     gpu: Option<os::Gpu>,
 }
 
 /// This program and all that it started, from (id, the one that started it).
-fn family(all: &[(u32, u32)], me: u32) -> Vec<u32> {
+fn family(all: &[(u32, u32, String)], me: u32) -> Vec<u32> {
     let mut out = vec![me];
     let mut i = 0;
     while i < out.len() {
         let p = out[i];
-        for (id, parent) in all {
+        for (id, parent, _) in all {
             if *parent == p && !out.contains(id) {
                 out.push(*id);
             }
@@ -62,8 +94,8 @@ fn family(all: &[(u32, u32)], me: u32) -> Vec<u32> {
     out
 }
 
-/// (this program's, everybody's) use of the busiest part of the card. `rows`: which program, which part, percent.
-fn busiest(rows: &[(u32, String, f64)], own: &[u32]) -> Part {
+/// (this program's, everybody's) use of the busiest part of the card, and which that is. `rows`: which program, which part, percent.
+fn busiest(rows: &[(u32, String, f64)], own: &[u32]) -> (Part, String) {
     let mut parts: HashMap<&str, (f64, f64)> = HashMap::new();
     for (pid, part, v) in rows {
         let e = parts.entry(part).or_default();
@@ -72,8 +104,8 @@ fn busiest(rows: &[(u32, String, f64)], own: &[u32]) -> Part {
             e.0 += v;
         }
     }
-    let (own, all) = parts.into_values().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or_default();
-    Part::of(own.min(100.0), all.min(100.0))
+    let (part, (own, all)) = parts.into_iter().max_by(|a, b| a.1 .1.total_cmp(&b.1 .1)).unwrap_or_default();
+    (Part::of(own.min(100.0), all.min(100.0)), part.to_owned())
 }
 
 impl Default for Meter {
@@ -84,11 +116,12 @@ impl Default for Meter {
 
 impl Meter {
     pub fn new() -> Self {
-        Self { last: None, cores: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64, gpu: os::Gpu::open() }
+        Self { hosting: Default::default(), last: None, cores: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64, gpu: os::Gpu::open() }
     }
 
     pub fn read(&mut self) -> Load {
-        let own = family(&os::parents(), std::process::id());
+        let all = os::parents();
+        let own = family(&all, std::process::id());
         let used: HashMap<u32, (f64, f64)> = own.iter().filter_map(|p| Some((*p, os::process(*p)?))).collect();
         let now = Work { at: Instant::now(), own: used.iter().map(|(p, u)| (*p, u.0)).collect(), busy: os::busy() };
         let cpu = self.last.as_ref().map(|l| {
@@ -97,12 +130,30 @@ impl Meter {
             Part::of((mine / there * 100.0).min(100.0), ((now.busy - l.busy) / there * 100.0).min(100.0))
         });
         let (total, free) = os::memory();
-        let (gpu, vram) = self.gpu.as_mut().map(|g| g.read()).map_or((None, None), |(busy, mem)| {
-            let mine: f64 = mem.iter().filter(|m| own.contains(&m.0)).map(|m| m.1).sum();
-            (Some(busiest(&busy, &own)), Some(Part::of(mine, mem.iter().map(|m| m.1).sum())))
-        });
+        let card = self.gpu.as_mut().map(|g| g.read());
+        let top = card.as_ref().map(|c| busiest(&c.0, &own));
+        let mut programs: Vec<Program> = Vec::new();
+        for p in &own {
+            let id = kind(*p, all.iter().find(|a| a.0 == *p).map_or("", |a| a.2.as_str()));
+            let at = programs.iter().position(|q| q.id == id).unwrap_or_else(|| {
+                programs.push(Program { id, cpu: self.last.as_ref().map(|_| 0.0), gpu: card.as_ref().map(|_| 0.0), vram: card.as_ref().map(|_| 0.0), ..Default::default() });
+                programs.len() - 1
+            });
+            let q = &mut programs[at];
+            q.ram += used.get(p).map_or(0.0, |u| u.1);
+            if let (Some(l), Some(c)) = (&self.last, &mut q.cpu) {
+                let there = ((now.at - l.at).as_secs_f64() * self.cores).max(1e-6);
+                *c += now.own.get(p).zip(l.own.get(p)).map_or(0.0, |(a, b)| (a - b).max(0.0) / there * 100.0);
+            }
+            if let (Some((busy, mem)), Some((_, part))) = (&card, &top) {
+                q.gpu = q.gpu.map(|g| g + busy.iter().filter(|r| r.0 == *p && r.1 == *part).map(|r| r.2).sum::<f64>());
+                q.vram = q.vram.map(|g| g + mem.iter().filter(|r| r.0 == *p).map(|r| r.1).sum::<f64>());
+            }
+        }
+        let gpu = top.map(|t| t.0);
+        let vram = card.as_ref().map(|(_, mem)| Part::of(mem.iter().filter(|m| own.contains(&m.0)).map(|m| m.1).sum(), mem.iter().map(|m| m.1).sum()));
         self.last = Some(now);
-        Load { cpu, ram: Part::of(used.values().map(|u| u.1).sum(), total - free), ram_total: total, gpu, vram }
+        Load { cpu, ram: Part::of(used.values().map(|u| u.1).sum(), total - free), ram_total: total, gpu, vram, programs, hosting: self.hosting.read(self.cores) }
     }
 }
 
@@ -126,14 +177,15 @@ mod os {
         (((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64) as f64 / 1e7
     }
 
-    pub fn parents() -> Vec<(u32, u32)> {
+    pub fn parents() -> Vec<(u32, u32, String)> {
         let mut v = Vec::new();
         unsafe {
             let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return v };
             let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
             if Process32FirstW(snap, &mut e).is_ok() {
                 loop {
-                    v.push((e.th32ProcessID, e.th32ParentProcessID));
+                    let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+                    v.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..n])));
                     if Process32NextW(snap, &mut e).is_err() {
                         break;
                     }
@@ -236,10 +288,10 @@ mod os {
         Some(s.rsplit_once(')')?.1.split_whitespace().map(str::to_owned).collect())
     }
 
-    pub fn parents() -> Vec<(u32, u32)> {
+    pub fn parents() -> Vec<(u32, u32, String)> {
         std::fs::read_dir("/proc").map(|d| d.flatten().filter_map(|e| {
             let p = e.file_name().to_str()?.to_owned();
-            Some((p.parse().ok()?, stat(&p)?.get(1)?.parse().ok()?))
+            Some((p.parse().ok()?, stat(&p)?.get(1)?.parse().ok()?, std::fs::read_to_string(format!("/proc/{p}/comm")).unwrap_or_default().trim().to_owned()))
         }).collect()).unwrap_or_default()
     }
 
@@ -279,17 +331,20 @@ mod tests {
 
     #[test]
     fn counts_what_it_started_and_nothing_else() {
-        assert_eq!(family(&[(1, 0), (5, 1), (9, 5), (12, 9), (7, 1), (13, 12)], 9), [9, 12, 13]);
+        let t = |v: &[(u32, u32)]| v.iter().map(|p| (p.0, p.1, String::new())).collect::<Vec<_>>();
+        assert_eq!(kind(0, "msedgewebview2.exe"), "window");
+        assert_eq!(kind(0, "llama-server.exe"), "ai");
+        assert_eq!(family(&t(&[(1, 0), (5, 1), (9, 5), (12, 9), (7, 1), (13, 12)]), 9), [9, 12, 13]);
         // A program can name itself or a circle after an id was used again.
-        assert_eq!(family(&[(9, 9), (12, 9), (9, 12)], 9), [9, 12]);
+        assert_eq!(family(&t(&[(9, 9), (12, 9), (9, 12)]), 9), [9, 12]);
     }
 
     #[test]
     fn the_busiest_part_of_the_card() {
         let r = |p, e: &str, v| (p, e.to_owned(), v);
         let p = busiest(&[r(1, "3D", 80.0), r(9, "3D", 3.0), r(9, "Copy", 20.0)], &[9]);
-        assert_eq!(p, Part { own: 3.0, rest: 80.0 });
-        assert_eq!(busiest(&[], &[9]), Part::default());
+        assert_eq!(p, (Part { own: 3.0, rest: 80.0 }, "3D".to_owned()));
+        assert_eq!(busiest(&[], &[9]).0, Part::default());
     }
 
     #[test]
@@ -300,5 +355,7 @@ mod tests {
         let l = m.read();
         let c = l.cpu.unwrap();
         assert!(c.own >= 0.0 && c.own + c.rest <= 100.1 && l.ram.own > 0.0 && l.ram_total > l.ram.own, "{l:?}");
+        let sum: f64 = l.programs.iter().map(|p| p.ram).sum();
+        assert!(l.programs[0].id == "main" && (sum - l.ram.own).abs() < 0.1, "{l:?}");
     }
 }

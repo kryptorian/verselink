@@ -354,7 +354,7 @@ impl Desk {
         let listen = self.app.listen.clone();
         let station = name.clone();
         // What it understood, and the message in it if there is one.
-        let heard = tokio::task::spawn_blocking(move || -> Result<(Option<String>, Option<String>), String> {
+        let heard = tokio::task::spawn_blocking(move || crate::hostcost::work(crate::hostcost::Job::Listen, || -> Result<(Option<String>, Option<String>), String> {
             // Of a longer speech only the beginning is looked at, unless it is for the station.
             let start = ears::RATE as usize * 3;
             if !open && sound.len() > start * 3 / 2 {
@@ -366,7 +366,7 @@ impl Desk {
             let Some(t) = listen.words_of(&sound, LONGEST_S)? else { return Ok((None, None)) };
             let m = ears::for_station(&station, &t).or_else(|| open.then(|| t.trim().to_owned()));
             Ok((Some(t), m))
-        })
+        }))
         .await;
         let (words, message) = match heard {
             Ok(Ok((Some(w), Some(m)))) => (w, m),
@@ -417,7 +417,7 @@ impl Desk {
             self.say(&format!("{}, {name}. I read you loud and clear.", p.name), "relay").await
         } else {
             let t = self.relay(&p.name, &message).await;
-            self.say(&format!("All wings, {name}. {t}"), "relay").await
+            self.say(&format!("{} {t}", self.app.radio.settings().station.to_all()), "relay").await
         };
         if let Err(e) = r {
             println!("[radio] the station couldn't speak: {e}");

@@ -498,7 +498,11 @@ impl EventHandler for Hears {
                     now.who.insert(s.ssrc, u.0);
                 }
             }
-            EventContext::VoiceTick(t) => self.tick(&mut now, &t.arrived),
+            EventContext::VoiceTick(t) => {
+                let began = std::time::Instant::now();
+                self.tick(&mut now, &t.arrived);
+                crate::hostcost::busy(crate::hostcost::Job::Bot, began.elapsed());
+            }
             _ => {}
         }
         None

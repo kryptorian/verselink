@@ -44,4 +44,10 @@ export function sample() {
     ],
   };
 }
-export const sampleLoad = { cpu: { own: 4, rest: 46 }, ram: { own: 1900, rest: 17400 }, ramTotal: 32000, gpu: { own: 1, rest: 88 }, vram: { own: 1300, rest: 9800 }, relay: { connected: true, messages: 4120, bytes: 5_300_000 } };
+export const sampleLoad = {
+  cpu: { own: 3.1, rest: 46 }, ram: { own: 5700, rest: 17400 }, ramTotal: 32000, gpu: { own: 1.4, rest: 88 }, vram: { own: 620, rest: 9800 }, relay: { connected: true, messages: 4120, bytes: 5_300_000 },
+  programs: [{ id: "main", cpu: 1.2, ram: 1180, gpu: 0, vram: 0 }, { id: "window", cpu: 1.9, ram: 720, gpu: 1.4, vram: 310 }, { id: "ai", cpu: 0, ram: 3800, gpu: 0, vram: 310 }],
+  hosting: { seconds: 2460, cores: 16, bytes: 5_300_000, perSecond: 2300, parts: [{ id: "squad", cpu: .02, avg: .02, times: 3920, each: .0004, ram: 0 }, { id: "bot", cpu: .21, avg: .19, times: 0, each: null, ram: 0 }, { id: "listen", cpu: 0, avg: .31, times: 41, each: 3, ram: 690 }, { id: "speak", cpu: .4, avg: .12, times: 27, each: 1.8, ram: 410 }] },
+};
+/** Ten made-up minutes for the curve. */
+export const sampleLoads = () => Array.from({ length: 60 }, (_, i) => { const talk = i % 13 < 2 ? 1.6 : 0; return { ...sampleLoad, at: Date.now() - (60 - i) * 10_000, cpu: { own: 2.4 + Math.sin(i * .9) * .4 + talk, rest: 46 }, hosting: { ...sampleLoad.hosting, parts: [{ cpu: .23 + talk * .9 }] } }; });

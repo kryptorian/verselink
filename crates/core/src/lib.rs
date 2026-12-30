@@ -15,6 +15,7 @@ pub mod expressive;
 pub mod flightcheck;
 pub mod gallery;
 pub mod hail;
+pub mod hostcost;
 pub mod json;
 pub mod kills;
 pub mod limits;

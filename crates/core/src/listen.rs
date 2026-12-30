@@ -8,6 +8,7 @@
 //! the recogniser writes them down in their voice is then remembered (my-voice.json). The models are
 //! downloaded on request from fixed GitHub addresses and checked against fixed SHA-256 sums.
 
+use crate::hostcost::{self, Job};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
@@ -327,6 +328,7 @@ impl Listen {
             if e.as_ref().is_some_and(|(id, _)| Some(*id) != now) {
                 *e = None;
                 scdash_tts::nemo::give_back_memory();
+                hostcost::unloaded(Job::Listen);
             }
         }
     }
@@ -399,7 +401,7 @@ impl Listen {
                 *st = State { error: r.err(), ..Default::default() };
             }
             // Load it afresh, off this thread: a recording may be using the engine.
-            let _ = tokio::task::spawn_blocking(move || *me.engine.lock().unwrap() = None).await;
+            let _ = tokio::task::spawn_blocking(move || { *me.engine.lock().unwrap() = None; hostcost::unloaded(Job::Listen) }).await;
         });
         true
     }
@@ -461,8 +463,9 @@ impl Listen {
             // The one before goes first, so that both are never in memory together.
             if engine.take().is_some() {
                 scdash_tts::nemo::give_back_memory();
+                hostcost::unloaded(Job::Listen);
             }
-            *engine = Some((m.id, Engine::load(m, &rt, &self.folder(m))));
+            *engine = Some((m.id, hostcost::loading(Job::Listen, || Engine::load(m, &rt, &self.folder(m)))));
         }
         match &mut engine.as_mut().unwrap().1 {
             Ok(m) => f(m),

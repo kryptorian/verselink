@@ -271,7 +271,7 @@ pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool)
         };
         if let Some(n) = news {
             if loud {
-                hails::say(app, n.line(&app.radio.settings().station.name, hails::hears(app)), steps);
+                hails::say(app, n.line(&app.radio.settings().station, hails::hears(app)), steps);
             }
             hails::spread(app, loud);
         }
@@ -284,7 +284,7 @@ pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool)
             if from != SELF && b.room.control.as_deref() != Some(from) {
                 return Err("Only the host and the station controller can do that.".into());
             }
-            let me = app.radio.settings().station.name;
+            let me = app.radio.settings().station;
             let before = b.room.last();
             let line = match act {
                 "again" => b.again(call, wall_ms())?.line(&me, hails::hears(app)),
@@ -293,7 +293,7 @@ pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool)
                     let to = text("to");
                     let to = if to.is_empty() { vec![] } else { vec![all.iter().find(|p| p.id == to).map(|p| (p.key.clone(), p.name.clone())).ok_or("They aren't here any more.")?] };
                     let said = crate::radio::tidy(&text("text"), 160);
-                    let line = format!("{}, {me}. {said}", to.first().map_or("All wings", |t| t.1.as_str()));
+                    let line = to.first().map_or_else(|| format!("{} {said}", me.to_all()), |t| format!("{}, {}. {said}", t.1, me.name));
                     let call = if b.open(call) { call } else { 0 };
                     b.room.command(call, to, &said, wall_ms())?;
                     line

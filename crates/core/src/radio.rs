@@ -195,6 +195,20 @@ impl Default for Station {
     }
 }
 
+impl Station {
+    /// How it opens what is for everybody: who is speaking, and what that is.
+    pub fn to_all(&self) -> String {
+        let n = self.name.to_lowercase();
+        let is = |w: &str| n.split(|c: char| !c.is_alphanumeric()).any(|x| x == w);
+        let me = match () {
+            _ if n == "station" => "the station".to_owned(),
+            _ if self.role == "station" && !["station", "control", "command", "tower", "traffic", "base", "outpost"].into_iter().any(is) => format!("{} station", self.name),
+            _ => self.name.clone(),
+        };
+        format!("All wings, this is {me}:")
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -711,6 +725,11 @@ mod tests {
         assert_eq!(s.answer(&s.calls[1], "Talon two", None), None);
         s.station.on = true;
         let a = s.answer(&s.calls[1], "talon two", None).unwrap();
+        let named = |name: &str, role: &str| Station { name: name.into(), role: role.into(), ..Default::default() }.to_all();
+        assert_eq!(named("Command", "command"), "All wings, this is Command:");
+        assert_eq!(named("Terra Gateway", "station"), "All wings, this is Terra Gateway station:");
+        assert_eq!(named("Area18 Control", "station"), "All wings, this is Area18 Control:");
+        assert_eq!(named("Station", "station"), "All wings, this is the station:");
         assert!(a.text.starts_with("Talon two, Command. ") && replies("support", "command").iter().any(|l| a.text.ends_with(l.as_str())), "{}", a.text);
         let mut c = Call { name: "Bar call".into(), words: Words::Own, lines: vec!["Drinks!".into()], ..Default::default() };
         assert!(s.answers(&c) == replies("any", "command"));

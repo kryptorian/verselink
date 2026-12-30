@@ -8,6 +8,15 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.223
+  Squad command screen: press the numbers at the top to see what hosting takes of your PC, apart from the rest of
+  VerseLink. Processor now, on average and at its highest, a curve of the last 10 minutes, memory and internet, then each
+  job alone: the squad line, the Discord bot, understanding speech and the station's voice. Below that, VerseLink by
+  program (itself, its window and overlays, the local AI engine), so you see what fills your memory, and how much the
+  relay uses of Cloudflare's free day.
+  The station now says who it is: "All wings, this is Command: ..." or "All wings, this is Terra Gateway station: ...".
+  Give it its name on the Squad radio page; that page shows how it will open.
+
 New in 0.4.222
   Squad command screen, Roleplay look: it moves while somebody talks. The speaker's badge lights up and grows with their
   voice, a wave runs from their seat to the station and the bars around it stand up. When Command speaks, the middle glows
