@@ -8,6 +8,9 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.214
+  The dot on the small heartbeat of Performance Mode is much smaller.
+
 New in 0.4.213
   Performance Mode has a small, simple heartbeat: a short line with one dot that follows it, faster when your heart beats
   faster. Only the dot moves. It is on the Vitals page, in Pilot vitals, and in the heart card of the Body scan on the

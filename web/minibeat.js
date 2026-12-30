@@ -30,7 +30,7 @@ const CSS = `.mb{position:relative;display:block;color:var(--mb,#ff6b6b)}
 .mb path{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke;opacity:.62}
 .mb.dead path{opacity:1}.mb.none path{stroke:var(--dim,#7d97b0);opacity:.5}
 .mb-dot{position:absolute;inset:0;will-change:transform,opacity;pointer-events:none}
-.mb-dot::after{content:"";position:absolute;left:0;top:0;height:11%;min-height:5px;aspect-ratio:1;border-radius:50%;translate:-50% -50%;background:#fff;box-shadow:0 0 0 2px currentColor}
+.mb-dot::after{content:"";position:absolute;left:0;top:0;height:4%;min-height:3px;aspect-ratio:1;border-radius:50%;translate:-50% -50%;background:#fff;box-shadow:0 0 0 1px currentColor}
 .mb.dead .mb-dot,.mb.none .mb-dot,.mb.still .mb-dot{display:none}`;
 
 export class MiniBeat {
