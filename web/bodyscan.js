@@ -2,10 +2,12 @@
 // a suited pilot, lit up to your health, with a reading on every side. Two versions of it:
 //   still     for PCs with little to spare. Nothing moves by itself: no drawing loop, no graphics-card work,
 //             and a part is changed only when its number changes. The pilot is a finished picture.
+//             In Performance Mode one dot follows a small heartbeat (minibeat.js).
 //   animated  the same pilot in 3D (suit3d.js): turns, breathes, and the heart beats at your heart rate.
 //             At most 30 pictures a second, none while out of sight. Without a graphics card: the still one.
 import { TrendEstimator } from "./vitals/trend.js";
-import { beatShape } from "./ecgtrace.js";
+import { beatShape, isDead } from "./ecgtrace.js";
+import { MiniBeat } from "./minibeat.js";
 import { span } from "./when.js";
 
 // ---- the pilot's still picture: three parts side by side (see tools/make_suit_still.mjs)
@@ -102,7 +104,8 @@ const CSS = `.bs{display:block;overflow:visible;--c:var(--bs-ok,#5fe3ff);font-fa
 .bs-c.none .i,.bs-c.none .x{opacity:.45}
 .bs-w{position:relative;width:100%;height:100%;overflow:hidden}.bs-w.fixed{width:max-content;height:max-content}
 .bs-w canvas{position:absolute;pointer-events:none}.bs-w canvas[hidden]{display:none}
-.bs-w.moving .bs-c[data-k=heart]:not(.none) .i{visibility:hidden}`;
+.bs-w.moving .bs-c[data-k=heart]:not(.none) .i,.bs-w.beats .bs-c[data-k=heart] .i{visibility:hidden}
+.bs-w .mb{position:absolute;pointer-events:none;--mb:var(--bs-ok,#5fe3ff)}.bs-w .mb.warn{--mb:var(--bs-warn,#ffc247)}.bs-w .mb.bad,.bs-w .mb.dead{--mb:var(--bs-bad,#ff6b6b)}`;
 
 const share = (g) => (g && g.max > 0 ? Math.max(0, Math.min(1, g.current / g.max)) : null);
 const level = (p) => (p < 0.25 ? "bad" : p < 0.5 ? "warn" : "");
@@ -113,7 +116,7 @@ const probe = document.createElement("canvas").getContext("2d");
 const rgb = (css, usual) => { probe.fillStyle = usual; probe.fillStyle = css.trim() || usual; const f = probe.fillStyle; return f[0] === "#" ? [1, 3, 5].map((i) => parseInt(f.slice(i, i + 2), 16) / 255) : (f.match(/[\d.]+/g) ?? [0, 0, 0]).slice(0, 3).map((n) => n / 255); };
 
 export class BodyScan {
-  /** @param {HTMLElement} box  @param {{ shape?: string, fixed?: boolean, live?: boolean }} [o]  fixed: its own size, not that of the box; live: animated */
+  /** @param {HTMLElement} box  @param {{ shape?: string, fixed?: boolean, live?: boolean, calm?: boolean }} [o]  fixed: its own size, not that of the box; live: animated; calm: not even the dot of Performance Mode moves */
   constructor(box, o = {}) {
     this.box = box;
     this.o = o;
@@ -125,6 +128,11 @@ export class BodyScan {
     if (!document.getElementById("bs-css")) { const s = document.createElement("style"); s.id = "bs-css"; s.textContent = CSS; document.head.append(s); }
     this.wrap.append(this.svg, this.pilot);
     box.append(this.wrap);
+    if (document.documentElement.classList.contains("perf")) {
+      const el = document.createElement("span");
+      this.wrap.append(el); this.wrap.classList.add("beats");
+      this.mini = new MiniBeat(el, { still: o.calm });
+    }
     this.trends = { oxygen: new TrendEstimator(), hunger: new TrendEstimator(), thirst: new TrendEstimator() };
     this.now = {};
     this.look = { level: 0, state: "none", organs: ["none", "none", "none", "none"] };
@@ -154,6 +162,7 @@ export class BodyScan {
     at(this.pilot, p); at(this.glass, p);
     const [hx, hy] = this.heartAt;
     at(this.pulse, { x: hx + 28, y: hy + 23, w: W - 56, h: 28 });
+    at(this.mini?.el, { x: hx + 28, y: hy + 23, w: W - 56, h: 28 });
     this.pilot.hidden = this.seen || !s.figure;
     if (this.glass) this.glass.hidden = !this.seen || !s.figure;
     this.shrink();
@@ -206,8 +215,11 @@ export class BodyScan {
       const left = e?.state === "falling" && e.secondsToEmpty < 7200 ? `~${span(Math.max(60, e.secondsToEmpty))} left` : "";
       this.set(k, p == null ? none : { text: `${Math.round(p * 100)}%`, cls: level(p), fill: p, note: left });
     }
-    const bpm = Math.round(v?.heart_rate ?? 0), fast = bpm > 140 ? "bad" : bpm > 110 ? "warn" : "";
-    this.set("heart", !v || !bpm ? none : { text: `${bpm} bpm`, cls: fast, mark: place(bpm, 40, 180) });
+    const dead = isDead(v), bpm = dead ? 0 : Math.round(v?.heart_rate ?? 0), fast = bpm > 140 ? "bad" : bpm > 110 ? "warn" : "";
+    this.dead = dead;
+    this.once("beat", dead, () => this.parts.heart.g.querySelector(".i").setAttribute("d", dead ? "M2 12H22" : ICON.heart));
+    if (this.mini) { this.mini.set(bpm, dead); this.once("mini", fast, () => { this.mini.el.classList.toggle("warn", fast === "warn"); this.mini.el.classList.toggle("bad", fast === "bad"); }); }
+    this.set("heart", dead ? { text: "0 bpm", cls: "bad", note: "No heartbeat" } : !v || !bpm ? none : { text: `${bpm} bpm`, cls: fast, mark: place(bpm, 40, 180) });
     const hp = share(v?.health), of = (p) => (p == null ? "none" : level(p));
     const look = { level: hp ?? 0, state: of(hp), organs: [bpm ? fast : "none", of(share(v?.oxygen)), of(share(v?.hunger)), of(share(v?.thirst))] };
     const key = JSON.stringify([Math.round(look.level * 100), look.state, look.organs]);
@@ -334,12 +346,12 @@ export class BodyScan {
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const x = c.getContext("2d");
     x.clearRect(0, 0, w, h);
-    if (!bpm || !w) return;
-    const tone = this.look.organs[0], [r, g, b] = (this.tones ?? this.colours()).organ[tone].map((n) => Math.round(n * 255)), shade = x.createLinearGradient(0, 0, w, 0);
+    if ((!bpm && !this.dead) || !w) return;
+    const tone = this.dead ? "bad" : this.look.organs[0], [r, g, b] = (this.tones ?? this.colours()).organ[tone].map((n) => Math.round(n * 255)), shade = x.createLinearGradient(0, 0, w, 0);
     shade.addColorStop(0, `rgba(${r},${g},${b},0)`); shade.addColorStop(0.35, `rgba(${r},${g},${b},.7)`); shade.addColorStop(1, `rgb(${r},${g},${b})`);
     x.strokeStyle = shade; x.lineWidth = Math.max(1, h / 17); x.lineJoin = "round";
     x.beginPath();
-    for (let i = 0; i <= w; i++) { const y = h * 0.66 - beatShape((((this.beats - (1 - i / w) * 1.6 * (bpm / 60)) % 1) + 1) % 1) * h * 0.56; if (i) x.lineTo(i, y); else x.moveTo(i, y); }
+    for (let i = 0; i <= w; i++) { const y = h * 0.66 - (this.dead ? 0 : 1) * beatShape((((this.beats - (1 - i / w) * 1.6 * (bpm / 60)) % 1) + 1) % 1) * h * 0.56; if (i) x.lineTo(i, y); else x.moveTo(i, y); }
     x.stroke();
   }
 }

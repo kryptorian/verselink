@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.213
+  Performance Mode has a small, simple heartbeat: a short line with one dot that follows it, faster when your heart beats
+  faster. Only the dot moves. It is on the Vitals page, in Pilot vitals, and in the heart card of the Body scan on the
+  Dashboard and in its overlay. When you are dead, every heartbeat in VerseLink is a flat red line at 0 bpm, with or
+  without Performance Mode.
+
 New in 0.4.212
   Squad command screen: open it from the Squad page. It shows everybody in your squad and your voice channel, who asked
   for support, who comes, waits or can't, what the station passed on, to whom, and whether it reached them. Two looks:

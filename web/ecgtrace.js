@@ -3,7 +3,7 @@
 // Used by the Vitals page and the Dashboard (Vitals and Pilot vitals panels).
 // It follows the heart rate the game reports, so it beats faster when the pilot works harder.
 // Moves even when Windows asks for less motion (it is live data); Animations "Off" (html.hud-off)
-// draws a still trace instead. No heart rate: a flat line.
+// draws a still trace instead. No heart rate: a flat grey line. Dead: a flat red one.
 
 export const beatShape = (p) => {
   if (p < 0.1) return 0.08 * Math.sin((p / 0.1) * Math.PI);
@@ -16,10 +16,13 @@ export const beatShape = (p) => {
   return 0;
 };
 
+/** Dead: the game reports health, and it is all gone. */
+export const isDead = (v) => v?.health?.max > 0 && !(v.health.current > 0);
+
 /**
  * @param {HTMLCanvasElement} c
  * @param {() => number} getBpm  current heart rate (0 = none)
- * @param {{ speed?: number, grid?: number, step?: number, onBeat?: () => void }} [o]
+ * @param {{ speed?: number, grid?: number, step?: number, onBeat?: () => void, dead?: () => boolean }} [o]
  */
 export function mountEcg(c, getBpm, o = {}) {
   const speedCss = o.speed ?? 55; // px per second: a calm scroll, the beats themselves keep the real rate
@@ -38,9 +41,9 @@ export function mountEcg(c, getBpm, o = {}) {
     const W = Math.round(c.clientWidth * dpr), H = Math.round(c.clientHeight * dpr);
     if (c.width !== W) c.width = W;
     if (c.height !== H) c.height = H;
-    const bpm = Math.max(0, getBpm() || 0);
+    const bpm = Math.max(0, getBpm() || 0), lit = bpm > 0 || !!o.dead?.();
     // A still trace is drawn again only when the rate or the size changes.
-    const now = still ? `${W} ${H} ${Math.round(bpm)}` : "";
+    const now = still ? `${W} ${H} ${Math.round(bpm)} ${lit}` : "";
     if (still && now === drawn) return;
     drawn = now;
     const step = stepCss * dpr;
@@ -78,10 +81,10 @@ export function mountEcg(c, getBpm, o = {}) {
     for (let y = 0; y < H; y += gridCss * dpr) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
     ctx.beginPath();
     pts.forEach((v, i) => { const x = i * step, y = H * 0.62 - v * H * 0.5; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
-    ctx.strokeStyle = bpm > 0 ? "#ff6b6b" : "rgba(125,151,176,.5)";
+    ctx.strokeStyle = lit ? "#ff6b6b" : "rgba(125,151,176,.5)";
     ctx.lineWidth = 2 * dpr;
     ctx.shadowColor = "#ff6b6b";
-    ctx.shadowBlur = bpm > 0 ? 8 * dpr : 0;
+    ctx.shadowBlur = lit ? 8 * dpr : 0;
     ctx.stroke();
     ctx.shadowBlur = 0;
   };

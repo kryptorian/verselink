@@ -1,7 +1,8 @@
 // Vitals page: your own biomonitor, with time-to-empty estimates from recent trends. Local only.
 import { span } from "../when.js";
 import { connectTelemetry } from "../common.js";
-import { mountEcg } from "../ecgtrace.js";
+import { isDead, mountEcg } from "../ecgtrace.js";
+import { MiniBeat } from "../minibeat.js";
 import { TrendEstimator } from "./trend.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +16,8 @@ const GAUGES = [
 const R = 62;
 const CIRC = 2 * Math.PI * R;
 const trends = Object.fromEntries(GAUGES.filter((g) => !g.temp).map((g) => [g.key, new TrendEstimator()]));
-let bpm = 0;
+let bpm = 0, dead = false;
+let mini = null; // Performance Mode: a small line with one moving dot instead of the long trace
 
 function buildGauges() {
   const box = $("gauges");
@@ -93,7 +95,9 @@ function onFrame(f) {
     const a = renderGauge(g, v ? g.path(v) : null);
     if (a) alerts.push(a);
   }
-  bpm = v?.heart_rate ?? 0;
+  dead = isDead(v);
+  bpm = dead ? 0 : v?.heart_rate ?? 0;
+  mini?.set(bpm, dead);
   $("bpm").textContent = v ? `${Math.round(bpm)} bpm` : "—";
   if (bpm > 140) alerts.push({ sev: "major", text: `Heart rate ${Math.round(bpm)} bpm` });
   const intox = v?.intoxication_level ?? 0;
@@ -136,5 +140,11 @@ function onFrame(f) {
 }
 
 buildGauges();
-mountEcg($("ecg"), () => bpm);
+if (document.documentElement.classList.contains("perf")) {
+  const el = document.createElement("span");
+  $("ecg").replaceWith(el);
+  el.after($("bpm"));
+  el.parentElement.classList.add("mini");
+  mini = new MiniBeat(el, { framed: true });
+} else mountEcg($("ecg"), () => bpm, { dead: () => dead });
 connectTelemetry({ onFrame });

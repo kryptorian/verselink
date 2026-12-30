@@ -198,7 +198,7 @@ if (W === "stats") {
   const { BodyScan, SAMPLE } = await import("../bodyscan.js");
   const panel = el("div", "panel body-ov");
   root.appendChild(panel);
-  const scan = new BodyScan(panel, { fixed: true, shape: q.get("look") || "wide", live: q.get("live") === "1" && !PERF && !BOARD });
+  const scan = new BodyScan(panel, { fixed: true, shape: q.get("look") || "wide", live: q.get("live") === "1" && !PERF && !BOARD, calm: BOARD });
   if (q.get("preview") === "1") scan.update(SAMPLE);
   else {
     const walking = (f) => /_(ON_FOOT|EVA)$/.test(f.actor?.state?.locomotion ?? "") || !f.vehicle?.state;

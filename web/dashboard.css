@@ -297,6 +297,8 @@ main { padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 16px
 .vit-row { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; }
 .bpm { font: 700 24px var(--mono); color: var(--red); }
 #ecg { width: 100%; height: 150px; display: block; margin-top: 8px; }
+.heart-card.mini .mb { width: 170px; height: 84px; margin: 12px auto 10px; }
+.heart-card.mini .bpm { display: block; text-align: center; }
 .env { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin: 12px 0 0; }
 .env dt { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
 .env dd { margin: 3px 0 0; font: 600 18px var(--mono); }
@@ -1727,6 +1729,7 @@ canvas.bm-ecg { width: 100%; height: 40px; display: block; border: 1px solid var
 html:not(.hud-off) .bm-heart svg { animation: none; }
 html:not(.hud-off) .bm-heart.beat svg { animation: heartbeat .7s ease-out; }
 .bm-heart b { color: #ff6b6b; }
+.bm-mini { width: 100%; max-width: 150px; height: 40px; justify-self: center; }
 .vitals-idle .bm-heart b { color: var(--dim); }
 .d-heart b { color: #ff6b6b; }
 

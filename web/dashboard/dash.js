@@ -3,7 +3,8 @@
 import { span } from "../when.js";
 import { connectTelemetry } from "../common.js";
 import { setIconText, fillIcons } from "../icons.js";
-import { mountEcg } from "../ecgtrace.js";
+import { isDead, mountEcg } from "../ecgtrace.js";
+import { MiniBeat } from "../minibeat.js";
 import { VitalGauges, STYLES as VITAL_STYLES } from "../vitalgauges.js";
 import { severity } from "../engineering/schematic.js";
 import { ShipView, turretText } from "../ships/view.js";
@@ -1763,7 +1764,8 @@ function setVitalsIdle(idle) {
   for (const id of ["biomon", "vitals"]) panelEls[id].classList.toggle("vitals-idle", idle);
   if (idle) {
     scan?.update(null);
-    ecg.bpm = 0;
+    ecg.bpm = 0; ecg.dead = false;
+    mini?.set(0);
     $("d-bpm").textContent = $("d-bm-bpm").textContent = "—";
     for (const r of document.querySelectorAll("#d-vitals .d-vital, #d-bm-tanks .d-vital")) {
       r.gauge.p = null;
@@ -1936,11 +1938,13 @@ function onFrame(f) {
   const live = !!(v && (v.heart_rate || VITALS.some(([k]) => v[k]?.max > 0)));
   if (live) lastVitalsAt = Date.now();
   setVitalsIdle(!live);
-  $("d-bm-bpm").textContent = v?.heart_rate ? `${Math.round(v.heart_rate)}` : "—";
+  ecg.dead = isDead(v);
+  ecg.bpm = ecg.dead ? 0 : v?.heart_rate ?? 0;
+  mini?.set(ecg.bpm, ecg.dead);
+  $("d-bm-bpm").textContent = ecg.dead ? "0" : ecg.bpm ? `${Math.round(ecg.bpm)}` : "—";
   document.documentElement.style.setProperty("--beat", v?.heart_rate ? `${(60 / Math.max(30, v.heart_rate)).toFixed(2)}s` : "1s");
-  ecg.bpm = v?.heart_rate ?? 0;
-  $("d-bpm").textContent = v?.heart_rate ? `${Math.round(v.heart_rate)} bpm` : "—";
-  $("d-bpm").className = ecg.bpm > 140 ? "bad" : ecg.bpm > 110 ? "warn" : "";
+  $("d-bpm").textContent = ecg.dead ? "0 bpm" : ecg.bpm ? `${Math.round(ecg.bpm)} bpm` : "—";
+  $("d-bpm").className = ecg.dead || ecg.bpm > 140 ? "bad" : ecg.bpm > 110 ? "warn" : "";
   const t = v?.body_temperature?.current;
   $("d-temp").textContent = t != null ? `${t.toFixed(1)} °C` : "—";
 
@@ -2140,7 +2144,8 @@ function renderFaces(faces, names) {
 }
 
 // Heartbeat traces (Vitals and Pilot vitals): red, beating at the game's heart rate.
-const ecg = { bpm: 0 };
+const ecg = { bpm: 0, dead: false };
+let mini = null; // Performance Mode: a small line with one moving dot instead (Vitals has it in the body scan)
 let lastBeat = 0;
 function beat() {
   const now = performance.now();
@@ -2264,8 +2269,16 @@ refreshActions();
 setInterval(refreshActions, 10000);
 pollSession();
 pollSquad();
-mountEcg($("d-ecg"), () => ecg.bpm, { onBeat: beat });
-mountEcg($("d-bm-ecg"), () => ecg.bpm, { speed: 40, grid: 12, onBeat: beat });
+if (perfOn) {
+  const el = document.createElement("span");
+  el.className = "bm-mini";
+  $("d-bm-ecg").replaceWith(el);
+  $("d-ecg").remove();
+  mini = new MiniBeat(el, { framed: true });
+} else {
+  mountEcg($("d-ecg"), () => ecg.bpm, { onBeat: beat, dead: () => ecg.dead });
+  mountEcg($("d-bm-ecg"), () => ecg.bpm, { speed: 40, grid: 12, onBeat: beat, dead: () => ecg.dead });
+}
 setInterval(pollSession, 10000);
 pollEarnings();
 setInterval(pollEarnings, 15000);
