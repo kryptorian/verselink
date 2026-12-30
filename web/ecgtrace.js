@@ -5,7 +5,7 @@
 // Moves even when Windows asks for less motion (it is live data); Animations "Off" (html.hud-off)
 // draws a still trace instead. No heart rate: a flat line.
 
-const beatShape = (p) => {
+export const beatShape = (p) => {
   if (p < 0.1) return 0.08 * Math.sin((p / 0.1) * Math.PI);
   if (p < 0.16) return 0;
   if (p < 0.18) return -0.12;

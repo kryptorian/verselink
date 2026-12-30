@@ -194,11 +194,11 @@ if (W === "stats") {
     svg.querySelector("text").textContent = v?.shields ? `${Math.round((v.shields.level ?? 0) * 100)}%` : "—";
   } });
 } else if (W === "body") {
-  // The body scan: a still picture, only on foot (or always, ?seat=1).
+  // The body scan, only on foot (or always, ?seat=1): still, or animated (?live=1).
   const { BodyScan, SAMPLE } = await import("../bodyscan.js");
   const panel = el("div", "panel body-ov");
   root.appendChild(panel);
-  const scan = new BodyScan(panel, { fixed: true, shape: q.get("look") || "wide" });
+  const scan = new BodyScan(panel, { fixed: true, shape: q.get("look") || "wide", live: q.get("live") === "1" && !PERF && !BOARD });
   if (q.get("preview") === "1") scan.update(SAMPLE);
   else {
     const walking = (f) => /_(ON_FOOT|EVA)$/.test(f.actor?.state?.locomotion ?? "") || !f.vehicle?.state;

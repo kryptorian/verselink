@@ -1625,9 +1625,10 @@ let gauges = null;
 // Or, as "Body scan", one still picture of everything about your body and the air around you (bodyscan.js).
 let scan = null;
 function showScan() {
-  const on = gauges.style === "scan";
+  const on = gauges.style.startsWith("scan");
   panelEls.vitals.classList.toggle("scan", on);
-  if (on) scan ??= new BodyScan($("d-scan"));
+  const live = gauges.style === "scanlive" && gauges.motion !== "still";
+  if (on) { scan ??= new BodyScan($("d-scan"), { live }); scan.setLive(live); } else scan?.setLive(false);
 }
 function buildVitals() {
   gauges = new VitalGauges(() => ({ bpm: ecg.bpm, live: !panelEls.vitals.classList.contains("vitals-idle") }));
@@ -1901,7 +1902,7 @@ function onFrame(f) {
   $("d-attn").textContent = !veh ? "Sit in a seat to see the ship's systems." : attn.length ? `Needs attention: ${attn.join(", ")}` : "All systems nominal";
 
   // Vitals
-  if (gauges.style === "scan") scan.update(f);
+  if (gauges.style.startsWith("scan")) scan.update(f);
   const v = f.actor?.vitals;
   const now = performance.now() / 1000;
   let worst = null;
@@ -2161,14 +2162,14 @@ $("vital-style").value = gauges.style;
 $("vital-style").addEventListener("change", (e) => { gauges.setStyle(e.target.value); showScan(); });
 showScan();
 $("vital-motion").value = gauges.motion;
-$("vital-motion").addEventListener("change", (e) => gauges.setMotion(e.target.value));
+$("vital-motion").addEventListener("change", (e) => { gauges.setMotion(e.target.value); showScan(); });
 // What the picked style costs right now, while the menu is open.
 setInterval(() => {
   const el = $("vital-cost");
   if (!el.offsetParent) return;
-  const { ms } = gauges.cost;
+  const of = scan?.live && scan.cost.fps ? scan : gauges, { ms } = of.cost;
   gauges.trim();
-  el.textContent = gauges.failed ? "3D isn't available on this PC, so Neon rings show" : gauges.cost.fps < 2 ? "Drawn only when a value changes" : `${gauges.cost.fps} pictures a second${ms == null ? "" : `, ${ms.toFixed(2)} ms of graphics-card time each`}`;
+  el.textContent = scan?.live && scan.failed ? "3D isn't available on this PC, so the still picture shows" : gauges.failed ? "3D isn't available on this PC, so Neon rings show" : of.cost.fps < 2 ? "Drawn only when a value changes" : `${of.cost.fps} pictures a second${ms == null ? "" : `, ${ms.toFixed(2)} ms of graphics-card time each`}`;
 }, 1000);
 setupCommand();
 mountVoiceBar($("d-vbar"), { input: $("d-cmd") });

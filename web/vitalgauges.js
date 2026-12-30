@@ -7,10 +7,10 @@
 // a gauge is out of sight, there are no vitals, or Animations is Off (then: one still picture).
 // "Light" doesn't use the 3D part at all. It also stands in without a real graphics card, and while
 // a 3D style is being prepared.
-// "Body scan" is another picture (bodyscan.js) in the Vitals panel; the small gauges of Pilot vitals are
-// then the flat ones, standing still.
+// The two "Body scan" styles are another picture (bodyscan.js) in the Vitals panel; the small gauges of
+// Pilot vitals are then the flat ones, standing still with the still one.
 const TAU = Math.PI * 2;
-export const STYLES = [["canister", "Life-support canisters"], ["organ", "Organ holograms"], ["micro", "Under the microscope"], ["light", "Neon rings (light, for low-end PCs)"], ["scan", "Body scan (no animation, for low-end PCs)"]];
+export const STYLES = [["canister", "Life-support canisters"], ["organ", "Organ holograms"], ["micro", "Under the microscope"], ["light", "Neon rings (light, for low-end PCs)"], ["scanlive", "Body scan, animated"], ["scan", "Body scan, still (for low-end PCs)"]];
 export const FPS = 30;
 const MAX_PX = 420; // longest side of one gauge in real pixels
 
@@ -302,7 +302,7 @@ export class VitalGauges {
     try { localStorage.setItem("scdash.vitalStyle", v); } catch { /* this visit only */ }
     this.style = v;
     this.program = null; this.failed = false; this.cost.ms = null; this.due = 0;
-    if (v === "light" || v === "scan") this.release();
+    if (v === "light" || v.startsWith("scan")) this.release();
   }
 
   setMotion(v) { try { localStorage.setItem("scdash.vitalMotion", v); } catch { /* this visit only */ } this.motion = v; this.due = 0; }
@@ -369,7 +369,7 @@ export class VitalGauges {
     this.last = now;
     const seen = this.gauges.filter((g) => g.canvas.isConnected && this.inView(g.canvas.parentElement));
     if (!seen.length) return;
-    const light = this.style === "light" || this.style === "scan" || !this.prepare();
+    const light = this.style === "light" || this.style.startsWith("scan") || !this.prepare();
     if (light) this.due = Math.max(this.due, now + 1000 / LIGHT_FPS - 9);
     this.accentRgb();
     const { bpm, live } = this.getState();

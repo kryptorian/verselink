@@ -8,6 +8,13 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.210
+  Body scan has a new, detailed suit, modelled in 3D for VerseLink: helmet with visor and hoses, armour plates, gloves with
+  fingers, belt, boots and a backpack. There is now an animated version too: the pilot turns slowly and breathes, the
+  heart beats at your heart rate, and a scan line passes over the suit. Settings > Vitals > Style has both, "Body scan,
+  animated" and "Body scan, still". The Body scan overlay has the same choice (Animations). Performance Mode always uses
+  the still one, and a PC that can't show 3D gets the still one too.
+
 New in 0.4.209
   Safer squad hosting. VerseLink now only listens on the networks you tick when you host: Tailscale by itself, your home
   network if you want. Anyone with the code asks first and you press "Let in" or "No" (you can switch that off). Five

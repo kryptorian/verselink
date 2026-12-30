@@ -1,64 +1,48 @@
-// Body scan: everything the game reports about your body, your suit and the air around you, as one still
-// picture. Made for on foot and for PCs with little to spare: nothing in it moves by itself. There is no
-// drawing loop, no glow filter and no graphics-card work; a part is changed only when its number changes.
-// The figure is our own, built below from a few measurements (a suited pilot, drawn as height lines).
+// Body scan: everything the game reports about your body, your suit and the air around you, in one picture:
+// a suited pilot, lit up to your health, with a reading on every side. Two versions of it:
+//   still     for PCs with little to spare. Nothing moves by itself: no drawing loop, no graphics-card work,
+//             and a part is changed only when its number changes. The pilot is a finished picture.
+//   animated  the same pilot in 3D (suit3d.js): turns, breathes, and the heart beats at your heart rate.
+//             At most 30 pictures a second, none while out of sight. Without a graphics card: the still one.
 import { TrendEstimator } from "./vitals/trend.js";
+import { beatShape } from "./ecgtrace.js";
 import { span } from "./when.js";
 
-const r1 = (n) => Math.round(n * 10) / 10;
+// ---- the pilot's still picture: three parts side by side (see tools/make_suit_still.mjs)
 
-// ---- the figure: tubes with a width at each point, drawn as an outline and cross-lines
+let still = null;
+function loadStill() {
+  return (still ??= new Promise((ok, no) => {
+    const i = new Image();
+    i.onload = () => {
+      const w = i.width / 3, h = i.height, c = document.createElement("canvas");
+      c.width = i.width; c.height = h;
+      const x = c.getContext("2d", { willReadFrequently: true });
+      x.drawImage(i, 0, 0);
+      ok({ w, h, px: [0, 1, 2].map((n) => x.getImageData(n * w, 0, w, h).data) });
+    };
+    i.onerror = () => { still = null; no(new Error("suit-still.webp")); };
+    i.src = new URL("./suit-still.webp", import.meta.url);
+  }));
+}
 
-/** Points between the given ones, on a smooth curve through them: [x, y, half width]. */
-function smooth(pts, gap) {
-  const out = [];
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[i + 1], d = pts[Math.min(pts.length - 1, i + 2)];
-    const n = Math.max(1, Math.round(Math.hypot(c[0] - b[0], c[1] - b[1]) / gap));
-    for (let j = 0; j < n; j++) {
-      const t = j / n;
-      out.push([0, 1, 2].map((k) => 0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3)));
+/** Colours the still picture: the suit in `c`, dim above `level` (0..1), and the organs each in their own colour. */
+function colourStill(canvas, { w, h, px: [suit, inside, cover] }, c, organs, level) {
+  canvas.width = w; canvas.height = h;
+  const x = canvas.getContext("2d"), out = x.createImageData(w, h), o = out.data;
+  const top = h * 0.985 - level * h * 0.965, water = Math.round(h * 0.40); // below the belt line the first colour is the water
+  for (let y = 0, i = 0; y < h; y++) {
+    const on = level > 0 && y >= top ? 1 : 0.34, cut = level < 1 && level > 0 && Math.abs(y - top) < 1.6 ? 0.8 : 0, first = y > water ? organs[3] : organs[0];
+    for (let n = 0; n < w; n++, i += 4) {
+      const all = cover[i];
+      if (!all) continue;
+      const t = (suit[i] / 255) * on + cut, s = (suit[i + 1] / 255) * on, a = 1 - cover[i + 1] / 255;
+      for (let k = 0; k < 3; k++) o[i + k] = (c[k] * t + s) * a * 255 + inside[i] * first[k] + inside[i + 1] * organs[1][k] + inside[i + 2] * organs[2][k];
+      o[i + 3] = all;
     }
   }
-  out.push(pts.at(-1));
-  return out;
+  x.putImageData(out, 0, 0);
 }
-
-/** One tube: { edge, lines } as path data. `bow`: how far the cross-lines bend, as on something round. */
-function tube(pts, bow, gap = 3.4) {
-  const p = smooth(pts, gap), left = [], right = [];
-  let lines = "";
-  p.forEach(([x, y, w], i) => {
-    const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const ax = (b[0] - a[0]) / l, ay = (b[1] - a[1]) / l; // along the tube
-    const L = [x - ay * w, y + ax * w], R = [x + ay * w, y - ax * w];
-    left.push(L); right.unshift(R);
-    if (i && i < p.length - 1) lines += `M${r1(L[0])} ${r1(L[1])}Q${r1(x + ax * w * bow * 2)} ${r1(y + ay * w * bow * 2)} ${r1(R[0])} ${r1(R[1])}`;
-  });
-  return { edge: `M${[...left, ...right].map(([x, y]) => `${r1(x)} ${r1(y)}`).join("L")}Z`, lines };
-}
-
-const ARM = tube([[33, 71, 9], [39, 82, 9.6], [44, 98, 8.6], [48, 114, 7.2], [50, 122, 7.6], [53, 136, 7.4], [57, 152, 5.6], [59, 160, 5.2]], 0.3);
-const HAND = tube([[59.5, 162, 6], [61, 169, 6.6], [62, 177, 5.8], [61, 186, 3]], 0.3);
-const LEG = tube([[15, 158, 15], [16, 172, 15.4], [18, 192, 13.6], [19.5, 212, 11], [20.5, 226, 10], [21.5, 240, 10.8], [23, 256, 10.6], [24.5, 276, 8.2], [25.5, 292, 7.2]], 0.22);
-const BOOT = tube([[25.5, 291, 8.8], [26.5, 303, 9], [28, 312, 10.4], [30, 319, 11.6], [30.5, 322, 11]], 0.18);
-const TORSO = tube([[0, 57, 15], [0, 62, 27], [0, 69, 36], [0, 80, 36], [0, 94, 33], [0, 110, 28.5], [0, 124, 26], [0, 138, 27.5], [0, 150, 30], [0, 160, 29], [0, 168, 20]], 0.13);
-const NECK = tube([[0, 45, 10], [0, 52, 11.5], [0, 59, 17]], 0.2);
-const HEAD = tube([[0, 6, 6], [0, 10, 13.5], [0, 17, 18], [0, 26, 19.6], [0, 35, 18.6], [0, 42, 15], [0, 47, 9]], 0.28);
-const both = (s) => `<g>${s}</g><g transform="scale(-1 1)">${s}</g>`;
-const part = (t) => `<path class="e" d="${t.edge}"/><path class="l" d="${t.lines}"/>`;
-const SUIT = both(part(ARM) + part(HAND) + part(LEG) + part(BOOT)) + part(NECK) + part(TORSO) + part(HEAD)
-  // visor, collar ring, shoulder plates, chest pack, belt, knee plates, cuffs
-  + `<path class="v" d="M-14.5 21Q0 14.5 14.5 21Q16.5 29 11.5 35.500Q0 41 -11.5 35.500Q-16.5 29 -14.5 21Z"/>`
-  + `<path class="p" d="M-17 57Q0 66 17 57M-26 146Q0 155 26 146M-27 151Q0 160 27 151M-5 149.500h10v7h-10Z"/>`
-  + both(`<path class="p" d="M22 62Q36 60 43 71L46 85Q38 80 28 80ZM12.5 220Q21 214 29.5 220L30 233Q21 240 12 233ZM52 154L63 151M15.5 288Q25 293 34.5 288"/>`);
-
-// What sits inside, each in the colour of its value.
-const LUNG = "M4.5 77C9 71.5 19 73.5 22 83C25 93 24.5 104 21.5 107C17 109 9 105 5.5 100C4.5 93 4.5 85 4.5 77Z";
-const ORGANS = `<g class="bs-o" data-o="oxygen"><path d="${LUNG}"/><path transform="scale(-1 1)" d="${LUNG}"/><path class="k" d="M0 64V76M0 74L7 82M0 74L-7 82M10 88L17 95M11 85L18 86M-10 88L-17 95M-11 85L-18 86"/></g>`
-  + `<g class="bs-o" data-o="heart"><path d="M7 101L1.5 94.500A4 4 0 0 1 7 89.500A4 4 0 0 1 12.5 94.500Z"/></g>`
-  + `<g class="bs-o" data-o="hunger"><path d="M2 110C2 115 -2 115 -6 117C-13 120 -13 130 -5 131C5 132 11 125 10 117C9.5 112 6 110 2 110Z"/></g>`
-  + `<g class="bs-o" data-o="thirst"><path d="M0 134C3.5 139 5.5 141.5 5.5 144.500A5.5 5.5 0 0 1 -5.5 144.500C-5.5 141.5 -3.5 139 0 134Z"/></g>`;
 
 // ---- the cards
 
@@ -90,16 +74,16 @@ const LEFT = ["health", "heart", "oxygen"], RIGHT = ["thirst", "hunger", "temp"]
 const col = (list, x, y) => list.map((k, i) => card(k, x, y + i * (H + GAP))).join("");
 const table = (list, cols, x, y) => list.map((k, i) => card(k, x + (i % cols) * (W + GAP), y + Math.floor(i / cols) * (H + GAP))).join("");
 const FIG_W = 180, MAIN = 2 * W + FIG_W + 2 * GAP, TALL = 3 * H + 2 * GAP;
-const figure = (id) => `<g transform="translate(${W + GAP} 0)"><path class="b" d="M10 0H${FIG_W}V${TALL - 10}L${FIG_W - 10} ${TALL}H0V10Z"/>
+const figure = () => `<g transform="translate(${W + GAP} 0)"><path class="b" d="M10 0H${FIG_W}V${TALL - 10}L${FIG_W - 10} ${TALL}H0V10Z"/>
   <path class="r" d="${Array.from({ length: 21 }, (_, i) => `M6 ${10 + i * 15.1}h${i % 5 ? 4 : 8}M${FIG_W - 6} ${10 + i * 15.1}h-${i % 5 ? 4 : 8}`).join("")}"/>
-  <g transform="translate(${FIG_W / 2} 5) scale(.985)"><ellipse class="g" cx="0" cy="322" rx="62" ry="6"/><ellipse class="g" cx="0" cy="322" rx="44" ry="4"/>
-  <clipPath id="${id}"><rect class="bs-lvl" x="-90" y="0" width="180" height="330"/></clipPath>
-  <g class="bs-s dim">${SUIT}</g><g class="bs-s lit" clip-path="url(#${id})">${SUIT}</g>${ORGANS}</g></g>`;
+  <g transform="translate(${FIG_W / 2} 319)"><ellipse class="g" rx="66" ry="7"/><ellipse class="g" rx="48" ry="4.5"/></g></g>`;
+// Where the pilot stands, in the units of the picture (from the left of the figure's frame).
+const PILOT = { x: 1, y: 4, w: 178, h: 318 };
 
 // The picture in four arrangements: whichever fits its place best is shown. `like`: how much the figure is worth.
 const SHAPES = {
-  wide: { w: MAIN + 14 + 2 * W + GAP, h: TALL, like: 1.35, draw: (id) => col(LEFT, 0, 0) + figure(id) + col(RIGHT, W + FIG_W + 2 * GAP, 0) + `<path class="r" d="M${MAIN + 7} 4V${TALL - 4}"/>` + table(AROUND, 2, MAIN + 14, 0) },
-  tall: { w: MAIN, h: TALL + 14 + 2 * H + GAP, like: 1.35, draw: (id) => col(LEFT, 0, 0) + figure(id) + col(RIGHT, W + FIG_W + 2 * GAP, 0) + `<path class="r" d="M4 ${TALL + 7}H${MAIN - 4}"/><g transform="translate(${(MAIN - 3 * W - 2 * GAP) / 2} ${TALL + 14})">${table(AROUND, 3, 0, 0)}</g>` },
+  wide: { figure: true, w: MAIN + 14 + 2 * W + GAP, h: TALL, like: 1.35, draw: () => col(LEFT, 0, 0) + figure() + col(RIGHT, W + FIG_W + 2 * GAP, 0) + `<path class="r" d="M${MAIN + 7} 4V${TALL - 4}"/>` + table(AROUND, 2, MAIN + 14, 0) },
+  tall: { figure: true, w: MAIN, h: TALL + 14 + 2 * H + GAP, like: 1.35, draw: () => col(LEFT, 0, 0) + figure() + col(RIGHT, W + FIG_W + 2 * GAP, 0) + `<path class="r" d="M4 ${TALL + 7}H${MAIN - 4}"/><g transform="translate(${(MAIN - 3 * W - 2 * GAP) / 2} ${TALL + 14})">${table(AROUND, 3, 0, 0)}</g>` },
   cards: { w: 4 * W + 3 * GAP, h: TALL, like: 1, draw: () => table([...LEFT, ...RIGHT, ...AROUND], 4, 0, 0) },
   row: { w: 6 * W + 5 * GAP, h: 2 * H + GAP, like: 1, draw: () => table([...LEFT, ...RIGHT, ...AROUND], 6, 0, 0) },
 };
@@ -116,32 +100,40 @@ const CSS = `.bs{display:block;overflow:visible;--c:var(--bs-ok,#5fe3ff);font-fa
 .bs-c.good{--c:var(--bs-good,#5be49b)}.bs-c.warn{--c:var(--bs-warn,#ffc247)}.bs-c.bad{--c:var(--bs-bad,#ff6b6b)}
 .bs-c.good .x,.bs-c.warn .x,.bs-c.bad .x{fill:var(--c)}.bs-c.warn .b,.bs-c.bad .b{stroke:var(--c);fill:color-mix(in srgb,var(--c) 14%,rgba(4,10,18,.5))}
 .bs-c.none .i,.bs-c.none .x{opacity:.45}
-.bs-s .e{fill:rgb(5,14,24);stroke:var(--c);stroke-width:1.1;stroke-linejoin:round}.bs-s .l{fill:none;stroke:var(--c);stroke-width:.6;opacity:.6}
-.bs-s .v{fill:color-mix(in srgb,var(--c) 26%,rgb(5,14,24));stroke:var(--c);stroke-width:1}.bs-s .p{fill:none;stroke:var(--c);stroke-width:1.1;stroke-linejoin:round}
-.bs-s.dim{opacity:.3}.bs-s.warn{--c:var(--bs-warn,#ffc247)}.bs-s.bad{--c:var(--bs-bad,#ff6b6b)}
-.bs-o{--c:var(--text,#eef4fb)}.bs-o path{fill:color-mix(in srgb,var(--c) 34%,rgba(5,14,24,.55));stroke:var(--c);stroke-width:1}.bs-o .k{fill:none;stroke-width:.8}
-.bs-o.warn{--c:var(--bs-warn,#ffc247)}.bs-o.bad{--c:var(--bs-bad,#ff6b6b)}.bs-o.none{opacity:.35}`;
+.bs-w{position:relative;width:100%;height:100%;overflow:hidden}.bs-w.fixed{width:max-content;height:max-content}
+.bs-w canvas{position:absolute;pointer-events:none}.bs-w canvas[hidden]{display:none}
+.bs-w.moving .bs-c[data-k=heart]:not(.none) .i{visibility:hidden}`;
 
 const share = (g) => (g && g.max > 0 ? Math.max(0, Math.min(1, g.current / g.max)) : null);
 const level = (p) => (p < 0.25 ? "bad" : p < 0.5 ? "warn" : "");
 const place = (v, a, b) => Math.max(0, Math.min(1, (v - a) / (b - a)));
 const TOX = ["Sober", "Mild", "High", "Overdose"];
-let count = 0;
+const FPS = 30;
+const probe = document.createElement("canvas").getContext("2d");
+const rgb = (css, usual) => { probe.fillStyle = usual; probe.fillStyle = css.trim() || usual; const f = probe.fillStyle; return f[0] === "#" ? [1, 3, 5].map((i) => parseInt(f.slice(i, i + 2), 16) / 255) : (f.match(/[\d.]+/g) ?? [0, 0, 0]).slice(0, 3).map((n) => n / 255); };
 
 export class BodyScan {
-  /** @param {HTMLElement} box  @param {{ shape?: string, fixed?: boolean }} [o]  fixed: its own size, not that of the box */
+  /** @param {HTMLElement} box  @param {{ shape?: string, fixed?: boolean, live?: boolean }} [o]  fixed: its own size, not that of the box; live: animated */
   constructor(box, o = {}) {
     this.box = box;
     this.o = o;
-    this.id = `bs-clip-${++count}`;
+    this.wrap = document.createElement("div");
+    this.wrap.className = `bs-w${o.fixed ? " fixed" : ""}`;
     this.svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     this.svg.classList.add("bs");
+    this.pilot = document.createElement("canvas");
     if (!document.getElementById("bs-css")) { const s = document.createElement("style"); s.id = "bs-css"; s.textContent = CSS; document.head.append(s); }
-    box.append(this.svg);
+    this.wrap.append(this.svg, this.pilot);
+    box.append(this.wrap);
     this.trends = { oxygen: new TrendEstimator(), hunger: new TrendEstimator(), thirst: new TrendEstimator() };
     this.now = {};
+    this.look = { level: 0, state: "none", organs: ["none", "none", "none", "none"] };
+    this.cost = { fps: 0, ms: null };
     if (o.fixed) this.shape(SHAPES[o.shape] ? o.shape : "wide");
     else new ResizeObserver(() => this.fit()).observe(box);
+    // Another theme or the colour of your ship: the pilot is coloured again.
+    new MutationObserver(() => this.stand()).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
+    this.setLive(!!o.live);
   }
 
   fit() {
@@ -149,6 +141,22 @@ export class BodyScan {
     if (w < 20 || h < 20) return;
     const worth = ([, s]) => Math.min(w / s.w, h / s.h) * s.like;
     this.shape(Object.entries(SHAPES).sort((a, b) => worth(b) - worth(a))[0][0]);
+    this.put();
+  }
+
+  /** Lays the pilot (and the moving heart line) over the picture. */
+  put() {
+    if (!this.name) return;
+    const s = SHAPES[this.name], w = this.o.fixed ? s.w + 2 : this.wrap.clientWidth, h = this.o.fixed ? s.h + 2 : this.wrap.clientHeight;
+    const k = Math.min(w / (s.w + 2), h / (s.h + 2)), x = (w - (s.w + 2) * k) / 2 + k, y = (h - (s.h + 2) * k) / 2 + k;
+    const at = (c, a) => { if (c) Object.assign(c.style, { left: `${x + a.x * k}px`, top: `${y + a.y * k}px`, width: `${a.w * k}px`, height: `${a.h * k}px` }); };
+    const p = { ...PILOT, x: PILOT.x + W + GAP };
+    at(this.pilot, p); at(this.glass, p);
+    const [hx, hy] = this.heartAt;
+    at(this.pulse, { x: hx + 28, y: hy + 23, w: W - 56, h: 28 });
+    this.pilot.hidden = this.seen || !s.figure;
+    if (this.glass) this.glass.hidden = !this.seen || !s.figure;
+    this.shrink();
   }
 
   shape(name) {
@@ -158,13 +166,12 @@ export class BodyScan {
     this.svg.setAttribute("viewBox", `-1 -1 ${s.w + 2} ${s.h + 2}`);
     if (this.o.fixed) { this.svg.setAttribute("width", s.w + 2); this.svg.setAttribute("height", s.h + 2); }
     else { this.svg.setAttribute("width", "100%"); this.svg.setAttribute("height", "100%"); }
-    this.svg.innerHTML = s.draw(this.id);
+    this.svg.innerHTML = s.draw();
     this.parts = Object.fromEntries([...this.svg.querySelectorAll(".bs-c")].map((g) => [g.dataset.k, { g, f: g.querySelector(".f"), m: g.querySelector(".m"), x: g.querySelector(".x"), n: g.querySelector(".n") }]));
-    this.organs = Object.fromEntries([...this.svg.querySelectorAll(".bs-o")].map((g) => [g.dataset.o, g]));
-    this.lit = this.svg.querySelector(".bs-s.lit");
-    this.lvl = this.svg.querySelector(".bs-lvl");
+    this.heartAt = this.parts.heart.g.getAttribute("transform").match(/[\d.]+/g).map(Number);
     this.shown = {};
     this.paint();
+    this.put();
   }
 
   /** Runs `f` only when `key` has another value than last time. */
@@ -183,15 +190,13 @@ export class BodyScan {
     this.once(`${k}.m`, at, () => { p.m.style.display = at ? "inline" : ""; if (at) p.m.setAttribute("transform", at); });
   }
 
-  organ(k, cls) { const g = this.organs[k]; if (g) this.once(`o.${k}`, cls, () => g.setAttribute("class", `bs-o ${cls}`)); }
-
   /** The newest frame of the game, or null when there is none. */
   update(f) {
     const v = f?.actor?.vitals ?? null, now = performance.now() / 1000;
     this.now = { v, env: f?.actor?.environment ?? null, est: {} };
     for (const [k, t] of Object.entries(this.trends)) { const p = share(v?.[k]); if (p != null) this.now.est[k] = t.add(p, now); }
-    // Out of sight: nothing to do until it shows again (fit() paints then).
-    if (this.parts && this.svg.getClientRects().length) this.paint();
+    // Out of sight: nothing to do until it shows again (the next frame paints then).
+    if (this.parts && this.svg.getClientRects().length) { this.paint(); if (this.look.dirty) this.stand(); }
   }
 
   paint() {
@@ -200,17 +205,14 @@ export class BodyScan {
       const p = share(v?.[k]), e = est[k];
       const left = e?.state === "falling" && e.secondsToEmpty < 7200 ? `~${span(Math.max(60, e.secondsToEmpty))} left` : "";
       this.set(k, p == null ? none : { text: `${Math.round(p * 100)}%`, cls: level(p), fill: p, note: left });
-      this.organ(k, p == null ? "none" : level(p));
-    }
-    const hp = share(v?.health);
-    if (this.lvl) {
-      const y = Math.round(330 * (1 - (hp ?? 0)));
-      this.once("hp.y", y, () => { this.lvl.setAttribute("y", y); this.lvl.setAttribute("height", 330 - y); });
-      this.once("hp.c", hp == null ? "" : level(hp), () => this.lit.setAttribute("class", `bs-s lit ${hp == null ? "" : level(hp)}`));
     }
     const bpm = Math.round(v?.heart_rate ?? 0), fast = bpm > 140 ? "bad" : bpm > 110 ? "warn" : "";
     this.set("heart", !v || !bpm ? none : { text: `${bpm} bpm`, cls: fast, mark: place(bpm, 40, 180) });
-    this.organ("heart", !bpm ? "none" : fast);
+    const hp = share(v?.health), of = (p) => (p == null ? "none" : level(p));
+    const look = { level: hp ?? 0, state: of(hp), organs: [bpm ? fast : "none", of(share(v?.oxygen)), of(share(v?.hunger)), of(share(v?.thirst))] };
+    const key = JSON.stringify([Math.round(look.level * 100), look.state, look.organs]);
+    this.bpm = bpm;
+    if (key !== this.key) { this.key = key; this.look = { ...look, dirty: true }; }
     const t = v?.body_temperature?.max > 0 ? v.body_temperature.current : null;
     this.set("temp", t == null ? none : { text: `${t.toFixed(1)}°C`, cls: t < 35 || t > 39.5 ? "bad" : t < 36 || t > 38.3 ? "warn" : "", mark: place(t, 32, 42), note: t < 36 ? "Too cold" : t > 38.3 ? "Too hot" : "Body temp" });
     const x = v ? Math.max(0, Math.min(3, v.intoxication_level ?? 0)) : null;
@@ -221,6 +223,124 @@ export class BodyScan {
     this.set("rad", rad == null ? none : { text: rad >= 100 ? `${Math.round(rad)}` : rad.toFixed(rad > 0 ? 2 : 0), cls: rad > 0 ? "warn" : "", fill: rad > 0 ? place(Math.log10(1 + rad), 0, 3) : 0 });
     this.set("pressure", atm == null ? none : { text: `${atm.toFixed(2)} atm`, mark: place(atm, 0, 2) });
     this.set("gravity", g == null ? none : { text: `${g.toFixed(2)} g`, mark: place(g, 0, 2) });
+  }
+
+  // ---- the pilot
+
+  colours() {
+    const css = getComputedStyle(this.wrap), of = (n, usual) => rgb(css.getPropertyValue(n), usual);
+    const ok = of("--bs-ok", "#5fe3ff"), warn = of("--bs-warn", "#ffc247"), bad = of("--bs-bad", "#ff6b6b"), pale = ok.map((n) => n * 0.45 + 0.55), none = ok.map((n) => n * 0.35);
+    return { suit: { none: ok, "": ok, warn, bad }, organ: { none, "": pale, warn, bad } };
+  }
+
+  /** The still picture, coloured for the values now. */
+  async stand() {
+    this.look.dirty = false;
+    if (this.seen || !SHAPES[this.name]?.figure) { this.look.dirty = !this.seen; return; }
+    const s = await loadStill().catch(() => null);
+    if (!s) return;
+    const c = this.colours(), l = this.look;
+    const key = JSON.stringify([c.suit[l.state], l.organs.map((o) => c.organ[o]), Math.round(l.level * 100)]);
+    if (key === this.stood) return;
+    this.stood = key;
+    colourStill((this.full ??= document.createElement("canvas")), s, c.suit[l.state], l.organs.map((o) => c.organ[o]), l.level);
+    this.shrink(true);
+  }
+
+  /** The coloured picture at the size it is shown: scaled here once, it stays sharp without flicker. */
+  shrink(again = false) {
+    if (!this.full || this.pilot.hidden) return;
+    const q = this.pilot.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, 3), w = Math.round(q.width * k), h = Math.round(q.height * k), c = this.pilot;
+    if (w < 8 || (!again && c.width === w && c.height === h)) return;
+    let from = this.full;
+    while (from.width > w * 2) { // by halves: every point counts
+      const n = document.createElement("canvas"); n.width = Math.round(from.width / 2); n.height = Math.round(from.height / 2);
+      n.getContext("2d").drawImage(from, 0, 0, n.width, n.height); from = n;
+    }
+    c.width = w; c.height = h;
+    const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(from, 0, 0, w, h);
+  }
+
+  /** Switches between the animated and the still version. */
+  setLive(on) {
+    if (on === this.live) return;
+    this.live = on;
+    const turn = (this.turn = (this.turn ?? 0) + 1);
+    if (!on) { this.rest(); this.stand(); return; }
+    this.stand(); // until the 3D one is there
+    this.glass = document.createElement("canvas"); this.pulse = document.createElement("canvas");
+    this.glass.hidden = true;
+    this.wrap.append(this.glass, this.pulse);
+    let soft = false;
+    try { soft = !!localStorage.getItem("scdash.softwareGl"); } catch { /* no */ } // for tests on a PC without a graphics card
+    import("./suit3d.js").then((m) => m.Suit3d.on(this.glass, { soft })).then((g) => {
+      if (turn !== this.turn) { g?.end(); return; }
+      if (!g) { this.failed = true; this.rest(); return; }
+      this.suit = g;
+      Object.assign(this, { clock: 0, beats: 0, breaths: 0, level: this.look.level, times: [], last: 0, due: 0 });
+      const tick = (t) => { if (turn !== this.turn) return; requestAnimationFrame(tick); this.frame(t); };
+      requestAnimationFrame(tick);
+    }).catch((e) => { console.warn("Body scan can't be drawn in 3D:", e.message); if (turn === this.turn) { this.failed = true; this.rest(); } });
+  }
+
+  /** Back to the still picture. */
+  rest() {
+    this.suit?.end(); this.suit = null; this.seen = false; this.stood = "";
+    this.glass?.remove(); this.pulse?.remove(); this.glass = this.pulse = null;
+    this.wrap.classList.remove("moving");
+    this.cost = { fps: 0, ms: null };
+    if (this.parts) this.put();
+    this.stand();
+  }
+
+  frame(now) {
+    if (now < this.due || !this.name) return;
+    this.due = Math.max(this.due + 1000 / FPS, now + 1000 / FPS - 9); // steps on the beat of the screen
+    const dt = Math.min(0.1, (now - (this.last || now)) / 1000), off = document.documentElement.classList.contains("hud-off");
+    this.last = now;
+    while (this.times[0] < now - 1000) this.times.shift();
+    this.cost.fps = this.times.length;
+    const r = this.wrap.getBoundingClientRect();
+    if (!r.width || r.bottom < 0 || r.right < 0 || r.top > innerHeight || r.left > innerWidth) return;
+    if (this.suit.lost) { this.failed = true; this.turn++; this.rest(); return; }
+    // No values from the game, or Animations off: the still picture.
+    const moving = !off && !!this.now.v;
+    if (moving !== !!this.seen) { this.seen = moving; this.wrap.classList.toggle("moving", moving); this.put(); this.stood = ""; this.stand(); }
+    if (!moving) { this.pulse.width = 0; return; }
+    const bpm = this.bpm || 0;
+    this.clock += dt; this.beats += (dt * bpm) / 60; this.breaths += dt * Math.min(0.5, Math.max(0.2, (bpm || 60) / 290));
+    this.level += (this.look.level - this.level) * Math.min(1, dt * 2.5);
+    if (SHAPES[this.name].figure) {
+      const g = this.glass, q = g.getBoundingClientRect(), k = Math.min(1000, Math.max(640, q.height * Math.min(devicePixelRatio || 1, 2))) / Math.max(1, q.height), w = Math.round(q.width * k), h = Math.round(q.height * k);
+      if (g.width !== w || g.height !== h) { g.width = w; g.height = h; }
+      if (!this.tones || now - this.tonesAt > 1000) { this.tones = this.colours(); this.tonesAt = now; }
+      const l = this.look, low = 0.65 + 0.35 * Math.sin(this.clock * 4.2); // what needs you now goes up and down
+      const p = this.clock / 24, b = this.beats % 1, br = 0.5 - 0.5 * Math.cos(this.breaths * Math.PI * 2);
+      this.suit.draw({
+        yaw: Math.PI * 2 * p - 0.8 * Math.sin(Math.PI * 2 * p), tilt: 0.05, // slow at the front, quicker round the back
+        beat: bpm ? Math.exp(-b * 9) + 0.55 * Math.exp(-(((b - 0.28) / 0.07) ** 2)) : 0, breath: br,
+        colour: this.tones.suit[l.state], organs: l.organs.map((o) => { const c = this.tones.organ[o]; return o === "bad" ? c.map((n) => n * low) : c; }),
+        level: this.level, sweep: ((this.clock % 8) / 5) * 1.95,
+      });
+      this.cost.ms = this.suit.ms;
+    }
+    this.line(bpm);
+    this.times.push(now);
+  }
+
+  /** The heart line in its card, at your heart rate. */
+  line(bpm) {
+    const c = this.pulse, q = c.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, 2), w = Math.round(q.width * k), h = Math.round(q.height * k);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    const x = c.getContext("2d");
+    x.clearRect(0, 0, w, h);
+    if (!bpm || !w) return;
+    const tone = this.look.organs[0], [r, g, b] = (this.tones ?? this.colours()).organ[tone].map((n) => Math.round(n * 255)), shade = x.createLinearGradient(0, 0, w, 0);
+    shade.addColorStop(0, `rgba(${r},${g},${b},0)`); shade.addColorStop(0.35, `rgba(${r},${g},${b},.7)`); shade.addColorStop(1, `rgb(${r},${g},${b})`);
+    x.strokeStyle = shade; x.lineWidth = Math.max(1, h / 17); x.lineJoin = "round";
+    x.beginPath();
+    for (let i = 0; i <= w; i++) { const y = h * 0.66 - beatShape((((this.beats - (1 - i / w) * 1.6 * (bpm / 60)) % 1) + 1) % 1) * h * 0.56; if (i) x.lineTo(i, y); else x.moveTo(i, y); }
+    x.stroke();
   }
 }
 
