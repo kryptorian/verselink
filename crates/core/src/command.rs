@@ -171,7 +171,8 @@ impl Room {
     /// Forgets old positions, and everybody who isn't here. True: something changed.
     pub fn tick(&mut self, here: &[String]) -> bool {
         let n = self.shares.len();
-        self.shares.retain(|w, _| here.contains(w));
+        // People who are only in the voice channel: `voices` looks after them.
+        self.shares.retain(|w, _| w.starts_with("d:") || here.contains(w));
         self.seen.retain(|w, _| here.contains(w));
         let mut changed = n != self.shares.len();
         if self.control.as_ref().is_some_and(|c| !here.contains(c)) {
@@ -183,6 +184,13 @@ impl Room {
             changed = true;
         }
         changed
+    }
+
+    /// Those who are only in the voice channel and may be known here. Whoever left it shares nothing any more. True: something changed.
+    pub fn voices(&mut self, here: &[String]) -> bool {
+        let n = self.shares.len();
+        self.shares.retain(|w, _| !w.starts_with("d:") || here.contains(w));
+        n != self.shares.len()
     }
 
     pub fn empty(&self) -> bool {
@@ -257,6 +265,15 @@ mod tests {
         assert!(r.tick(&["a".into(), "b".into()]) && !r.tick(&["a".into(), "b".into()]));
         r.control = Some("b".into());
         assert!(r.tick(&["a".into()]) && r.control.is_none() && r.shared("b").is_null() && !r.shared("a").is_null());
+    }
+
+    #[test]
+    fn a_position_from_discord_goes_with_its_owner() {
+        let mut r = Room::default();
+        r.share("d:7", "Stanton", "").unwrap();
+        r.place("d:7", AT, Duration::ZERO).unwrap();
+        assert!(!r.tick(&["a".into()]) && !r.voices(&["d:7".into()]) && r.shared("d:7")["pos"].is_object());
+        assert!(r.voices(&[]) && r.shared("d:7").is_null());
     }
 
     #[test]

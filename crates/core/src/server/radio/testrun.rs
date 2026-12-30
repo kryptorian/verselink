@@ -119,7 +119,7 @@ async fn stop(app: &St, only: Option<u64>) {
     let words = format!(
         "Squad: {squad}. Relay: {relay}. Discord bot: {}. Voices go to: {}.\nSpeech recogniser: {}. Voice: {}. Local AI: {}.\nOverlays over the game: {}.",
         if bot { "in a channel" } else { "off" },
-        match s.out { Out::Me => "only me", Out::App => "the squad in VerseLink", Out::Mic => "Discord, as me", Out::Squad => "Discord, by the bot" },
+        match s.out { Out::Me => "only me", Out::App => "the squad in VerseLink", Out::Both => "the squad in VerseLink and Discord", Out::Mic => "Discord, as me", Out::Squad => "Discord, by the bot" },
         app.listen.active().map_or("none", |m| m.name),
         if !voices(app) { "none" } else if s.voicing.engine == Engine::Kokoro { "Kokoro" } else { "own voice server" },
         if roleplay::ai_ready(app) { "on" } else { "off" },

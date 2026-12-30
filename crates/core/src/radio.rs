@@ -77,19 +77,29 @@ fn letter(character: &str) -> char {
     }
 }
 
-/// Where a call goes.
+/// Where a call goes, and what this PC's VerseLink plays and connects. Each is a mode of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Out {
     /// Only the player hears it.
     #[default]
     Me,
-    /// The Discord channel, through the player's own bot or the squad host's.
+    /// Only Discord: the voice channel, through the player's own bot or the squad host's. No voices in VerseLink.
     Squad,
     /// The player's own microphone, as Discord hears it through a virtual cable.
     Mic,
-    /// Everybody in the squad session, in VerseLink itself.
+    /// Only VerseLink: everybody in the squad session. No bot.
     App,
+    /// VerseLink and Discord together: calls go to the session, and the host's station carries them to the
+    /// voice channel in its own words, and back.
+    Both,
+}
+
+impl Out {
+    /// The player talks with the squad in VerseLink.
+    pub fn in_app(self) -> bool {
+        matches!(self, Self::App | Self::Both)
+    }
 }
 
 /// The squad's voices in VerseLink itself, without Discord.
@@ -98,11 +108,13 @@ pub enum Out {
 pub struct InApp {
     /// Squadmates' messages and the station are played here.
     pub hear: bool,
-    /// Also what the bot says on Discord: for a player who isn't in the channel. Not chosen: whoever talks in VerseLink hears it.
+    /// Also what the bot says on Discord, on `Out::Both`: for a player who isn't in the channel.
     pub bot: Option<bool>,
     pub volume: f64,
     /// How loud two others are who talk with each other directly, as chatter far away. 0: not at all.
     pub far: f64,
+    /// The station tells this player alone what is new in the squad, on this PC.
+    pub news: bool,
     /// In the session this player hosts, the others hear a direct call as such chatter.
     pub overheard: bool,
     /// Squadmates who aren't played here, by their name in the session.
@@ -111,7 +123,7 @@ pub struct InApp {
 
 impl Default for InApp {
     fn default() -> Self {
-        Self { hear: true, bot: None, volume: 0.8, far: 0.45, overheard: true, muted: Vec::new() }
+        Self { hear: true, bot: None, volume: 0.8, far: 0.45, news: true, overheard: true, muted: Vec::new() }
     }
 }
 
@@ -227,11 +239,15 @@ pub struct Station {
     pub voice: String,
     /// It hears the channel, and passes on what begins with its name (ears.rs).
     pub listen: bool,
+    /// While it listens: coordinates that people paste into the channel's chat go to the squad, once they said yes.
+    pub chat: bool,
+    /// The local AI puts what it passes on in other words. Off: it says who said what.
+    pub ai: bool,
 }
 
 impl Default for Station {
     fn default() -> Self {
-        Self { on: false, name: "Command".into(), role: "command".into(), voice: "bf_emma".into(), listen: false }
+        Self { on: false, name: "Command".into(), role: "command".into(), voice: "bf_emma".into(), listen: false, chat: false, ai: false }
     }
 }
 
@@ -434,7 +450,14 @@ impl Settings {
     /// What of the squad's voices is played on this PC.
     pub fn app_wants(&self) -> crate::squad::Wants {
         use crate::squad::Wants;
-        if !self.app.hear { Wants::Nothing } else if self.app.bot.unwrap_or(self.out == Out::App) { Wants::All } else { Wants::App }
+        match self.out {
+            // Discord has the voices. The same ones here would come twice.
+            Out::Squad | Out::Mic => Wants::Nothing,
+            _ if !self.app.hear => Wants::Nothing,
+            // Nothing of Discord reaches them otherwise.
+            Out::App => Wants::All,
+            Out::Both | Out::Me => if self.app.bot == Some(true) { Wants::All } else { Wants::App },
+        }
     }
 
     /// The replies the station can pick from. Without any of the chosen kind it uses the ready ones.
@@ -487,6 +510,13 @@ impl Settings {
     /// The words of one press: a line other than the last one, if there is a choice.
     pub fn pick(&self, c: &Call, last: Option<&str>) -> Result<String, String> {
         one_of(&self.choices(c)?, last).ok_or_else(|| "There is nothing to say.".into())
+    }
+
+    /// Only the line of a call, without who calls whom.
+    pub fn bare_line<'a>(who: &str, text: &'a str) -> &'a str {
+        let low = text.to_ascii_lowercase();
+        let who = who.to_ascii_lowercase();
+        [format!("this is {who}. "), format!("{who} here. ")].iter().find_map(|m| low.find(m.as_str()).map(|i| i + m.len())).and_then(|i| text.get(i..)).filter(|t| !t.trim().is_empty()).unwrap_or(text)
     }
 
     /// The line as it is spoken, with who calls whom.

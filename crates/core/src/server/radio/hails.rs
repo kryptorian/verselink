@@ -218,7 +218,7 @@ async fn listed(app: &St, from: &str, loud: bool) -> Result<Value, String> {
     app.radio.hails.board.lock().unwrap().room.got(from);
     let room = command::room(app, from).await;
     // Without a bot the station speaks in VerseLink, and not everybody plays that.
-    let loud = loud && (from == SELF || in_channel(app).await || inapp::hears(app, from));
+    let loud = loud && (from == SELF || if in_channel(app).await { inapp::bridged(app) || !inapp::only_here(app, from) } else { inapp::hears(app, from) });
     Ok(json!({ "hails": app.radio.hails.board.lock().unwrap().view(from), "aloud": loud, "station": app.radio.settings().station.name, "tests": true, "room": room }))
 }
 
@@ -332,7 +332,7 @@ fn cleaned(v: Value) -> Vec<Value> {
     rows
 }
 
-/// What the copilot says on this PC about the change, when no station says it in the channel.
+/// What this player is told on this PC about the change, when no station says it to all.
 fn lines(old: &[Value], new: &[Value]) -> Vec<String> {
     let mut out = Vec::new();
     for h in new {
@@ -384,18 +384,11 @@ fn fresh(app: &St, v: Value, aloud: bool) {
                 let (app, who) = (app.clone(), format!("{}{}. ", if s.callsign.is_empty() { String::new() } else { format!("{}, ", s.callsign) }, s.station.name));
                 tokio::spawn(async move {
                     if let Err(e) = station_to_player(&app, &format!("{who}{}", l.join(" "))).await {
-                        app.hub.say(&format!("Radio: {e}"), "voice");
+                        app.hub.squad(&e);
                     }
                 });
             } else {
-                // The copilot reads it. Whoever watches still sees that the station speaks.
-                let name = asked::called(app);
-                let mut before = 0;
-                for l in &l {
-                    app.hub.say(&format!("Radio: {l}"), "voice");
-                    faces::show(app, &name, &Default::default(), json!({ "station": true, "text": l, "ms": l.len() * 65, "after": before, "step": 40, "levels": [] }));
-                    before += l.len() * 65 + 500;
-                }
+                l.iter().for_each(|l| app.hub.squad(l));
             }
         }
         let open = |l: &[Value]| l.iter().any(|h| h["mine"] == true && h["done"].is_null());
@@ -405,7 +398,7 @@ fn fresh(app: &St, v: Value, aloud: bool) {
     };
     // Only the player hears these.
     if mine_new && app.radio.settings().hails.spot {
-        app.hub.say("Type show location in the game chat, so that those who come can find you.", "voice");
+        app.hub.squad("Type show location in the game chat, so that those who come can find you.");
     }
     hail_place::follow(app, &new);
     app.hub.send("hail", &view(app));
@@ -422,8 +415,8 @@ pub(in crate::server) fn wants_spot(app: &App) -> bool {
 /// The player typed /showlocation while their call is open.
 pub(in crate::server) async fn spot(app: &St, pos: Pos, at_ms: i64) {
     match act(app, json!({ "do": "spot", "pos": pos, "age": (wall_ms() - at_ms).max(0) })).await {
-        Ok(()) => app.hub.say("Your position goes to those who come.", "voice"),
-        Err(e) => app.hub.say(&format!("Radio: {e}"), "voice"),
+        Ok(()) => app.hub.squad("Your position goes to those who come."),
+        Err(e) => app.hub.squad(&e),
     }
 }
 
@@ -458,7 +451,7 @@ pub(super) fn then(app: &St, v: Value, after: Duration) {
         tokio::time::sleep(TURN / 2).await;
         if let Err(e) = act(&app, v).await {
             println!("[radio] {e}");
-            app.hub.say(&format!("Radio: {e}"), "voice");
+            app.hub.squad(&e);
         }
     });
 }
@@ -552,14 +545,14 @@ pub(super) async fn understood(app: &St, said: &str, after: Duration) {
     let (mut line, more) = reply_to(&s.callsign, &me, &message, own_open(app), can && s.out != Out::Me && !alone);
     let since = std::time::Instant::now();
     // The squad hears the player and the station here: a message for it is passed on, as in the voice channel.
-    if s.out == Out::App && !alone && asked::for_all(&message) && matches!(&*app.squad.lock().await, Squad::Host(_)) {
+    if s.out.in_app() && !alone && asked::for_all(&message) && matches!(&*app.squad.lock().await, Squad::Host(_)) {
         let who = if s.callsign.is_empty() { "A pilot" } else { &s.callsign };
         line = format!("{} {}", s.station.to_all(), listening::relay(app, who, &message).await);
     }
     tokio::time::sleep((TURN + after).saturating_sub(since.elapsed())).await;
     if let Err(e) = station_to_player(app, &line).await {
         println!("[radio] the station couldn't answer: {e}");
-        app.hub.say(&format!("Radio: {e}"), "voice");
+        app.hub.squad(&e);
     }
     if more {
         *app.radio.hails.open.lock().unwrap() = Some(std::time::Instant::now());
@@ -644,7 +637,9 @@ pub(in crate::server) fn begin(app: &St) {
             let (news, changed, steps) = {
                 let mut b = app.radio.hails.board.lock().unwrap();
                 let before = b.room.last();
+                let gone = b.room.voices(&pasted::may(&app));
                 let (news, changed) = b.tick(&ids, others, wall_ms());
+                let changed = changed || gone;
                 (news, changed, (before, b.room.last()))
             };
             if news.is_empty() && !changed {

@@ -452,7 +452,7 @@ if (W === "stats") {
   } else stream({ roleplay: show });
 } else if (W === "radio") {
   // Whoever speaks on the squad radio: their own picture or a voice wave, their name and the words.
-  const { VoiceWave } = await import("../wave.js");
+  const { VoiceWave } = await import("../wave.js"), { discord } = await import("../discord.js");
   const box = el("div", "rad"), left = el("div", "rad-left"), words = el("div", "rad-words");
   const pic = el("img", "rad-pic"), name = el("b"), role = el("span", "rad-role"), text = el("p");
   pic.alt = "";
@@ -483,6 +483,9 @@ if (W === "stats") {
     name.textContent = m.who || "Pilot";
     box.classList.toggle("far", !!m.far);
     role.textContent = m.far ? "Far away" : m.look?.line || (m.station ? "Station" : "Squad");
+    // What somebody on Discord said, in the station's words.
+    if (m.via) role.replaceChildren(discord(`, for ${m.via}`));
+    role.style.opacity = m.via ? "1" : "";
     text.textContent = m.far ? `Talks with ${m.with}` : q.get("words") === "0" && !m.state ? "" : m.text ?? "";
     text.hidden = !text.textContent;
     box.classList.add("on");
@@ -533,6 +536,7 @@ if (W === "stats") {
     const lines = [
       { who: "Talon two", look: own?.image ? own : { image: badge, line: own?.line }, text: "Command, this is Talon two. Moving to your position now." },
       { who: "Command", station: true, text: "Copy, Talon two. The way is clear." },
+      { who: "Command", station: true, via: "Marcus", text: "All wings, this is Command: Marcus is on the way to Daymar." },
       { who: "Viper", text: "Viper here. I have two ships on my left." },
     ];
     let i = 0;

@@ -72,7 +72,7 @@ pub(super) fn follow(app: &App, hails: &[Value]) {
         app.hub.send("nav", &nav.view(wall_ms()));
         drop(nav);
         if let Some(t) = say {
-            app.hub.say(&t, "voice");
+            app.hub.squad(&t);
         }
     }
 }

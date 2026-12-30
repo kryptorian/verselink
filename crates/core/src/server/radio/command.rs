@@ -27,6 +27,9 @@ pub(in crate::server) struct Local {
     /// The newest line of Command that this player was told.
     noted: std::sync::Mutex<Option<u64>>,
     load: std::sync::Mutex<Option<crate::pcload::Meter>>,
+    /// A number for each person who is only in the voice channel. It stays theirs, so that a waypoint never
+    /// jumps to somebody else, and squadmates' PCs never get Discord's own.
+    voices: std::sync::Mutex<HashMap<u64, usize>>,
 }
 
 /// Somebody the calls can be about: known here by `key`, to others by `id`.
@@ -69,15 +72,23 @@ async fn roster(app: &St) -> Vec<Pilot> {
             out.push(Pilot { key: SELF.into(), id: SELF.into(), name: if own.is_empty() { "You".into() } else { own }, host: true, app: true, away: false, voice });
         }
     }
-    for (i, (id, name)) in heard.into_iter().enumerate() {
-        out.push(Pilot { key: format!("d:{id}"), id: format!("v{}", i + 1), name, host: false, app: false, away: false, voice: Some(true) });
+    for (id, name) in heard {
+        let mut v = app.radio.hails.cmd.voices.lock().unwrap();
+        let i = v.len() + 1;
+        out.push(Pilot { key: format!("d:{id}"), id: format!("v{}", v.entry(id).or_insert(i)), name, host: false, app: false, away: false, voice: Some(true) });
     }
     out
+}
+
+/// Somebody is in the voice channel who isn't in VerseLink.
+pub(super) async fn guests(app: &St) -> bool {
+    roster(app).await.iter().any(|p| !p.app)
 }
 
 /// All that this player may see of it.
 pub(super) async fn room(app: &St, who: &str) -> Value {
     let all = roster(app).await;
+    let bot = app.radio.bot.lock().await.as_ref().is_some_and(Bot::on);
     let b = app.radio.hails.board.lock().unwrap();
     let commands = who == SELF || b.room.control.as_deref() == Some(who);
     let id = |key: &str| json!(all.iter().find(|p| p.key == key).map(|p| p.id.as_str()));
@@ -88,12 +99,14 @@ pub(super) async fn room(app: &St, who: &str) -> Value {
             a["who"] = id(a["who"].as_str().unwrap_or(""));
         }
     }
-    let pilots: Vec<Value> = all.iter().filter(|p| p.app || commands).map(|p| {
+    let pilots: Vec<Value> = all.iter().map(|p| {
         json!({ "id": p.id, "name": p.name, "host": p.host, "app": p.app, "away": p.away, "voice": p.voice, "share": b.room.shared(&p.key), "control": b.room.control.as_deref() == Some(&p.key) })
     }).collect();
     let (line, lines) = private::view(app, who, commands);
     let pairs: Vec<Value> = private::pairs(app).iter().map(|p| json!([id(&p[0]), id(&p[1])])).collect();
     let mut v = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": app.radio.settings().app.overheard, "connects": true, "only": true, "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
+    // For everybody: whether people on Discord are part of it, and how.
+    v["discord"] = if bot { json!({ "tell": inapp::bridged(app), "chat": pasted::view(app) }) } else { Value::Null };
     if commands {
         let app: Vec<(String, String)> = all.iter().filter(|p| p.app).map(|p| (p.key.clone(), p.name.clone())).collect();
         v["log"] = b.room.log(&app);
@@ -136,7 +149,7 @@ fn keep(app: &St, v: Value, aloud: bool) {
     let old = c.noted.lock().unwrap().replace(new);
     if let Some(old) = old.filter(|_| !aloud && v["commands"] != true) {
         for n in v["notes"].as_array().into_iter().flatten().filter(|n| n["n"].as_u64() > Some(old)) {
-            app.hub.say(&format!("Command: {}", n["text"].as_str().unwrap_or("")), "voice");
+            app.hub.squad(&format!("Command: {}", n["text"].as_str().unwrap_or("")));
         }
     }
     *c.noted.lock().unwrap() = Some(new.max(old.unwrap_or(0)));
@@ -192,9 +205,6 @@ async fn look(app: &St, tell: bool) {
     if app.radio.hails.board.lock().unwrap().room.control.is_none() {
         theirs["log"] = Value::Null;
         theirs["heard"] = Value::Null;
-        for p in theirs["pilots"].as_array_mut().into_iter().flatten().filter(|p| p["app"] == false) {
-            *p = Value::Null;
-        }
     }
     let changed = std::mem::replace(&mut *c.told.lock().unwrap(), theirs.clone()) != theirs;
     if tell || changed {
@@ -232,6 +242,9 @@ fn cleaned(v: Value) -> Value {
     let pairs: Vec<Value> = rows(&v["pairs"], 40).iter().map(|p| json!([id(&p[0]), id(&p[1])])).collect();
     let mut out = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": v["overheard"] == true, "connects": v["connects"] == true, "only": v["only"] == true, "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
         "notes": rows(&v["notes"], 60).iter().map(|n| json!({ "n": n["n"].as_u64(), "text": text(&n["text"], 200), "all": n["all"] == true, "atMs": n["atMs"].as_i64() })).collect::<Vec<_>>() });
+    if v["discord"].is_object() {
+        out["discord"] = json!({ "tell": v["discord"]["tell"] == true, "chat": v["discord"]["chat"].as_str().map(|c| crate::radio::tidy(c, 10)) });
+    }
     if v["log"].is_array() {
         out["heard"] = json!(v["heard"].as_u64());
         out["log"] = json!(rows(&v["log"], 60).iter().map(|s| json!({
@@ -394,9 +407,9 @@ pub(in crate::server) async fn typed(app: &St, pos: Pos, at_ms: i64) {
     match hails::act(app, json!({ "do": "place", "pos": pos, "age": (wall_ms() - at_ms).max(0) })).await {
         Ok(()) => {
             let lost = crate::nav::body_local(pos) && app.radio.hails.cmd.yes.lock().unwrap().as_ref().is_some_and(|y| y.1.is_empty());
-            app.hub.say(if lost { "Your squad has your position, but not the planet or moon. Pick it on the Command page." } else { "Your squad has your position." }, "voice");
+            app.hub.squad(if lost { "Your squad has your position, but not the planet or moon. Pick it on the Command page." } else { "Your squad has your position." });
         }
-        Err(e) => app.hub.say(&format!("Your position wasn't shared: {e}"), "voice"),
+        Err(e) => app.hub.squad(&format!("Your position wasn't shared: {e}")),
     }
 }
 

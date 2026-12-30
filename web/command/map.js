@@ -1,6 +1,9 @@
 // The two pictures: A, the hologram deck with the star system, and B, the bridge's window and radar.
 // Drawn from the shared positions only: who shares none is on no picture, only in the lists.
 import { view, draw } from "./deck.js";
+import { discord } from "/discord.js";
+/** The mark on a pilot who is only on Discord, for words that are put together as text, and its length in letters. */
+export const markOf = (p) => !p.app && p.voice ? ` ${discord().outerHTML}` : "", MARK = " ** Discord";
 export const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const local = (p) => Math.hypot(p.x, p.y, p.z) < 2e7;
 const COLOR = (k) => `var(--s-${k})`;
@@ -89,10 +92,10 @@ export function deck(el, { v, c, system, state, distance, hole, box, rem, zoom }
   }
   // Words last, the caller's first, so that they get the best places.
   for (const d of spots) {
-    const l = at.put(d.sx, d.sy, d.p.name, d === call ? d.s[1] : d.d.m != null ? `${d.s[1]}, ${d.d.t}` : d.s[1], d === call || d.sx > hole[0] + hole[2] * .8 || (call && d.sx < call.sx) ? (d === call ? 1 : -1) : 1);
+    const l = at.put(d.sx, d.sy, d.p.name + (markOf(d.p) && MARK), d === call ? d.s[1] : d.d.m != null ? `${d.s[1]}, ${d.d.t}` : d.s[1], d === call || d.sx > hole[0] + hole[2] * .8 || (call && d.sx < call.sx) ? (d === call ? 1 : -1) : 1);
     if (l) s += `<path d="M${f1(d.sx)} ${f1(d.sy)}L${f1(l.ex)} ${f1(l.ey)}" stroke="${COLOR(d.s[0])}" opacity=".55"/>`;
     const b = l ?? { x: d.sx - rem, y: d.sy - rem, w: 2 * rem, right: true, t: "" };
-    o += `<button type="button" class="k-tag${l ? "" : " bare"}" data-pilot="${esc(d.p.id)}" aria-label="${esc(`${d.p.name}: ${d.s[1]}, ${d.d.t}`)}" style="left:${f1(b.x)}px;top:${f1(b.y)}px;width:${f1(b.w)}px;--c:${COLOR(d.s[0])};text-align:${b.right ? "left" : "right"}">${l ? `<b>${esc(d.p.name)}</b>${b.t ? `<span>${esc(b.t)}</span>` : ""}` : ""}</button>`;
+    o += `<button type="button" class="k-tag${l ? "" : " bare"}" data-pilot="${esc(d.p.id)}" aria-label="${esc(`${d.p.name}: ${d.s[1]}, ${d.d.t}`)}" style="left:${f1(b.x)}px;top:${f1(b.y)}px;width:${f1(b.w)}px;--c:${COLOR(d.s[0])};text-align:${b.right ? "left" : "right"}">${l ? `<b>${esc(d.p.name)}${markOf(d.p)}</b>${b.t ? `<span>${esc(b.t)}</span>` : ""}` : ""}</button>`;
   }
   for (const g of put) {
     const w = g.name.length * .5 * rem, y = g.sy + g.k * g.r + .3 * rem;
@@ -145,7 +148,7 @@ export function radar(v, c, rows, quiet) {
     const x = d * Math.cos(a), y = d * Math.sin(a), left = x > 40;
     used.push([x, y]);
     if (k === "coming") s += `<path d="M${f1(x)} ${f1(y)}L${f1(x * 16 / d)} ${f1(y * 16 / d)}" stroke="${col}" stroke-width="2" stroke-dasharray="5 4"/>`;
-    s += `<g data-pilot="${esc(r.p.id)}" tabindex="0" role="button" aria-label="${esc(`${r.p.name}: ${r.s[1]}, ${r.d.t}`)}" class="blip" style="--c:${col}"><circle cx="${f1(x)}" cy="${f1(y)}" r="15" fill="transparent"/><path d="M${f1(x)} ${f1(y - 7)}l6 12h-12z"/><text x="${f1(x + (left ? -11 : 11))}" y="${f1(y + 5)}" text-anchor="${left ? "end" : "start"}" class="nm">${esc(r.p.name)}</text></g>`;
+    s += `<g data-pilot="${esc(r.p.id)}" tabindex="0" role="button" aria-label="${esc(`${r.p.name}: ${r.s[1]}, ${r.d.t}`)}" class="blip" style="--c:${col}"><circle cx="${f1(x)}" cy="${f1(y)}" r="15" fill="transparent"/><path d="M${f1(x)} ${f1(y - 7)}l6 12h-12z"/><text x="${f1(x + (left ? -11 : 11))}" y="${f1(y + 5)}" text-anchor="${left ? "end" : "start"}" class="nm">${esc(r.p.name)}${markOf(r.p) ? ", Discord" : ""}</text></g>`;
   });
   const has = o || near.length;
   s += has ? `<circle r="9" fill="none" stroke="var(--s-ask)" stroke-width="2"/><circle r="3.5" fill="var(--s-ask)"/><text y="26" text-anchor="middle" class="ctr">${esc(from?.name ?? "You")}</text>` : "";

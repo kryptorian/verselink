@@ -8,6 +8,19 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.232
+  Squad and setup has one clear choice of how you talk. VerseLink and Discord: your squad talks here, and the station passes
+  things on to the people in the Discord channel and back. Only VerseLink: no bot. Only Discord: the bot says your calls and
+  VerseLink plays no voices. Discord, as me: your own Discord microphone. And "Only me" to try it out. If your bot worked
+  together with "My squad, in VerseLink" before, pick "VerseLink and Discord" now.
+  People on Discord without VerseLink are part of the squad on Talk, on the command screen and in the overlays, marked with
+  the Discord logo. What the station passes on for them has the mark too. Their voices aren't passed through.
+  They can paste a /showlocation line into the chat of the voice channel, if you switch that on for your station. It asks them
+  first, your squad sees the position for 10 minutes, and "Command, forget my position" takes it back.
+  The copilot no longer speaks or comes up for the squad: the station tells you squad news in its own voice, with a switch
+  under Hearing your squad. The local AI words what the station passes on only if you switch that on. A key can't start a
+  squad call and the copilot at once any more.
+
 New in 0.4.231
   The Squad page is new: squad, squad radio and roleplay in one place, in four parts.
   Talk: your squad as a ring around whoever asks for support. Who comes stands in the inner ring, joined to them; everybody

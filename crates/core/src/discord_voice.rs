@@ -2,8 +2,10 @@
 //! wants it there and speaks the radio calls they trigger (radio.rs).
 //!
 //! VerseLink itself is the bot, so there is no server to rent. The player makes a free bot on
-//! Discord's developer site and pastes its key. It doesn't read messages. Normally it only speaks: it
-//! joins deafened and no sound is decoded. With `Ears` it hears those people it is allowed to
+//! Discord's developer site and pastes its key. It asks Discord for no messages, unless the player
+//! wants coordinates that people paste into that channel's chat (`Chat`): then everything else written
+//! there is dropped right where it arrives. Normally the bot only speaks: it joins deafened and no
+//! sound is decoded. With `Ears` it hears those people it is allowed to
 //! hear (ears.rs), and shows in Discord that it listens. The voice connection, with the end-to-end
 //! encryption Discord asks for, is songbird's (ISC licence).
 
@@ -14,6 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::nav::Pos;
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -31,6 +34,10 @@ const API: &str = "https://discord.com/api/v10";
 const GATEWAY: &str = "wss://gateway.discord.gg/?v=10&encoding=json";
 /// Servers, and who is in which voice channel: the least that joining one needs. No messages.
 const INTENTS: u64 = 1 | 1 << 7;
+/// With `Chat`: that something was written, and what. Discord gives the second only to bots whose
+/// owner switched it on; without it a bot still reads what mentions it.
+const WRITTEN: u64 = 1 << 9;
+const CONTENT: u64 = 1 << 15;
 /// See the channel, connect, speak.
 const PERMISSIONS: u64 = 1 << 10 | 1 << 20 | 1 << 21;
 const JOIN_WAIT: Duration = Duration::from_secs(25);
@@ -132,6 +139,34 @@ pub enum Noticed {
     Here(Vec<Person>),
     /// One message, one channel at ears::RATE.
     Said(u64, Vec<f32>),
+    /// Coordinates that somebody in the channel pasted into its chat, and the few words around them.
+    Place(u64, Pos, String),
+    /// A few written words from somebody in `Chat::asked`.
+    Word(u64, String),
+}
+
+/// For a bot that takes coordinates from the channel's chat.
+#[derive(Clone, Default)]
+pub struct Chat {
+    /// Discord lets this bot read only what mentions it.
+    pub mentions: Arc<std::sync::atomic::AtomicBool>,
+    /// The bot asked them something, or they share their position: a "yes" or "stop" of theirs counts.
+    pub asked: Arc<Mutex<HashSet<u64>>>,
+}
+
+/// What of a written message is for the bot. Everything else goes no further than this.
+fn wrote(d: &Value, people: &[Person], place: &Place, me: Option<NonZeroU64>, chat: &Chat) -> Option<Noticed> {
+    let who = num(&d["author"]["id"])?;
+    if num(&d["channel_id"]) != Some(place.channel.get()) || d["author"]["bot"] == true || !d["webhook_id"].is_null() || !people.iter().any(|p| p.id == who) {
+        return None;
+    }
+    let text = d["content"].as_str().filter(|t| t.len() <= 600)?.replace('`', " ");
+    let mention = |w: &str| me.is_some_and(|m| w == format!("<@{m}>") || w == format!("<@!{m}>"));
+    let text = text.split_whitespace().filter(|w| !mention(w)).collect::<Vec<_>>().join(" ");
+    if let Some((pos, words)) = crate::nav::pasted(&text) {
+        return Some(Noticed::Place(who, pos, crate::radio::tidy(&words, 120)));
+    }
+    (text.split_whitespace().count() <= 6 && chat.asked.lock().unwrap().contains(&who)).then(|| Noticed::Word(who, crate::radio::tidy(&text, 60))).filter(|_| !text.is_empty())
 }
 
 /// For a bot that listens.
@@ -148,6 +183,7 @@ pub struct Ears {
     pub loud: Arc<dyn Fn(u64, f32) + Send + Sync>,
     /// How often it came back because sound couldn't be opened.
     pub back: Arc<std::sync::atomic::AtomicU32>,
+    pub chat: Option<Chat>,
 }
 
 type Told = Arc<dyn Fn(&Status) + Send + Sync>;
@@ -610,6 +646,8 @@ async fn session(
             Some(Ok(Message::Close(f))) => {
                 break match f.map(|f| u16::from(f.code)) {
                     Some(4004) => End::Give("Discord doesn't accept this bot key. Press Reset Token on Discord's developer site and paste the new one.".into()),
+                    // Its owner didn't switch on reading messages: then only those that mention it.
+                    Some(4014) if ears.and_then(|e| e.chat.as_ref()).is_some_and(|c| !c.mentions.swap(true, std::sync::atomic::Ordering::SeqCst)) => End::Again("Discord lets the bot read only messages that mention it.".into()),
                     Some(n @ 4010..=4014) => End::Give(format!("Discord refused the bot (code {n}).")),
                     n => End::Again(format!("Discord closed the connection{}.", n.map(|n| format!(" (code {n})")).unwrap_or_default())),
                 };
@@ -629,8 +667,9 @@ async fn session(
                 i.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 beat = Some(i);
                 let activity = ears.map_or("the squad radio".to_owned(), |e| format!("calls to “{}”", e.name));
+                let chat = ears.and_then(|e| e.chat.as_ref()).map_or(0, |c| if c.mentions.load(std::sync::atomic::Ordering::SeqCst) { WRITTEN } else { WRITTEN | CONTENT });
                 let hello = json!({ "op": 2, "d": {
-                    "token": key, "intents": INTENTS,
+                    "token": key, "intents": INTENTS | chat,
                     "properties": { "os": std::env::consts::OS, "browser": "VerseLink", "device": "VerseLink" },
                     "presence": { "since": null, "afk": false, "status": "online", "activities": [{ "name": activity, "type": 2 }] },
                 } });
@@ -675,6 +714,9 @@ async fn session(
         if let Some(e) = ears {
             if v["op"] == 0 && room.update(v["t"].as_str().unwrap_or(""), d, place, me) {
                 let _ = e.tell.send(Noticed::Here(room.people(place.channel)));
+            }
+            if let (Some(c), true) = (&e.chat, v["t"] == "MESSAGE_CREATE") {
+                wrote(d, &room.people(place.channel), place, me, c).into_iter().for_each(|n| { let _ = e.tell.send(n); });
             }
         }
         if let (Some(user), Some(sid), true) = (me, session_id.as_ref(), server.is_some()) {
@@ -730,6 +772,8 @@ pub(crate) mod fake {
         pub speak: tokio::sync::broadcast::Sender<(u64, Vec<f32>)>,
         /// How loud the bot heard somebody.
         pub loud: Arc<Mutex<Vec<(u64, f32)>>>,
+        /// The bot's owner didn't let it read messages.
+        pub shy: Arc<std::sync::atomic::AtomicBool>,
     }
 
     /// Somebody in the channel who speaks with Discord's end-to-end encryption, as everybody does.
@@ -805,10 +849,12 @@ pub(crate) mod fake {
         let seen: Arc<Mutex<Seen>> = Default::default();
         let (say, mut said) = mpsc::unbounded_channel();
         let s = seen.clone();
+        let shy: Arc<std::sync::atomic::AtomicBool> = Default::default();
+        let no_content = shy.clone();
         tokio::spawn(async move {
             loop {
                 let ws = tokio_tungstenite::accept_async(gate.accept().await.unwrap().0).await.unwrap();
-                gateway_talk(ws, &s, &mut said, &endpoint).await;
+                gateway_talk(ws, &s, &mut said, &endpoint, &no_content).await;
             }
         });
         let s = seen.clone();
@@ -825,10 +871,10 @@ pub(crate) mod fake {
                 });
             }
         });
-        Fake { api, gateway, seen, say, speak, loud: Default::default() }
+        Fake { api, gateway, seen, say, speak, loud: Default::default(), shy }
     }
 
-    async fn gateway_talk(ws: WebSocketStream<TcpStream>, seen: &Mutex<Seen>, said: &mut mpsc::UnboundedReceiver<Value>, endpoint: &str) {
+    async fn gateway_talk(ws: WebSocketStream<TcpStream>, seen: &Mutex<Seen>, said: &mut mpsc::UnboundedReceiver<Value>, endpoint: &str, shy: &std::sync::atomic::AtomicBool) {
         let (mut out, mut input) = ws.split();
         let mut n = 0;
         let mut send = async |v: Value| { let _ = out.send(Message::text(v.to_string())).await; };
@@ -845,6 +891,11 @@ pub(crate) mod fake {
             n += 1;
             match v["op"].as_u64().unwrap() {
                 1 => send(json!({ "op": 11 })).await,
+                2 if v["d"]["intents"].as_u64().unwrap() & CONTENT != 0 && shy.load(std::sync::atomic::Ordering::SeqCst) => {
+                    let f = tokio_tungstenite::tungstenite::protocol::CloseFrame { code: 4014.into(), reason: "Disallowed intent(s).".into() };
+                    let _ = out.send(Message::Close(Some(f))).await;
+                    return;
+                }
                 2 if v["d"]["token"] == KEY => send(json!({ "op": 0, "t": "READY", "s": n, "d": { "user": { "id": BOT }, "guilds": [{ "id": GUILD, "unavailable": true }] } })).await,
                 2 => {
                     let f = tokio_tungstenite::tungstenite::protocol::CloseFrame { code: 4004.into(), reason: "Authentication failed.".into() };
@@ -1050,8 +1101,42 @@ mod tests {
         let sounds: Arc<Mutex<Vec<_>>> = Default::default();
         let s = sounds.clone();
         let l = f.loud.clone();
-        let ears = Ears { loud: Arc::new(move |u, x| l.lock().unwrap().push((u, x))), may: Arc::new(Mutex::new(may.iter().copied().collect())), tell, name: "Command".into(), sound: Arc::new(move |u, x| s.lock().unwrap().push((u, x))), back: Default::default() };
+        let ears = Ears { loud: Arc::new(move |u, x| l.lock().unwrap().push((u, x))), may: Arc::new(Mutex::new(may.iter().copied().collect())), tell, name: "Command".into(), sound: Arc::new(move |u, x| s.lock().unwrap().push((u, x))), back: Default::default(), chat: None };
         (Bot::join(KEY.into(), GUILD, CHANNEL, Some(f.gateway.clone()), Arc::new(|_| {}), Some(ears)).unwrap(), (noticed, sounds))
+    }
+
+    /// Only coordinates get past the door, and only from people in the channel.
+    #[test]
+    fn reads_nothing_but_coordinates() {
+        let place = Place { guild: NonZeroU64::new(1).unwrap(), channel: NonZeroU64::new(2).unwrap() };
+        let here = [Person { id: 5, name: "Viper".into(), muted: false }];
+        let (me, chat) = (NonZeroU64::new(9), Chat::default());
+        let m = |who: &str, channel: &str, text: &str| wrote(&json!({ "author": { "id": who }, "channel_id": channel, "content": text }), &here, &place, me, &chat);
+        let line = "Coordinates: x:-18930539477.3 y:-2610440212.6 z:-9310.1";
+        assert!(matches!(m("5", "2", line), Some(Noticed::Place(5, p, w)) if p.z == -9310.1 && w.is_empty()));
+        assert!(matches!(m("5", "2", &format!("<@9> at Daymar ```{line}``` come quick")), Some(Noticed::Place(5, _, w)) if w == "at Daymar come quick"));
+        assert!(m("5", "3", line).is_none() && m("6", "2", line).is_none() && m("5", "2", "hello all").is_none() && m("5", "2", "Coordinates: x:1 y:2").is_none());
+        assert!(wrote(&json!({ "author": { "id": "5", "bot": true }, "channel_id": "2", "content": line }), &here, &place, me, &chat).is_none());
+        // A yes counts only from somebody who was asked.
+        assert!(m("5", "2", "yes").is_none());
+        chat.asked.lock().unwrap().insert(5);
+        assert!(matches!(m("5", "2", "<@9> yes, Pyro"), Some(Noticed::Word(5, w)) if w == "yes, Pyro") && m("5", "2", "").is_none());
+        assert!(m("5", "2", "I was telling them that this is all nonsense").is_none());
+    }
+
+    #[tokio::test]
+    async fn without_leave_to_read_it_takes_what_mentions_it() {
+        let f = fake::start().await;
+        f.shy.store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tell, _noticed) = mpsc::unbounded_channel();
+        let chat = Chat::default();
+        let ears = Ears { loud: Arc::new(|_, _| {}), may: Default::default(), tell, name: "Command".into(), sound: Arc::new(|_, _| {}), back: Default::default(), chat: Some(chat.clone()) };
+        let b = Bot::join(KEY.into(), GUILD, CHANNEL, Some(f.gateway.clone()), Arc::new(|_| {}), Some(ears)).unwrap();
+        until("not on", || b.on()).await;
+        assert!(chat.mentions.load(std::sync::atomic::Ordering::SeqCst));
+        let asked: Vec<u64> = f.seen.lock().unwrap().sent.iter().filter(|v| v["op"] == 2).map(|v| v["d"]["intents"].as_u64().unwrap()).collect();
+        assert_eq!(asked, [INTENTS | WRITTEN | CONTENT, INTENTS | WRITTEN]);
+        b.leave().await;
     }
 
     fn hum(seconds: usize) -> Vec<f32> {

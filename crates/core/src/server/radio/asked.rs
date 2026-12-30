@@ -65,14 +65,15 @@ pub(super) async fn there(app: &App) -> bool {
 
 /// The player talks in VerseLink, and nobody else is there to hear it.
 pub(super) async fn alone(app: &App) -> bool {
-    app.radio.settings().out == Out::App && !matches!(&*app.squad.lock().await, Squad::Member(_)) && inapp::way(app).await.is_err()
+    app.radio.settings().out.in_app() && !matches!(&*app.squad.lock().await, Squad::Member(_)) && inapp::way(app).await.is_err()
 }
 
 /// Tells the squad whether this host's station understands them.
 pub(super) async fn tell(app: &App) {
     if let Squad::Host(h) = &*app.squad.lock().await {
-        let s = app.radio.settings().station;
-        h.set_hears((s.on || s.listen) && here(app));
+        let Settings { station: s, out, .. } = app.radio.settings();
+        // On Discord alone they wouldn't hear its answer.
+        h.set_hears((s.on || s.listen) && here(app) && !matches!(out, Out::Squad | Out::Mic));
     }
 }
 

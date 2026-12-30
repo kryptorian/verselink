@@ -150,6 +150,12 @@ impl Hub {
         let _ = self.tx.send(Event { kind: "say", data: Arc::from(v.to_string()) });
     }
 
+    /// Something about the squad for this player alone. The station says it (radio/news.rs), never the copilot.
+    pub fn squad(&self, text: &str) {
+        println!("[radio] {text}");
+        self.send("squad_say", &json!({ "text": text, "at": now_ms() }));
+    }
+
     pub fn send(&self, kind: &'static str, data: &Value) {
         let _ = self.tx.send(Event { kind, data: Arc::from(data.to_string()) });
     }

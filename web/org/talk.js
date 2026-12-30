@@ -3,6 +3,7 @@
 import { $, v, make, onRender, es, api, put, say, hail, took, cap, pretty } from "./radio.js";
 import { groupOf, colour } from "./calls.js";
 import { VoiceWave } from "/wave.js";
+import { discord } from "/discord.js";
 import * as speech from "/command/speech.js";
 
 const SET = "scdash.squad.set.v1", SAY = { coming: "On the way", hold: "Hold on", no: "Can't come" };
@@ -34,7 +35,7 @@ async function load() { try { room = await ask(""); draw(); } catch { /* restart
 /** The squad and its calls. Without a session: the player, their station, and whoever answers through the Discord channel. */
 function model() {
   const s = v.settings, inSquad = room && room.role !== "none" && room.ready && room.me;
-  const pilots = inSquad ? room.pilots.filter((p) => p.app) : [{ id: "me", name: s.callsign || "Pilot", app: true }];
+  const pilots = inSquad ? room.pilots.filter((p) => p.app || p.voice) : [{ id: "me", name: s.callsign || "Pilot", app: true }];
   const me = inSquad ? room.me : "me", calls = inSquad ? room.calls.map((c) => ({ ...c })) : [];
   const known = (name) => { const p = pilots.find((p) => low(p.name) === low(name)) ?? { id: `n:${low(name)}`, name, guest: true }; if (!pilots.includes(p)) pilots.push(p); return p.id; };
   for (const h of v.hails.hails) {
@@ -76,7 +77,7 @@ function places(m) {
 const seats = new Map();
 function seat(id) {
   if (!seats.has(id)) {
-    const li = make("li", { className: "tk-seat" }, make("span", { className: "tk-hex" }, make("i"), make("b"), make("img", { alt: "", hidden: true })), make("strong"), make("em"));
+    const li = make("li", { className: "tk-seat" }, make("span", { className: "tk-hex" }, make("i"), make("b"), make("img", { alt: "", hidden: true })), make("strong"), make("em"), discord());
     seats.set(id, li);
     $("tk-seats").append(li);
   }
@@ -94,7 +95,7 @@ function ring(m) {
   $("tk-ring").classList.toggle("many", m.pilots.length > 10);
   $("tk-ring").dataset.now = inCall.length ? "dir" : c ? "ask" : "quiet";
   for (const p of all) {
-    const id = p === "*" ? "*" : p.id, e = seat(id), [x, y] = pos.get(id), k = p === "*" ? "st" : what.get(id), [hex, strong, em] = e.children, talks = speaks(p);
+    const id = p === "*" ? "*" : p.id, e = seat(id), [x, y] = pos.get(id), k = p === "*" ? "st" : what.get(id), [hex, strong, em, dc] = e.children, talks = speaks(p);
     const pair = pairs.find((q) => q.includes(id)), withWhom = pair && !inCall.includes(id) ? m.name(pair.find((q) => q !== id)) : "";
     used.add(id);
     e.style.left = `${x}%`; e.style.top = `${y}%`;
@@ -102,6 +103,7 @@ function ring(m) {
     setText(hex.children[1], initials(p === "*" ? m.station : p.name));
     const pic = p === "*" ? "" : face(p, m.me), img = hex.children[2];
     if (img.dataset.is !== (pic || "")) { img.dataset.is = pic || ""; img.hidden = !pic; if (pic) img.src = `/api/radio/picture/${pic}`; }
+    dc.hidden = p === "*" || !!p.app;
     setText(strong, p === "*" ? m.station : `${p.name}${id === m.me ? " (you)" : ""}`);
     setText(em, talks ? "Speaking" : p === "*" ? (line && !line.on && !line.asks ? "Connecting" : c ? "Coordinates" : inCall.length ? "Stays in the loop" : "Listening") : p.away ? "Away" : withWhom ? `Talks with ${withWhom}` : k === "dir" ? "Listening" : k === "ask" ? "Needs support" : SAY[k] ?? (c ? "No answer yet" : "Ready"));
   }
@@ -155,7 +157,7 @@ function actions(m) {
     if (line.on && m.mine) out.push(over("I'm safe, thank you"));
     return out;
   }
-  const free = (id) => m.inSquad && room.connects && !m.pairs.some((p) => p.includes(id)) && !id.startsWith("n:");
+  const free = (id) => m.pilots.find((p) => p.id === id)?.app && m.inSquad && room.connects && !m.pairs.some((p) => p.includes(id)) && !id.startsWith("n:");
   const talkTo = (id, key) => button(`Talk to ${m.name(id)}`, key, () => act("connect", { id: me, to: id }), "hot");
   if (c) {
     const come = c.answers.filter((a) => a.what === "coming" && a.who !== me);
@@ -192,10 +194,10 @@ function tiles() {
 }
 let holding = false;
 function side(m) {
-  const s = v.settings, app = s.out === "app", dir = m.line?.on, n = m.pilots.length - 1;
+  const s = v.settings, app = s.out === "app" || s.out === "both", dir = m.line?.on, n = m.pilots.filter((p) => p.app).length - 1, dc = m.pilots.filter((p) => !p.app).length;
   const chans = dir ? [["dir", `Only ${m.line.with}`, room.overheard ? "others hear scraps" : "direct call", true]]
-    : app ? [["all", "Everybody", n > 0 ? `${n} ${n > 1 ? "others" : "other"}` : "nobody else yet", !v.only], ["cmd", `Only ${m.station}`, "and it answers", v.only]]
-    : [["out", { me: "Only you", mic: "Discord, as you", squad: "Discord, by a bot" }[s.out], "", true]];
+    : app ? [["all", "Everybody", n > 0 ? `${n} ${n > 1 ? "others" : "other"}${dc && room?.discord?.tell ? `, ${dc} on Discord` : ""}` : dc && room?.discord?.tell ? `${dc} on Discord` : "nobody else yet", !v.only], ["cmd", `Only ${m.station}`, "and it answers", v.only]]
+    : [["out", { me: "Only you", mic: "Discord, as you", squad: "Only Discord, by a bot" }[s.out], "", true]];
   const key = JSON.stringify(chans);
   if ($("tk-chans").dataset.is !== key) {
     $("tk-chans").dataset.is = key;
@@ -211,17 +213,17 @@ function side(m) {
   if (how.dataset.is !== want) { how.dataset.is = want; how.replaceChildren(want, ...(want && !app ? [" ", make("a", { href: "#setup", textContent: "Change it" })] : [])); }
   how.hidden = !want;
 }
-const HOW = { me: "only you", mic: "on Discord", squad: "on Discord", host: "on Discord", answer: "", relay: "passed on", voice: "on Discord", app: "", "voice app": "", "voice me": "only you", "voice host": "on Discord", "voice only": "only to the station", notice: "to the channel", far: "far away" };
+const HOW = { me: "only you", mic: "on Discord", squad: "on Discord", host: "on Discord", answer: "", relay: "passed on", voice: "on Discord", discord: "told Discord", app: "", "voice app": "", "voice me": "only you", "voice host": "on Discord", "voice only": "only to the station", notice: "to the channel", far: "far away" };
 let fed = "";
 function feed(m) {
-  const said = v.seen.map((e) => ({ at: e.atMs, who: e.who || m.station, text: e.how === "far" ? `Talks with ${e.text}. You catch a word here and there.` : e.text || "In their own voice", how: HOW[e.how] ?? "", st: ["answer", "relay", "notice"].includes(e.how), far: e.how === "far" }));
+  const said = v.seen.map((e) => ({ at: e.atMs, text: e.how === "far" ? `Talks with ${e.text}. You catch a word here and there.` : e.text || "In their own voice", how: e.via ? "" : HOW[e.how] ?? "", via: !!e.via, who: e.via ? `${e.who || m.station}, for ${e.via}` : e.who || m.station, st: ["answer", "relay", "notice", "discord"].includes(e.how), far: e.how === "far" }));
   const mine = low(v.settings.callsign), have = new Set(said.map((e) => low(e.text)));
   // What Command let the player know in writing, if it wasn't spoken.
   for (const n of m.inSquad ? room.notes ?? [] : []) if (!have.has(low(n.text))) said.push({ at: n.atMs, who: `${m.station}, to ${n.all ? "all" : "you"}`, text: n.text, how: "", st: true });
   const l = said.sort((a, b) => b.at - a.at).slice(0, 30), key = JSON.stringify(l);
   if (key === fed) return;
   fed = key;
-  $("tk-feed").replaceChildren(...(l.length ? l.map((e) => make("li", { className: e.far ? "far" : e.st ? "st" : low(e.who) === mine ? "me" : "" }, make("b", { textContent: e.who }), make("small", { textContent: [e.how, time(e.at)].filter(Boolean).join(", ") }), make("span", { textContent: e.text }))) : [make("li", { className: "sq-soft", textContent: "Nothing yet. What you and your squad say shows up here." })]));
+  $("tk-feed").replaceChildren(...(l.length ? l.map((e) => make("li", { className: e.far ? "far" : e.st ? "st" : low(e.who) === mine ? "me" : "" }, make("b", { textContent: e.who }), make("small", {}, ...(e.via ? [discord(`, ${time(e.at)}`)] : [[e.how, time(e.at)].filter(Boolean).join(", ")])), make("span", { textContent: e.text }))) : [make("li", { className: "sq-soft", textContent: "Nothing yet. What you and your squad say shows up here." })]));
 }
 
 let shown = "";

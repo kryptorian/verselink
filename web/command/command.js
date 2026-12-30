@@ -3,6 +3,7 @@
 // from what players typed, picked or said, never from the game.
 import { pretty } from "/keys.js";
 import { ask } from "/dialog.js";
+import { discord } from "/discord.js";
 import { sample, sampleLoad, sampleLoads } from "./sample.js";
 import { deck, bridge, radar, show } from "./map.js";
 import { voices } from "./voices.js";
@@ -110,7 +111,9 @@ function distance(p, c) {
   return { t: p.share.on || (Math.hypot(p.share.pos.x, p.share.pos.y, p.share.pos.z) < 2e7 ? "planet unknown" : p.share.system) };
 }
 const APP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.500 4h19v13h-19zM8 21h8M12 17v4"/></svg>', EAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3M2.500 14h5v7h-5zM16.500 14h5v7h-5z"/></svg>';
+const onDiscord = (p) => !p.app && p.voice;
 function icons(p) {
+  if (onDiscord(p)) return discord();
   const e = h("span", { class: "ic" });
   e.innerHTML = `<i class="${p.app ? "" : "off"}" title="${p.app ? "In VerseLink" : "Without VerseLink"}">${APP}</i><i class="${p.voice ? "" : "off"}" title="${p.voice ? "In the voice channel" : p.voice === false ? "Not in the voice channel" : "Unknown, because the station doesn't listen"}">${EAR}</i>`;
   return e;
@@ -134,7 +137,7 @@ function renderLog(c) {
     $("log-title").textContent = "Who was told what";
     const l = (v.log ?? []).filter((s) => !c || s.call === c.id || s.call === 0).reverse();
     box.replaceChildren(...l.map((s) => h("div", { class: `step ${s.by}` },
-      h("div", {}, h("b", {}, s.by === "pilot" ? s.from : `${v.station} to ${s.to.length ? list(s.to) : "all"}`), h("time", {}, time(s.atMs))), h("p", {}, s.text, " ", heardBy(s)))));
+      h("div", {}, h("b", {}, s.by === "pilot" ? s.from : `${v.station} to ${s.to.length ? list(s.to) : "all"}`, s.by === "pilot" && v.pilots.some((p) => p.name === s.from && onDiscord(p)) ? h("span", {}, " ", discord()) : ""), h("time", {}, time(s.atMs))), h("p", {}, s.text, " ", heardBy(s)))));
     if (!l.length) box.append(h("p", { class: "nothing" }, "Quiet so far. Calls for support, the answers and what the station passes on appear here."));
   } else {
     $("log-title").textContent = `From ${v.station}`;
@@ -401,8 +404,8 @@ function showPilot(id) {
   const p = pilot(id), d = $("pilot");
   if (!p) return;
   const c = chosen(), s = p.share, me = p.id === v.me;
-  $("pilot-h").textContent = p.name;
-  const facts = [["Is", [p.host ? "the host" : p.control ? "at the station" : "a pilot", me ? "you" : null, p.away ? "away" : null].filter(Boolean).join(", ")], ["Reached by", [p.app ? "their screen" : null, p.voice ? "the voice channel" : null].filter(Boolean).join(" and ") || "nothing now"]];
+  $("pilot-h").replaceChildren(p.name, " ", onDiscord(p) ? discord() : "");
+  const facts = [["Is", [p.host ? "the host" : p.control ? "at the station" : onDiscord(p) ? "in the Discord channel, without VerseLink" : "a pilot", me ? "you" : null, p.away ? "away" : null].filter(Boolean).join(", ")], ["Reached by", [p.app ? "their screen" : null, p.voice ? "the voice channel on Discord" : null].filter(Boolean).join(" and ") || "nothing now"]];
   if (c && !me) facts.push([`To ${c.name}'s call`, state(p, c)[1]]);
   if (!talk()) facts.push(["Position", !s ? "Not shared" : !s.pos ? `Agreed to share, nothing typed in the last 10 minutes (${s.system})` : `${s.on ? `${s.on}, ` : ""}${s.system}, typed ${ago(s.at)}`]);
   if (s?.pos && !talk()) facts.push(["Coordinates", `x ${km(s.pos.x)}, y ${km(s.pos.y)}, z ${km(s.pos.z)} km`]);

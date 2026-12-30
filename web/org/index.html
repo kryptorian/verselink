@@ -260,8 +260,14 @@
       </section>
       <section class="card" id="travel">
         <div class="card-head"><h2>How your calls and your voice travel</h2></div>
-        <div class="field"><span class="tag" id="out-tag">Who hears it</span>
-          <div class="pills" id="out" role="group" aria-labelledby="out-tag"><button type="button" data-out="me">Only me</button><button type="button" data-out="app">My squad, in VerseLink</button><button type="button" data-out="mic">Discord, as me</button><button type="button" data-out="squad">Discord, by my bot</button></div>
+        <div class="field"><span class="tag" id="out-tag">Pick one way to talk</span>
+          <div class="ways" id="out" role="group" aria-labelledby="out-tag">
+            <button type="button" data-out="both"><b>VerseLink and Discord</b><small>Your squad talks in VerseLink. The station passes on what matters to the people in the Discord channel, and back, in its own words.</small></button>
+            <button type="button" data-out="app"><b>Only VerseLink</b><small>You talk and hear your squad here. No bot, and nothing goes to Discord.</small></button>
+            <button type="button" data-out="squad"><b>Only Discord</b><small>A bot says your calls in the Discord channel, and you hear them there. VerseLink plays no voices.</small></button>
+            <button type="button" data-out="mic"><b>Discord, as me</b><small>Your calls come out of your own Discord microphone, together with your real voice.</small></button>
+            <button type="button" data-out="me"><b>Only me, to try it</b><small>Nobody else hears you.</small></button>
+          </div>
         </div>
         <p id="route" class="sub" role="status"></p>
         <p id="no-voice" class="ra-warn" hidden>The neural voices aren't on this PC yet. <a href="/copilot/">Download them on the Copilot page</a>, it takes one button.</p>
@@ -318,8 +324,10 @@
         <p id="ia-now" class="sub" role="status"></p>
         <div class="org-form">
           <label class="check"><input type="checkbox" id="ia-hear"> Hear my squad in VerseLink</label>
-          <label class="check"><input type="checkbox" id="ia-bot"> Also play what the bot says on Discord</label>
-          <p class="note">Switch that off if you are in the Discord channel yourself, or you hear it twice.</p>
+          <label class="check"><input type="checkbox" id="ia-bot"> I'm not in the Discord channel myself, so play what the bot says there</label>
+          <p class="note" id="ia-bot-note">Leave it off if you are in the channel too, or you hear it twice.</p>
+          <label class="check"><input type="checkbox" id="ia-news"> The station tells me squad news, such as who is on the way</label>
+          <p class="note">Only you hear that, on this PC. The copilot has no part in it.</p>
           <label>How loud<input id="ia-volume" type="range" min="0.05" max="1" step="0.05"></label>
           <div id="ia-mates-box" class="field"><span class="tag">In your session</span><ul id="ia-mates" class="ra-people"></ul></div>
         </div>
@@ -330,7 +338,7 @@
         </div>
         <p id="ia-station" class="note"></p>
         <p class="note">A direct call is for two. Command connects them, or one of them does after somebody said “On my way”. Both have to accept. Then each hears the other live while they hold their talk key. The host's PC makes the distant chatter, so the full words go to nobody else in the squad.</p>
-        <p class="note">Voices go through your squad session, and through your relay if you use one, never straight from PC to PC. Nobody records them. People who talk in Discord themselves aren't heard here, only what the bot says.</p>
+        <p class="note">Voices go through your squad session, and through your relay if you use one, never straight from PC to PC. Nobody records them. The voices of people on Discord aren't played here. The station tells you what they said to it.</p>
         <p id="ia-msg" class="ra-msg" role="status"></p>
       </section>
       <section class="card" id="hails">
@@ -345,7 +353,7 @@
         <label class="check"><input type="checkbox" id="ha-test"> Test mode: offer my own calls to me</label>
         <p class="sub">To try everything alone: ask for support, type /showlocation, then answer your own call. It needs no bot and no squad, and squadmates' VerseLink doesn't show it. If your bot is in the channel, the station speaks there. It switches itself off after 15 minutes.</p>
         <p class="note">Your position goes through the PC of your squad's host, and only those who press “On my way” get it. It becomes their waypoint, and the mark goes away when the call is over. It is only what /showlocation copies, never anything the game tells VerseLink.</p>
-        <p class="note">You can also say it: hold your talk key, or speak in the channel while the station listens. “<span class="st-call">Command</span>, I need support”, “<span class="st-call">Command</span>, on my way”, “<span class="st-call">Command</span>, hold on”. On a planet or moon you haven't calibrated, the mark drifts as it turns, so ask for a new /showlocation when you are near. See calls over the game with the “Support hails” <a href="/overlay/">overlay</a>.</p>
+        <p class="note">You can also say it: hold your talk key, or speak in the channel while the station listens. “<span class="st-call">Command</span>, I need support”, “<span class="st-call">Command</span>, on my way”, “<span class="st-call">Command</span>, hold on”. On a planet or moon you haven't calibrated, the mark drifts as it turns, so ask for a new /showlocation when you are near. See calls over the game with the “Squad calls” <a href="/overlay/">overlay</a>.</p>
       </section>
         </div>
         <div>
@@ -357,6 +365,11 @@
           <p id="st-route" class="sub" role="status"></p>
           <label class="check"><input type="checkbox" id="st-listen"> Listen in the voice channel and pass messages on</label>
           <p id="st-ears" class="sub" role="status"></p>
+          <div id="st-chat-box">
+            <label class="check"><input type="checkbox" id="st-chat"> People on Discord can paste their coordinates into the channel's chat</label>
+            <p id="st-chat-now" class="sub" role="status"></p>
+            <p class="note">They type /showlocation in the game and paste the line into the chat of the voice channel. The station asks them first, and your squad sees the position for 10 minutes. “<span class="st-call">Command</span>, forget my position” takes it back. Their message stays in Discord's chat until they delete it.</p>
+          </div>
           <div id="st-live" class="ra-live" hidden>
             <span class="eyebrow">What the bot hears</span>
             <ul id="st-people" class="ra-people"></ul>
@@ -370,10 +383,12 @@
             </div>
             <p class="sub" id="st-all"></p>
             <label>Its voice<select id="st-voice"></select></label>
+            <label class="check"><input type="checkbox" id="st-ai"> Let the local AI put messages it passes on into other words</label>
+            <p class="note">Off, it says who said what. On, it uses the AI from the <a href="/copilot/">Copilot page</a>, best Gemma, and may change a detail.</p>
           </div>
         </div>
         <p class="note">Under each call you can pick the station's ready-made answers, write your own, or let the AI write some. It knows nothing about your game.</p>
-        <p class="note">When it listens, everybody in the channel, you too, starts with its name: “<span class="st-call">Command</span>, tell Viper to hold position.” Speech becomes text on this PC, and the local AI, best Gemma, puts it in the station's words. Without the AI it repeats what it heard. It can mishear, so don't rely on it when it matters. Nothing people say is recorded or saved. If you show the words it hears, the bot tells the channel first, and they are gone when it leaves.</p>
+        <p class="note">When it listens, everybody in the channel, you too, starts with its name: “<span class="st-call">Command</span>, tell Viper to hold position.” Speech becomes text on this PC, and the station tells the others who said what. It can mishear, so don't rely on it when it matters. Nothing people say is recorded or saved. If you show the words it hears, the bot tells the channel first, and they are gone when it leaves.</p>
       </section>
       <details class="card"><summary><b>Tell others what you are doing</b></summary>
       <form id="status-form" class="org-form">
@@ -418,7 +433,7 @@
       </details>
       <details class="card"><summary><b>What goes out, and what never does</b></summary>
         <p class="sub">The words you typed, picked or let the AI write beforehand, and your own voice while you hold its key. The Star Citizen developer licence keeps game data on your PC, so a call never fills in your hull, shields, place or anything else from the game, and the game can't trigger one. If you want a number in a call, you type it yourself.</p>
-        <p class="sub">The bot doesn't read messages, and it can't hear your channel unless you let your station listen. The station only speaks after a call or a message to it.</p>
+        <p class="sub">The bot can't hear your channel unless you let your station listen. It reads no messages unless you allow pasted coordinates. Then it looks only for coordinates, and for the yes or no of whoever pasted them. The station only speaks after a call or a message to it.</p>
         <p class="sub">Into the virtual cable go your microphone and your calls. The copilot, its alerts and the game never do.</p>
       </details>
         </div>

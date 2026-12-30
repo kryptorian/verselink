@@ -40,7 +40,7 @@ pub(super) async fn way(app: &App) -> Result<Way, String> {
         Squad::None => Err("You aren't in a squad session. Host or join one on the Squad page first.".into()),
         Squad::Host(h) => {
             if !heard_by(app, Wants::App) {
-                return Err("Nobody in your session can hear it yet. They need VerseLink 0.4.224 or newer with “Hear my squad in VerseLink” on.".into());
+                return Err("Nobody in your session can hear it yet. They need VerseLink 0.4.224 or newer, on “Only VerseLink” or “VerseLink and Discord”.".into());
             }
             let handle = h.state().members.into_iter().find(|m| m.is_host).map(|m| m.handle).unwrap_or_default();
             Ok(Way::Host { id: h.self_id.clone(), handle })
@@ -61,12 +61,22 @@ fn heard_by(app: &App, least: Wants) -> bool {
 /// The host's station can speak in VerseLink: no bot does it on Discord. It does so for the host alone too,
 /// but not while they try a call only on themselves.
 pub(super) async fn open(app: &App) -> bool {
-    voices(app) && app.radio.settings().app.hear && app.radio.bot.lock().await.is_none() && matches!(&*app.squad.lock().await, Squad::Host(_)) && (heard_by(app, Wants::App) || !hails::testing(app))
+    voices(app) && app.radio.settings().app_wants() >= Wants::App && app.radio.bot.lock().await.is_none() && matches!(&*app.squad.lock().await, Squad::Host(_)) && (heard_by(app, Wants::App) || !hails::testing(app))
 }
 
 /// This squadmate hears the station here.
 pub(super) fn hears(app: &App, id: &str) -> bool {
     app.radio.squad_voice.lock().unwrap().wants(id) >= Wants::App
+}
+
+/// This player keeps VerseLink and Discord connected.
+pub(super) fn bridged(app: &App) -> bool {
+    app.radio.settings().out == Out::Both
+}
+
+/// This squadmate hears nothing of Discord except what comes from here.
+pub(super) fn only_here(app: &App, id: &str) -> bool {
+    app.radio.squad_voice.lock().unwrap().wants(id) >= Wants::All
 }
 
 pub(super) fn in_line(sound: &[f32], rate: u32) -> Option<String> {
@@ -75,7 +85,7 @@ pub(super) fn in_line(sound: &[f32], rate: u32) -> Option<String> {
 
 /// Adds what the bot says on Discord to what the squad is told, if somebody who isn't in the channel wants it.
 pub(super) fn with_bot(app: &App, v: &mut Value, sound: &[f32], rate: u32) {
-    if heard_by(app, Wants::All) {
+    if bridged(app) && heard_by(app, Wants::All) {
         if let Some(c) = in_line(sound, rate) {
             (v["clip"], v["bot"]) = (json!(c), json!(true));
         }
@@ -139,6 +149,11 @@ impl Drop for Place {
 fn queue(app: &St, s: Say, reply: Option<Sent>) -> Result<(), String> {
     let place = Place::take(&app.radio.waiting, WAITING).ok_or("The radio is busy. Try again in a moment.")?;
     let app = app.clone();
+    // The people on Discord hear of a call in the station's words. Its own way of dealing with support is said there already.
+    if !s.station && !s.c.hail && !s.c.text.is_empty() {
+        let (app, who, line) = (app.clone(), s.c.callsign.clone(), Settings::bare_line(&s.c.callsign, &s.c.text).to_owned());
+        tokio::spawn(async move { to_discord(&app, &who, &line).await });
+    }
     tokio::spawn(async move {
         let _place = place;
         let turn = app.radio.turn.clone();
@@ -161,8 +176,23 @@ fn queue(app: &St, s: Say, reply: Option<Sent>) -> Result<(), String> {
     Ok(())
 }
 
+/// The station repeats a squadmate's call in the voice channel, if a bot is there and somebody could need it.
+async fn to_discord(app: &St, who: &str, line: &str) {
+    if !bridged(app) || !app.radio.bot.lock().await.as_ref().is_some_and(Bot::on) {
+        return;
+    }
+    // Everybody there has VerseLink too.
+    if hails::hears(app) && !command::guests(app).await {
+        return;
+    }
+    let words = listening::relay(app, who, line).await;
+    if let Err(e) = station_says(app, &format!("{} {words}", app.radio.settings().station.to_all()), "discord").await {
+        println!("[radio] a call wasn't repeated on Discord: {e}");
+    }
+}
+
 fn station(app: &App, c: Sent, sound: Vec<f32>, rate: u32, how: &'static str, words: bool) -> Say {
-    Say { c, station: true, sound, rate, from: String::new(), by: String::new(), clip: None, play: app.radio.settings().app.hear, how, words }
+    Say { c, station: true, sound, rate, from: String::new(), by: String::new(), clip: None, play: app.radio.settings().app_wants() >= Wants::App, how, words }
 }
 
 /// The station says this to everybody, now. Whoever calls this has the turn.
@@ -236,7 +266,7 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnVoice {
                 let call = s.calls.iter().find(|x| x.kind == c.kind).cloned().unwrap_or_else(|| Call { kind: c.kind.clone(), ..Default::default() });
                 answer(&app, &s, &call, &c.callsign, c.hail)
             };
-            let hear = s.app.hear && !s.app.muted(&handle);
+            let hear = s.app_wants() >= Wants::App && !s.app.muted(&handle);
             let how = if c.text.is_empty() { "voice app" } else { "app" };
             queue(&app, Say { c, station: false, sound, rate, from: id, by: handle, clip: Some(b), play: hear, how, words: true }, reply)?;
             if let Some(s) = clear {
@@ -267,7 +297,7 @@ pub(super) fn arrived(app: &St, who: &str, look: &crate::radio::Look, v: &Value,
         let turn = app.radio.turn.clone();
         let _mine = turn.lock().await;
         play(&app, &sound, rate);
-        note(&app, &who, shown["text"].as_str().unwrap_or(""), how);
+        note_via(&app, &who, shown["text"].as_str().unwrap_or(""), how, shown["via"].as_str());
         changed(&app);
         faces::show(&app, &who, &look, shown);
         tokio::time::sleep(seconds(&sound, rate) + Duration::from_millis(200)).await;

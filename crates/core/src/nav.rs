@@ -254,6 +254,16 @@ pub fn parse(text: &str) -> Option<Pos> {
     Some(Pos { x: got[0]?, y: got[1]?, z: got[2]? })
 }
 
+/// The same line with other words around it, as people paste it into a chat: the position and those words.
+pub fn pasted(text: &str) -> Option<(Pos, String)> {
+    const HEAD: &str = "Coordinates:";
+    let at = text.find(HEAD)?;
+    let rest: Vec<&str> = text[at + HEAD.len()..].split_whitespace().collect();
+    let line = rest.get(..3)?.join(" ");
+    let words = format!("{} {}", &text[..at], rest[3..].join(" "));
+    Some((parse(&format!("{HEAD} {line}"))?, words.split_whitespace().collect::<Vec<_>>().join(" ")))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Bookmark {
     pub id: u64,

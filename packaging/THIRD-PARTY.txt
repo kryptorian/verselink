@@ -161,6 +161,11 @@ songbird 0.6.1 (https://github.com/serenity-rs/songbird) - the Discord bot's voi
   (https://github.com/cryspen/hpke-rs), both Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/): their
   source code is at those addresses.
 
+Discord logo (web/discord.js) - marks people and messages that come from Discord
+  Discord and its logo are trademarks of Discord Inc. The symbol is shown unchanged, as Discord's brand guidelines ask
+  (https://discord.com/branding). Its drawing was taken from Simple Icons (https://simpleicons.org, CC0 1.0).
+  VerseLink isn't made, sponsored or endorsed by Discord.
+
 Opus audio codec (libopus, https://opus-codec.org) - sound sent to Discord
   Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,
                       Jean-Marc Valin, Timothy B. Terriberry,

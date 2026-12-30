@@ -2,7 +2,7 @@
 // pilot's seat shows what they answered. Nothing here reads a shared position. The bars around the station
 // stand up at whoever speaks; speech.js moves them. Here they are drawn still: low, and higher at a speaker.
 import { view } from "./deck.js";
-import { esc, show } from "./map.js";
+import { esc, show, markOf, MARK } from "./map.js";
 import { ROWS, place, speaks } from "./speech.js";
 const f1 = (n) => n.toFixed(1), RAD = Math.PI / 180, ORDER = ["coming", "hold", "no", "none", "own"];
 
@@ -85,11 +85,11 @@ export function voices(el, { v, c, state, hole, box, rem, small, initials, said 
     const [px, py] = at(x.r, x.a), q = said?.[x.p.id] ? `“${cut(said[x.p.id])}”` : x.p.away ? "Away" : x.s[1];
     let best = null;
     for (const lines of small ? [1, 0] : [2, 1, 0]) {
-      const w = Math.max(size, lines ? wOf(x.p.name, .62) : 0, lines > 1 ? wOf(q, .5) + .8 * rem : 0), hh = size + [0, 1.25, 2.5][lines] * rem, cx = Math.min(W1 - w / 2, Math.max(W0 + w / 2, px)), y = Math.max(H0, py - .5 * rem - hh), b = [cx - w / 2, y, cx + w / 2, y + hh];
+      const w = Math.max(size, lines ? wOf(x.p.name + (markOf(x.p) && MARK), .62) : 0, lines > 1 ? wOf(q, .5) + .8 * rem : 0), hh = size + [0, 1.25, 2.5][lines] * rem, cx = Math.min(W1 - w / 2, Math.max(W0 + w / 2, px)), y = Math.max(H0, py - .5 * rem - hh), b = [cx - w / 2, y, cx + w / 2, y + hh];
       if (!hit(b) || !lines) { best = { b, lines, cx, y }; break; }
     }
     taken.push(best.b);
-    o += `<button type="button" class="v-seat s-${x.s[0]}" data-pilot="${esc(x.p.id)}" data-name="${esc(x.p.name)}" aria-label="${esc(`${x.p.name}: ${x.p.away ? "Away" : x.s[1]}`)}" style="left:${f1(best.cx)}px;top:${f1(best.y)}px;--a:${f1(size)}px"><i class="k-av">${esc(initials(x.p.name))}</i>${best.lines ? `<b>${esc(x.p.name)}</b>` : ""}${best.lines > 1 ? `<span>${esc(q)}</span>` : ""}</button>`;
+    o += `<button type="button" class="v-seat s-${x.s[0]}" data-pilot="${esc(x.p.id)}" data-name="${esc(x.p.name)}" aria-label="${esc(`${x.p.name}: ${x.p.away ? "Away" : x.s[1]}`)}" style="left:${f1(best.cx)}px;top:${f1(best.y)}px;--a:${f1(size)}px"><i class="k-av">${esc(initials(x.p.name))}</i>${best.lines ? `<b>${esc(x.p.name)}${markOf(x.p)}</b>` : ""}${best.lines > 1 ? `<span>${esc(q)}</span>` : ""}</button>`;
   }
   { const [x, y] = cam.at(0, 1.7, 0); el.querySelector(".fx").style.cssText = `--x:${f1(x)}px;--y:${f1(y)}px;--w:${f1(cam.f * 18 / cam.D)}px;--s:${cam.S.toFixed(3)};--sun:#ffbe6e`; }
   show(el.querySelector("svg"), s);

@@ -50,6 +50,11 @@ function route() {
     return v.mic.phase === "error" ? `Calls can't go out: ${v.mic.error}` : "Your virtual microphone is off. Switch it on in “Your voice on Discord”.";
   }
   if (s.out === "app") return v.inApp.no ?? "Everybody in your squad session hears your calls in VerseLink. This needs no Discord.";
+  if (s.out === "both") {
+    const there = on ? s.station.listen ? " Your station passes them on to Discord, and tells you what people there say to it." : " Your station passes them on to Discord. Let it listen in the voice channel, so that it also tells you what people there say."
+      : v.squad.role === "member" ? " If your host's bot is in the voice channel, the station passes them on to Discord." : " Let your bot join the voice channel, so that people on Discord are part of it.";
+    return (v.inApp.no ?? "Everybody in your squad session hears your calls in VerseLink.") + there;
+  }
   if (on) return "Your bot says your calls in the voice channel.";
   if (v.squad.role === "member" && !v.bot) return v.squad.radio ? "Your calls go to the bot of your squad's host." : "The host of your squad session hasn't opened their bot yet.";
   return "Your bot isn't in a voice channel yet, so calls go nowhere. Set it up under Squad and setup, or join the squad session of a friend who has one.";
@@ -60,7 +65,8 @@ function stationRoute() {
   const s = v.settings, on = v.bot?.phase === "on";
   if (!s.station.on) return "";
   if (s.out === "me") return "Only you hear it, on this PC.";
-  if (s.out === "app") return v.squad.role === "member" ? "The station of your squad's host answers, if it is on." : v.inApp.no ?? "Everybody in your squad session hears it in VerseLink.";
+  if (s.out === "app" || (s.out === "both" && !on)) return v.squad.role === "member" ? "The station of your squad's host answers, if it is on." : v.inApp.no ?? "Everybody in your squad session hears it in VerseLink.";
+  if (s.out === "both") return "Your squad hears it in VerseLink, and your bot says it in the voice channel.";
   if (on) return "Your bot answers in the voice channel.";
   if (v.squad.role === "host" && !v.bot && !v.inApp.no) return "It speaks to your squad in VerseLink.";
   if (v.squad.role === "member" && !v.bot && (s.out === "squad" ? v.squad.radio : v.squad.station)) return "The bot of your squad's host answers, if its station is on.";
@@ -110,6 +116,7 @@ function person(p) {
 }
 const BECAME = {
   hail: () => "About support: passed on, or answered",
+  place: () => "Pasted coordinates, so the station asked or answered",
   passed: (n) => `Began with “${n}”, passed on`,
   name: (n) => `Only “${n}”, so it said go ahead`,
   out: () => "Asked not to be heard",
@@ -358,10 +365,10 @@ function renderEffects() {
   keyButton($("place-key"), "place", s.places.key, "in ship or on foot");
   keyButton($("talk-key"), "talk", s.talkKey, "your real voice");
   $("fx-hear").disabled = !v.voiceReady || !s.calls.length;
-  const free = s.out === "app" ? !v.inApp.no : s.out !== "squad" || v.bot?.phase === "on" || (v.squad.role === "member" && !v.bot && v.squad.radio);
-  $("talk-how").textContent = s.out === "mic" ? "On “Discord, as me” your friends hear you live already. To use this key, pick “My squad, in VerseLink” or “Discord, by my bot”."
-    : s.out === "me" ? "Only you hear it now, to try it out. Pick “My squad, in VerseLink” or “Discord, by my bot” to send it."
-      : s.out === "app" ? v.inApp.no && !v.inApp.station.no && v.squad.role !== "member" ? `${v.inApp.no} Until then only your station hears you, and it answers.` : v.inApp.no ?? "Your squad hears it in VerseLink as soon as you let go, and it is saved nowhere. One message can be up to 20 seconds long. In a call that Command connected, the other pilot hears you live instead."
+  const app = s.out === "app" || s.out === "both", free = app ? !v.inApp.no : s.out !== "squad" || v.bot?.phase === "on" || (v.squad.role === "member" && !v.bot && v.squad.radio);
+  $("talk-how").textContent = s.out === "mic" ? "On “Discord, as me” your friends hear you live already. To use this key, pick another way under Squad and setup."
+    : s.out === "me" ? "Only you hear it now, to try it out. To send it, pick another way under Squad and setup."
+      : app ? v.inApp.no && !v.inApp.station.no && v.squad.role !== "member" ? `${v.inApp.no} Until then only your station hears you, and it answers.` : v.inApp.no ?? "Your squad hears it in VerseLink as soon as you let go, and it is saved nowhere. One message can be up to 20 seconds long. In a call that Command connected, the other pilot hears you live instead."
       : !free ? route().replace("your calls go", "your voice goes").replace("calls go", "your voice goes")
         : "It goes out as soon as you let go, and is saved nowhere. One message can be up to 20 seconds long. Mute yourself in Discord while you use it, or your friends hear you twice.";
   $("talk-how").classList.toggle("ra-warn", !free || s.out === "mic");
@@ -425,8 +432,11 @@ function renderHails() {
 function renderInApp() {
   const a = v.settings.app, x = v.inApp, muted = (n) => a.muted.some((m) => m.toLowerCase() === n.toLowerCase());
   $("ia-hear").checked = a.hear;
+  $("inapp").hidden = ["squad", "mic"].includes(v.settings.out);
   $("ia-bot").checked = x.bot;
   $("ia-bot").disabled = !a.hear;
+  $("ia-bot").parentElement.hidden = $("ia-bot-note").hidden = v.settings.out !== "both";
+  $("ia-news").checked = a.news;
   const st = x.station;
   $("ia-station").textContent = st.by === "host" ? `The station understands you: hold your talk key and start with its name, “${st.name}, radio check”. Your host's PC turns your voice into text for that, and saves nothing.`
     : st.no ? `Your station can't answer your voice yet. ${st.no}` : `The station understands you: hold your talk key and start with its name, “${st.name}, radio check”. This PC turns your voice into text for that, and saves nothing.`;
@@ -438,7 +448,7 @@ function renderInApp() {
   $("ia-chip").hidden = !!x.no;
   $("ia-chip").textContent = "Ready";
   $("ia-chip").className = "chip safe";
-  $("ia-now").textContent = x.no ?? (v.settings.out === "app" ? "Your calls and your talk key go here now." : "To speak here, pick “My squad, in VerseLink” under “How your calls and your voice travel”.");
+  $("ia-now").textContent = x.no ?? (["app", "both"].includes(v.settings.out) ? "Your calls and your talk key go here now." : "Nobody hears you now. Pick “Only VerseLink” or “VerseLink and Discord” under “How your calls and your voice travel”.");
   $("ia-mates-box").hidden = !x.mates.length;
   $("ia-mates").replaceChildren(...x.mates.map((n) => {
     const off = muted(n), b = make("button", { type: "button", className: "btn small", textContent: off ? "Unmute" : "Mute", ariaLabel: `${off ? "Unmute" : "Mute"} ${n}` });
@@ -446,7 +456,7 @@ function renderInApp() {
     return make("li", { className: `mate${off ? " bad" : ""}` }, make("i"), make("span", { textContent: n }), b, ...(off ? [make("small", { textContent: "You don't hear their messages" })] : []));
   }));
 }
-for (const k of ["hear", "bot", "overheard"]) $(`ia-${k}`).onchange = () => { const on = $(`ia-${k}`).checked; put((s) => { s.app[k] = on; }, "ia-msg"); };
+for (const k of ["hear", "bot", "news", "overheard"]) $(`ia-${k}`).onchange = () => { const on = $(`ia-${k}`).checked; put((s) => { s.app[k] = on; }, "ia-msg"); };
 for (const k of ["volume", "far"]) $(`ia-${k}`).onchange = () => { const n = +$(`ia-${k}`).value; put((s) => { s.app[k] = n; }, "ia-msg"); };
 
 let testing = false;
@@ -465,6 +475,15 @@ function render() {
   $("st-on").checked = s.station.on;
   $("st-listen").checked = s.station.listen;
   $("st-set").hidden = !s.station.on && !s.station.listen;
+  $("st-ai").checked = s.station.ai;
+  $("st-chat").checked = s.station.chat;
+  // Without Discord there is no channel to listen in.
+  $("st-listen").parentElement.hidden = $("st-ears").hidden = s.out === "app";
+  $("st-chat-box").hidden = s.out !== "both" || !s.station.listen;
+  $("st-chat-now").textContent = !s.station.chat ? "" : v.chat === "all" ? "The bot looks for coordinates in the channel's chat now."
+    : v.chat === "mention" ? "Discord lets the bot read only messages that mention it, so people have to tag the bot with their coordinates. To do without: open your bot on Discord's developer site, then Bot, switch on Message Content Intent, and let the bot leave and join again."
+      : "It starts once your bot listens in the voice channel.";
+  $("bot").hidden = s.out === "app";
   for (const e of document.querySelectorAll(".st-call")) e.textContent = s.station.name;
   $("st-ears").textContent = earsText();
   const hearing = s.station.listen && v.ears?.phase === "on" && phaseNow() === "on";
@@ -531,6 +550,12 @@ $("st-listen").onchange = async () => {
   const on = $("st-listen").checked;
   if (on && !(await ask("Let your station listen in the voice channel? Everybody there must know and agree. Your bot tells them when it joins and greets everyone who comes later, before it hears them. Anyone can say “" + v.settings.station.name + ", ignore me”.", { ok: "Everybody agrees" }))) { $("st-listen").checked = false; return; }
   part("station", "listen", on);
+};
+$("st-ai").onchange = () => part("station", "ai", $("st-ai").checked);
+$("st-chat").onchange = async () => {
+  const on = $("st-chat").checked;
+  if (on && !(await ask("Let your bot look for coordinates in the voice channel's chat? The station tells everybody there. It shows your squad a position only after its owner says yes, and only what /showlocation wrote. Everything else in the chat is ignored.", { ok: "Allow it" }))) { $("st-chat").checked = false; return; }
+  part("station", "chat", on);
 };
 $("st-words").onchange = async () => {
   const on = $("st-words").checked;

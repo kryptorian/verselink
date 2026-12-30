@@ -684,7 +684,9 @@ fn watch_push_to_talk(app: &AppHandle, running: Arc<Running>, voice: Arc<Voice>)
     #[cfg(not(target_os = "linux"))]
     let a = app.clone();
     match scdash_winvoice::watch_keys(move |p| {
-        if scdash_winvoice::KeySpec::parse(&r.settings().voice_key).is_some_and(|k| k.matches(&p)) {
+        // A key of the squad never wakes the copilot too.
+        let hit = |spec: &str| scdash_winvoice::KeySpec::parse(spec).is_some_and(|k| k.matches(&p));
+        if hit(&r.settings().voice_key) && r.radio_key(hit).is_none() && r.radio_extra_key(hit).is_none() {
             v.press("Push-to-talk key");
         }
         // The player saved a video with their own recorder: save the same minute here.

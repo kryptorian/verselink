@@ -649,6 +649,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
     tokio::spawn(follow_look(Arc::downgrade(&app)));
     radio::faces::begin(&app);
     radio::hails::begin(&app);
+    radio::news::begin(&app);
     // Locations, opt-in: watch the clipboard for the game's /showlocation line. Only text that is
     // exactly that ("Coordinates: x:.. y:.. z:..") is used; anything else on the clipboard is
     // ignored and never kept, logged or sent. Nothing is done in the game.
@@ -3320,6 +3321,12 @@ async fn copilot_action(State(app): State<St>, Path(action): Path<String>, heade
             }
             if !valid_key(&new.voice_key) {
                 return error(StatusCode::BAD_REQUEST, "Push-to-talk key: a key like F9 or Ctrl+Shift+V.");
+            }
+            // One press would wake the copilot and call the squad.
+            if new.voice_key != app.hub.settings.read().unwrap().voice_key {
+                if let Some(what) = radio::uses(&app, &new.voice_key) {
+                    return error(StatusCode::BAD_REQUEST, format!("{} is already the key for {what} on the Squad page.", new.voice_key));
+                }
             }
             if !matches!(new.voice_engine.as_str(), "neural" | "windows") || !matches!(new.listen_engine.as_str(), "builtin" | "windows") || crate::listen::model(&new.listen_model).is_none() || !crate::voice::is_voice(&new.neural_voice) || !(0.5..=2.0).contains(&new.voice_speed) {
                 return error(StatusCode::BAD_REQUEST, "Pick a voice from the list and a speed between 0.5 and 2.");

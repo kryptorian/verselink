@@ -258,20 +258,20 @@ pub(super) fn follow(app: &St, line: &Value) {
         app.radio.private.talk.lock().unwrap().take();
         *app.radio.private.ear.lock().unwrap() = Default::default();
         if was["on"] == true {
-            app.hub.say(&format!("The call with {} is over.", name(&was)), "voice");
+            app.hub.squad(&format!("The call with {} is over.", name(&was)));
         } else if was["yes"] == true {
-            app.hub.say(&format!("{} can't talk now.", name(&was)), "voice");
+            app.hub.squad(&format!("{} can't talk now.", name(&was)));
         }
     }
     let s = app.radio.settings();
     if line["n"].is_u64() && !same && line["yes"] != true {
         let how = if s.hails.coming.is_empty() { "Accept on the Squad page.".to_owned() } else { format!("Press {} to accept.", s.hails.coming.replace('+', " ")) };
         let who = name(&line);
-        app.hub.say(&if line["asks"] == true { format!("{who} wants to talk with you directly. {how}") } else { format!("Command wants to connect you with {who}. {how}") }, "voice");
+        app.hub.squad(&if line["asks"] == true { format!("{who} wants to talk with you directly. {how}") } else { format!("Command wants to connect you with {who}. {how}") });
     }
     if line["on"] == true && !(same && was["on"] == true) {
         let how = if s.talk_key.is_empty() { "Set a talk key on the Squad page to speak.".to_owned() } else { format!("Hold {} to talk.", s.talk_key.replace('+', " ")) };
-        app.hub.say(&format!("You're connected with {}. {how}", name(&line)), "voice");
+        app.hub.squad(&format!("You're connected with {}. {how}", name(&line)));
         listen(app, line["n"].as_u64().unwrap_or(0));
     }
 }

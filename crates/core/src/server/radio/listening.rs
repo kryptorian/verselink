@@ -2,9 +2,9 @@
 //! and passes on what is said to it. What people say is never logged or saved. The player can have
 //! it shown on the Squad page while the bot is there, and the bot tells the people that first.
 
-use super::*;
+use super::{pasted::Pasted, *};
 use crate::{
-    discord_voice::{Ears, Noticed, Person, Sound},
+    discord_voice::{Chat, Ears, Noticed, Person, Sound},
     ears,
 };
 use songbird::events::context_data::Unopened;
@@ -120,6 +120,15 @@ pub(super) fn heard_people(app: &App) -> Vec<(u64, String)> {
     h.people.iter().filter(|p| h.told.contains(&p.id) && !out.contains(&p.id)).map(|p| (p.id, p.name.clone())).collect()
 }
 
+/// As if the station heard these people, for tests without a voice.
+#[cfg(test)]
+pub(super) fn pretend(app: &App, people: &[(u64, &str)]) {
+    let mut h = app.radio.hearing.lock().unwrap();
+    h.people = people.iter().map(|p| Person { id: p.0, name: p.1.into(), muted: false }).collect();
+    h.told = people.iter().map(|p| p.0).collect();
+    *app.radio.ears.lock().unwrap() = json!({ "phase": "on" });
+}
+
 /// The people the station hears now, by name.
 pub(super) fn heard_names(app: &App) -> Vec<String> {
     let (h, out) = (app.radio.hearing.lock().unwrap(), app.radio.unheard.lock().unwrap());
@@ -171,10 +180,12 @@ pub(super) fn begin(app: &St, s: &Settings) -> Option<Ears> {
             app.hub.send("radio_live", &json!({ "who": hails::callsign_of(&app, &name), "on": true, "level": height(rms) }));
         }
     });
-    tokio::spawn(run(Arc::downgrade(app), notices, may.clone()));
+    let chat = (s.station.chat && s.out == Out::Both).then(Chat::default);
+    *app.radio.chat.lock().unwrap() = chat.clone();
+    tokio::spawn(run(Arc::downgrade(app), notices, may.clone(), chat.clone().map(Pasted::new)));
     let listen = app.listen.clone();
     tokio::task::spawn_blocking(move || listen.warm());
-    Some(Ears { may, tell, name: s.station.name.clone(), sound, loud, back: Default::default() })
+    Some(Ears { may, tell, name: s.station.name.clone(), sound, loud, back: Default::default(), chat })
 }
 
 const WORDS: &str = "The words I hear are shown on my operator's screen, and not saved.";
@@ -187,12 +198,13 @@ struct Desk {
     told: HashSet<u64>,
     /// Said "Command?": what they say next is a message, until then.
     open: HashMap<u64, Instant>,
+    pasted: Option<Pasted>,
 }
 
 /// Until the bot leaves.
-async fn run(app: std::sync::Weak<App>, mut notices: mpsc::UnboundedReceiver<Noticed>, may: Arc<std::sync::Mutex<HashSet<u64>>>) {
+async fn run(app: std::sync::Weak<App>, mut notices: mpsc::UnboundedReceiver<Noticed>, may: Arc<std::sync::Mutex<HashSet<u64>>>, pasted: Option<Pasted>) {
     let Some(a) = app.upgrade() else { return };
-    let mut d = Desk { app: a, may, here: Vec::new(), told: HashSet::new(), open: HashMap::new() };
+    let mut d = Desk { app: a, may, here: Vec::new(), told: HashSet::new(), open: HashMap::new(), pasted };
     let mut tell_at: Option<Instant> = None;
     let words = d.app.radio.words.clone();
     loop {
@@ -222,11 +234,16 @@ async fn run(app: std::sync::Weak<App>, mut notices: mpsc::UnboundedReceiver<Not
             None => break,
             Some(Noticed::Here(people)) => {
                 d.here = people;
+                if let Some(c) = &mut d.pasted {
+                    c.here(&d.here);
+                }
                 d.allow();
                 if !d.untold().is_empty() && tell_at.is_none() {
                     tell_at = Some(Instant::now() + GATHER);
                 }
             }
+            Some(Noticed::Place(who, pos, words)) => d.placed(who, pos, &words).await,
+            Some(Noticed::Word(who, words)) => d.wrote(who, &words).await,
             Some(Noticed::Said(who, sound)) => {
                 if notices.len() <= BEHIND {
                     d.app.radio.hearing.lock().unwrap().busy = Some(who);
@@ -285,6 +302,39 @@ impl Desk {
         changed(&self.app);
     }
 
+    fn known(&self, who: u64) -> Option<Person> {
+        self.here.iter().find(|p| p.id == who && self.told.contains(&who) && !self.out(who)).cloned()
+    }
+
+    /// Somebody pasted coordinates into the channel's chat.
+    async fn placed(&mut self, who: u64, pos: crate::nav::Pos, words: &str) {
+        let (Some(p), Some(c)) = (self.known(who), &mut self.pasted) else { return };
+        let l = c.came(&self.app, &p, pos, words).await;
+        self.became(who, "place", None);
+        if let Some(l) = l {
+            self.answer(&p, &l).await;
+        }
+    }
+
+    /// A yes, a no or a place from somebody who was asked, in the chat.
+    async fn wrote(&mut self, who: u64, words: &str) {
+        let (Some(p), Some(c)) = (self.known(who), &mut self.pasted) else { return };
+        if let Some(l) = c.said(&self.app, &p, words, true).await {
+            self.answer(&p, &l).await;
+        }
+    }
+
+    /// About their coordinates. If that is a question, their next words are the answer, without the name.
+    async fn answer(&mut self, p: &Person, line: &str) {
+        let r = self.say_for(line, p).await;
+        if self.pasted.as_ref().is_some_and(|c| c.waits(p.id)) {
+            self.open.insert(p.id, Instant::now() + OPEN);
+        }
+        if let Err(e) = r {
+            println!("[radio] the station couldn't speak: {e}");
+        }
+    }
+
     /// Tells the people that their words are on the player's screen from now on, if the player wants that.
     async fn tell_words(&self) {
         let open = |h: &Hearing| h.want && !h.shown;
@@ -311,7 +361,7 @@ impl Desk {
         let name = self.app.radio.settings().station.name;
         let hello = if self.told.is_empty() { format!("{name} here.") } else { format!("Welcome, {}.", new.iter().map(|p| p.name.as_str()).take(3).collect::<Vec<_>>().join(", ")) };
         // The AI takes a while to load: have it there for the first message.
-        if roleplay::ai_ready(&self.app) {
+        if self.app.radio.settings().station.ai && roleplay::ai_ready(&self.app) {
             let app = self.app.clone();
             tokio::spawn(async move {
                 let s = app.hub.settings.read().unwrap().clone();
@@ -322,7 +372,9 @@ impl Desk {
         }
         let want = self.app.radio.hearing.lock().unwrap().want;
         let words = if want { format!(" {WORDS}") } else { String::new() };
-        let text = format!("{hello} I can hear this channel now. Start with \u{201c}{name}\u{201d}, and I pass your message on to the squad, also in VerseLink. Nothing is recorded.{words} If you don't want that, say \u{201c}{name}, ignore me\u{201d}.");
+        let paste = self.pasted.as_ref().map(Pasted::hello).unwrap_or_default();
+        let app = if inapp::bridged(&self.app) { ", also in VerseLink, with your name" } else { "" };
+        let text = format!("{hello} I can hear this channel now. Start with \u{201c}{name}\u{201d}, and I pass your message on to the squad{app}. Nothing is recorded.{words}{paste} If you don't want that, say \u{201c}{name}, ignore me\u{201d}.");
         match self.say(&text, "notice").await {
             Ok(()) => {
                 {
@@ -346,9 +398,14 @@ impl Desk {
         station_says(&self.app, text, how).await
     }
 
+    /// The same for something this person said here: the squad sees who, and that it came from Discord.
+    async fn say_for(&self, text: &str, p: &Person) -> Result<(), String> {
+        station_says_for(&self.app, text, "relay", Some(&hails::who(&self.app, p).await.1)).await
+    }
+
     async fn said(&mut self, who: u64, sound: Vec<f32>) {
         // They may have left, or asked not to be heard, since they said it.
-        let Some(p) = self.here.iter().find(|p| p.id == who && self.told.contains(&who) && !self.out(who)).cloned() else { return };
+        let Some(p) = self.known(who) else { return };
         let name = self.app.radio.settings().station.name;
         let open = self.open.remove(&who).is_some_and(|t| t > Instant::now());
         let listen = self.app.listen.clone();
@@ -380,12 +437,19 @@ impl Desk {
             return self.became(who, "call", Some(&words));
         }
         if !message.is_empty() && !ears::wants_out(&message) {
+            // They answer the station about their coordinates.
+            if let Some(c) = &mut self.pasted {
+                if let Some(l) = c.said(&self.app, &p, &message, false).await {
+                    self.became(who, "place", Some(&words));
+                    return self.answer(&p, &l).await;
+                }
+            }
             // Somebody needs support, or answers a call for it.
             let app = self.app.clone();
             let m = message.as_str();
             if let Some((line, steps)) = hails::told(&app, &p, m, |n| async { let n = n; relay(&app, &n, m).await }).await {
                 self.became(who, "hail", Some(&words));
-                let r = self.say(&line, "relay").await;
+                let r = self.say_for(&line, &p).await;
                 hails::voiced(&app, steps, if r.is_ok() { crate::command::Voice::Said } else { crate::command::Voice::Failed });
                 if let Err(e) = r {
                     println!("[radio] the station couldn't speak: {e}");
@@ -406,6 +470,9 @@ impl Desk {
             r
         } else if ears::wants_out(&message) {
             self.app.radio.unheard.lock().unwrap().insert(who);
+            if let Some(c) = &mut self.pasted {
+                c.out(&self.app, who);
+            }
             self.allow();
             self.say(&format!("Copy, {}. I don't listen to you any more. If you change your mind, ask my operator.", p.name), "notice").await
         } else if message.split_whitespace().count() < 2 {
@@ -417,7 +484,7 @@ impl Desk {
             self.say(&format!("{}, {name}. I read you loud and clear.", p.name), "relay").await
         } else {
             let t = relay(&self.app, &p.name, &message).await;
-            self.say(&format!("{} {t}", self.app.radio.settings().station.to_all()), "relay").await
+            self.say_for(&format!("{} {t}", self.app.radio.settings().station.to_all()), &p).await
         };
         if let Err(e) = r {
             println!("[radio] the station couldn't speak: {e}");
@@ -427,7 +494,7 @@ impl Desk {
 
 /// In the AI's words if there is one and it kept to the message, else as it was heard.
 pub(super) async fn relay(app: &St, who: &str, message: &str) -> String {
-    if roleplay::ai_ready(app) {
+    if app.radio.settings().station.ai && roleplay::ai_ready(app) {
         let s = app.hub.settings.read().unwrap().clone();
         let p = ears::prompt(who, message);
         let ask = async {

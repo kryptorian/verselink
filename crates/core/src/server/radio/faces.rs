@@ -160,6 +160,10 @@ pub(in crate::server) fn follow(app: &St, id: String, link: RadioLink) {
                             "station": v["station"] == true, "text": crate::radio::tidy(v["text"].as_str().unwrap_or_default(), 300),
                             "ms": v["ms"].as_u64().unwrap_or(0).min(120_000), "after": 0, "step": v["step"].as_u64().unwrap_or(40).clamp(10, 200), "levels": levels,
                         });
+                        let mut shown = shown;
+                        if let Some(n) = v["via"].as_str().map(|n| crate::radio::tidy(n, 24)).filter(|n| !n.is_empty()) {
+                            shown["via"] = json!(n);
+                        }
                         if !inapp::arrived(&app, &who, &look, &v, shown.clone()) {
                             show(&app, &who, &look, shown);
                         }

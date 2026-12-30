@@ -3,6 +3,7 @@
 import { dist } from "../navview.js";
 import { VoiceWave } from "../wave.js";
 import { cap } from "../keys.js";
+import { discord } from "../discord.js";
 
 const SAY = { coming: "is on the way", hold: "asks you to hold on", no: "can't come" };
 const low = (t) => (t ?? "").trim().toLowerCase();
@@ -26,7 +27,7 @@ export async function mountSquad({ el, root, stream, keys: when, preview, still,
   const hex = (name, cls, x, y, big) => { const e = el("i", `hl-hex ${cls}${big ? " big" : ""}`, initials(name)); e.style.left = `${x}%`; e.style.top = `${y}%`; return e; };
   /** Who asks in the middle, who comes close by and joined to it, the others further out. */
   const ring = (h) => {
-    const call = !h.test && room?.calls?.find((c) => c.id === h.id), pilots = call ? room.pilots.filter((p) => p.app && p.id !== call.who) : [];
+    const call = !h.test && room?.calls?.find((c) => c.id === h.id), pilots = call ? room.pilots.filter((p) => (p.app || p.voice) && p.id !== call.who) : [];
     const what = new Map(h.answers.map((a) => [low(a.name), [a.name, a.what]]));
     for (const p of pilots) if (!what.has(low(p.name))) what.set(low(p.name), [p.name, p.id === room.me && h.my ? h.my : "none"]);
     const all = [...what.values()].slice(0, 12);
@@ -36,6 +37,7 @@ export async function mountSquad({ el, root, stream, keys: when, preview, still,
       const a = (from + i * 360 / l.length) * Math.PI / 180, x = 50 + rx * Math.cos(a), y = 50 - ry * Math.sin(a);
       if (k === "coming" || k === "hold") links.push(`<line class="${k}" x1="${x}" y1="${y}" x2="50" y2="50"/>`);
       r.append(hex(name, k, x, y));
+      if (pilots.some((q) => !q.app && low(q.name) === low(name))) { const d = discord(); Object.assign(d.style, { position: "absolute", left: `${x}%`, top: `${y}%`, transform: "translate(-50%, 20px)", fontSize: "11px", padding: "0 4px", background: "#01070dcc" }); r.append(d); }
     });
     put(come, 26, 27, 200); put(rest, 44, 40, 65);
     r.insertAdjacentHTML("afterbegin", `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><ellipse cx="50" cy="50" rx="44" ry="40"/><ellipse class="in" cx="50" cy="50" rx="26" ry="27"/>${links.join("")}</svg>`);
@@ -52,13 +54,14 @@ export async function mountSquad({ el, root, stream, keys: when, preview, still,
     const { keys, station } = now, c = el("div", `hl-card${h.mine ? " mine" : ""}${h.done ? " done" : ""}`), p = (cls, t) => line(c, cls, t);
     const g = nav?.guidance, far = g && g.target === `${h.name} needs support` && !g.frames_differ ? dist(g.distance_m) : null;
     p("hl-top", h.test && h.mine ? "Test: your call" : h.test ? "Test: support requested" : h.mine ? "Your call for support" : h.done ? "Call for support" : h.my === "coming" ? "You're on the way" : "Support requested");
-    if (!h.mine) p("hl-name", h.name);
+    const on = (name) => !h.test && room?.pilots?.some((x) => !x.app && x.voice && low(x.name) === low(name));
+    if (!h.mine) { p("hl-name", h.name); if (on(h.name)) c.append(discord()); }
     if (!h.done) p("hl-words", h.words);
     const r = !h.done && first && ring(h);
     if (r) c.append(r);
     if (h.done) p("hl-note", { over: h.mine ? "Call ended." : "No longer needs support.", nobody: h.mine ? "Nobody can come right now." : "Nobody could come.", gone: "The call is over." }[h.done]);
     else if (h.mine) {
-      for (const a of h.answers) p(`hl-who ${a.what}`, `${a.name} ${SAY[a.what]}`);
+      for (const a of h.answers) { p(`hl-who ${a.what}`, `${a.name} ${SAY[a.what]}`); if (on(a.name)) c.lastChild.append(" ", discord()); }
       if (!h.answers.length) p("hl-note", "Waiting for an answer…");
       p("hl-note", h.spot ? "Position sent to those who come" : keys.spot ? "Type /showlocation in chat to show them where you are" : "");
     } else if (h.my === "coming") p("hl-note", h.where ? (far ? `${far} away. It's your waypoint.` : "Their position is your waypoint.") : "No position from them yet");
@@ -101,7 +104,7 @@ export async function mountSquad({ el, root, stream, keys: when, preview, still,
     // Whoever can't come isn't asked any more.
     const l = (now.hails ?? []).flatMap((h) => h.test ? [h, { ...h, mine: false }] : [h]).filter((h) => h.mine || h.my !== "no").slice(-3).reverse(), direct = !!room?.line;
     const list = direct ? [] : l, keys = !direct && !list.length && when !== "0" && (when === "1" || talk);
-    const key = JSON.stringify([list.map((h) => ({ ...h, where: h.where?.n })), now.keys, nav?.guidance?.target, Math.round((nav?.guidance?.distance_m ?? 0) / 10), direct && [room.line, room.overheard], keys && set?.settings.calls, list.length && [room?.calls, room?.pairs, room?.pilots?.map((p) => [p.name, p.app])]]);
+    const key = JSON.stringify([list.map((h) => ({ ...h, where: h.where?.n })), now.keys, nav?.guidance?.target, Math.round((nav?.guidance?.distance_m ?? 0) / 10), direct && [room.line, room.overheard], keys && set?.settings.calls, list.length && [room?.calls, room?.pairs, room?.pilots?.map((p) => [p.name, p.app, p.voice])]]);
     if (key === was) return;
     was = key;
     if (direct) call(); else { wave?.stop(); wave = null; }
