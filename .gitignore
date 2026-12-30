@@ -3,4 +3,4 @@ src-tauri/gen/
 recordings/*.jsonl
 config.json
 dist/
-vendor/
+/vendor/

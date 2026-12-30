@@ -1,0 +1,10 @@
+Creative Commons Licence
+Infinite, 3D Head Scan by Lee Perry-Smith is licensed under a Creative Commons Attribution 3.0 Unported License.
+Based on a work at www.triplegangers.com.
+Permissions beyond the scope of this license may be available at http://www.ir-ltd.net/
+Please remember: Do what you want with the files, but always mention where you got them from...
+
+Used in this app: web/vendor/head-points.bin is made from LeePerrySmith.glb (as shipped with the
+three.js examples) by tools/make_head_points.py: shoulders removed, the inside of the mouth
+removed, the surface resampled into points, plus per-point detail and jaw-movement values.
+Licence: https://creativecommons.org/licenses/by/3.0/
