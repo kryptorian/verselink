@@ -60,6 +60,7 @@
           </form>
           <details class="relay-setup"><summary>Our relay <span id="relay-state" class="sub"></span></summary>
             <p class="sub">With a relay, nobody connects to your PC and squadmates don't see each other's address. What passes is encrypted between your apps. The relay sees addresses, times and sizes, but not what you share. Only the host sets this up; friends just open the invite link.</p>
+            <div class="row"><button class="btn" type="button" id="relay-guide">Show me how to set it up</button></div>
             <form id="relay-form" class="org-form">
               <label>Relay address<input id="relay-url" autocomplete="off" maxlength="300" placeholder="https://verselink-relay.yourname.workers.dev"></label>
               <label>Relay key, if you set one<input id="relay-key" type="password" autocomplete="off" maxlength="200"></label>
@@ -129,6 +130,42 @@
       </section>
     </div>
   </main>
+  <dialog id="relay-help" class="card arrange relay-help" aria-labelledby="rh-h">
+    <div class="rh-top"><h2 id="rh-h">Set up your own relay</h2><button class="btn small" type="button" id="rh-close">Close</button></div>
+    <p>Only the host does this, once. You need a free Cloudflare account and a free GitHub account. The links open in your browser, and this guide stays here.</p>
+    <ol>
+      <li><h3>Make the two accounts</h3>
+        <p>Skip the ones you already have. If Cloudflare offers a paid plan, choose the free one. You don't need to add a card.</p>
+        <p class="rh-go"><a class="btn" href="https://dash.cloudflare.com/sign-up" target="_blank" rel="noopener noreferrer">Cloudflare account ↗</a><a class="btn" href="https://github.com/signup" target="_blank" rel="noopener noreferrer">GitHub account ↗</a></p></li>
+      <li><h3>Send the relay to Cloudflare</h3>
+        <p class="rh-go"><a class="btn primary" href="https://deploy.workers.cloudflare.com/?url=https://github.com/kryptorian/verselink/tree/main/relay" target="_blank" rel="noopener noreferrer">Deploy to Cloudflare ↗</a></p>
+        <p>Cloudflare shows this page. The numbers in the picture are:</p>
+        <ol class="rh-in"><li>Press <b>New GitHub connection</b> and allow it. Cloudflare puts a copy of the relay in your GitHub.</li><li>The project name is <b>verselink-relay</b>. <button class="btn small" type="button" data-copy="verselink-relay">Copy</button></li><li>Leave <b>Protect with Cloudflare Access</b> off. With it on, your squad can't get in. What you share is encrypted either way.</li><li>Leave the rest as it is and press <b>Deploy</b>. It takes a minute or two.</li></ol>
+        <img src="help/deploy.webp" width="882" height="1233" loading="lazy" alt="Cloudflare's page Set up your application, with New GitHub connection, Project name, Protect with Cloudflare Access and Deploy marked 1 to 4">
+        <details><summary>I chose the whole VerseLink repository instead</summary>
+          <p>Then two things differ. Change the project name to <b>verselink-relay</b>, open <b>Advanced settings</b>, and type <b>/relay</b> as the Path in place of the single slash. <button class="btn small" type="button" data-copy="/relay">Copy /relay</button></p>
+          <img src="help/path.webp" width="843" height="192" loading="lazy" alt="Cloudflare's Advanced settings with the Path field marked"></details></li>
+      <li><h3>Copy the address</h3>
+        <p>When it's done, open <b>verselink-relay</b> in Cloudflare and copy the address that ends in <b>workers.dev</b>. If Cloudflare asks you to pick a workers.dev name, don't use your real name, because your squad sees it in the invite link.</p>
+        <p class="rh-go"><a class="btn" href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener noreferrer">Your Workers ↗</a></p></li>
+      <li><h3>Paste it here</h3>
+        <p>VerseLink tries the relay and tells you if it works.</p>
+        <form id="rh-form" class="org-form"><label>Relay address<input id="rh-url" autocomplete="off" maxlength="300" placeholder="https://verselink-relay.yourname.workers.dev"></label><label id="rh-key-row">Relay key, if you set one<input id="rh-key" type="password" autocomplete="off" maxlength="200"></label><div class="row"><button class="btn primary" type="submit">Test and save</button><span id="rh-msg" role="status"></span></div></form></li>
+      <li><h3>Host your squad</h3>
+        <p>Close this guide, keep <b>Our relay</b> ticked and press <b>Host session</b>. Then press <b>Copy invite link</b> and send it to your squad. They only paste it and press Join.</p></li>
+    </ol>
+    <h3>If you like</h3>
+    <details><summary>Add a relay key, so only you can host on it</summary>
+      <p>Without a key, anyone who knows your relay's address could host on it and use up your free allowance. They still couldn't read your squad.</p>
+      <ol class="rh-in"><li>Make a key. It is copied and filled in at step 4. <button class="btn small" type="button" id="rh-make">Make and copy a key</button></li><li>Open <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener noreferrer">your Workers ↗</a>, choose <b>verselink-relay</b>, then its own <b>Settings</b>, not the settings of your account.</li><li>Under <b>Variables and Secrets</b> press <b>Add</b>. Choose the type <b>Secret</b>, type the name <b>HOST_KEY</b> and paste the key as its value. <button class="btn small" type="button" data-copy="HOST_KEY">Copy HOST_KEY</button></li><li>Press <b>Deploy</b>. Then press <b>Test and save</b> at step 4.</li></ol></details>
+    <details><summary>Check that you're on the free plan</summary>
+      <p>Open <a href="https://dash.cloudflare.com/?to=/:account/billing/subscriptions" target="_blank" rel="noopener noreferrer">your Cloudflare subscriptions ↗</a>. It should say <b>Workers Free</b>. You don't need the upgrade it offers.</p>
+      <img src="help/plan.webp" width="1383" height="222" loading="lazy" alt="Cloudflare's subscriptions page with Workers Free, Active marked"></details>
+    <details><summary>It doesn't work</summary>
+      <ul><li><b>Something stands in front of the relay:</b> Cloudflare Access is on. Turn it off for verselink-relay in Cloudflare.</li><li><b>There is no VerseLink relay at that address:</b> check the address, and look in Cloudflare whether the last deployment failed. If it did and you chose the whole repository, the Path is probably still a single slash.</li><li><b>The relay wants its key, or the key is wrong:</b> make a new key and put the same one in HOST_KEY and at step 4.</li><li><b>Can't reach that address:</b> a new relay can take a few minutes to start.</li></ul>
+      <p>Still stuck? Ask on <a href="https://discord.gg/vxsgeQX8D" target="_blank" rel="noopener noreferrer">our Discord ↗</a>, but don't post your relay key or an invite link.</p></details>
+    <p class="note">The pictures show Cloudflare's pages in December 2026. They may look a little different later. Cloudflare isn't connected with VerseLink.</p>
+  </dialog>
   <script type="module" src="org.js"></script>
 </body>
 </html>

@@ -62,21 +62,26 @@ const NET_NAMES = { tailscale: ["Tailscale", "encrypted, also over the internet"
 let netsShown = null;
 const VIA = "scdash.squad.relay.v1";
 
+/** Copies text, and says so on the button for a moment. */
+async function copy(text, button) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const t = Object.assign(document.createElement("textarea"), { value: text });
+    (button.closest("dialog") ?? document.body).append(t);
+    t.select();
+    document.execCommand("copy");
+    t.remove();
+  }
+  button.dataset.says ??= button.textContent;
+  button.textContent = "Copied";
+  clearTimeout(button.back);
+  button.back = setTimeout(() => { button.textContent = button.dataset.says; }, 1500);
+}
+
 function renderInvite(v) {
   $("invite").hidden = !v.invite;
   if (!v.invite) return;
-  $("invite-copy").onclick = async () => {
-    try { await navigator.clipboard.writeText(v.invite); }
-    catch {
-      const t = Object.assign(document.createElement("textarea"), { value: v.invite });
-      document.body.append(t);
-      t.select();
-      document.execCommand("copy");
-      t.remove();
-    }
-    $("invite-copy").textContent = "Copied";
-    setTimeout(() => { $("invite-copy").textContent = "Copy invite link"; }, 1500);
-  };
+  $("invite-copy").onclick = () => copy(v.invite, $("invite-copy"));
   $("invite-state").textContent = v.line.connected ? "The relay is connected." : v.line.error;
 }
 
@@ -239,11 +244,27 @@ async function main() {
     join({ address: $("join-address").value, code: $("join-code").value, handle: $("name").value });
   });
   $("join-address").addEventListener("input", (e) => { $("join-code-row").hidden = e.target.value.includes("#vl1."); });
-  const setRelay = async (body, done) => {
-    $("relay-msg").textContent = body.url ? "Testing…" : "";
-    try { renderSquad(await api("/api/squad/relay", body)); $("relay-msg").textContent = done; $("relay-key").value = ""; }
-    catch (err) { $("relay-msg").textContent = err.message; }
+  const setRelay = async (body, done, at = "relay") => {
+    const msg = $(`${at}-msg`);
+    msg.textContent = body.url ? "Testing…" : "";
+    try { renderSquad(await api("/api/squad/relay", body)); msg.textContent = done; $(`${at}-key`).value = ""; }
+    catch (err) { msg.textContent = err.message; }
   };
+  // The step-by-step guide.
+  const help = $("relay-help");
+  $("relay-guide").onclick = () => { $("rh-url").value = $("relay-url").value; $("rh-msg").textContent = ""; help.showModal(); help.scrollTop = 0; };
+  $("rh-close").onclick = () => help.close();
+  for (const b of help.querySelectorAll("[data-copy]")) b.onclick = () => copy(b.dataset.copy, b);
+  $("rh-make").onclick = (e) => {
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(24)), (n) => n.toString(16).padStart(2, "0")).join("");
+    $("rh-key").value = key;
+    copy(key, e.currentTarget);
+  };
+  $("rh-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (!$("rh-url").value.trim()) { $("rh-msg").textContent = "Paste the address first."; return; }
+    setRelay({ url: $("rh-url").value, key: $("rh-key").value }, "It works. Saved.", "rh");
+  });
   $("relay-form").addEventListener("submit", (e) => { e.preventDefault(); setRelay({ url: $("relay-url").value, key: $("relay-key").value }, "It works. Saved."); });
   $("relay-clear").onclick = () => { $("relay-url").value = ""; setRelay({ url: "" }, "Removed."); };
   $("join-stop").onclick = () => { joining = false; };

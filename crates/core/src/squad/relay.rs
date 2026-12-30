@@ -465,7 +465,21 @@ impl Drop for RelayHost {
 
 /// Whether a relay is there and lets this player host.
 pub async fn test(base: &str, relay_key: &str) -> Result<(), String> {
+    is_relay(base).await?;
     RelayHost::start(base, relay_key, Router::new(), Arc::new(Vec::new)).await.map(|_| ())
+}
+
+/// Looks at the address first, so that a mistake in the setup gets a helpful answer.
+async fn is_relay(base: &str) -> Result<(), String> {
+    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(CONNECT).build().map_err(|e| e.to_string())?;
+    let r = http.get(base).header("Accept", "application/json").send().await.map_err(|_| "Can't reach that address. A new relay can take a few minutes to start, so check it and try again.")?;
+    let (code, body) = (r.status().as_u16(), r.bytes().await.unwrap_or_default());
+    match code {
+        300..=399 | 401 | 403 => Err("Something stands in front of the relay. In Cloudflare, turn off Cloudflare Access for it.".into()),
+        429 => Err("The relay's free allowance is used up for today.".into()),
+        _ if serde_json::from_slice::<serde_json::Value>(&body).is_ok_and(|v| v["relay"] == "verselink") => Ok(()),
+        _ => Err("There is no VerseLink relay at that address. Check that you copied the one ending in workers.dev, and that Cloudflare says it is deployed.".into()),
+    }
 }
 
 // ------------------------------------------------------------------ member

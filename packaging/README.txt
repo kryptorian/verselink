@@ -8,6 +8,11 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.215
+  A step-by-step guide for your own squad relay: Squad page, "Our relay", "Show me how to set it up". It has pictures,
+  links that open the right Cloudflare pages, buttons that copy what you have to type, one that makes a relay key, and
+  help when it doesn't work. "Test and save" now says what is wrong with the setup.
+
 New in 0.4.214
   The dot on the small heartbeat of Performance Mode is much smaller.
 
