@@ -271,6 +271,7 @@ export function connectTelemetry({ onFrame, onStatus, onSay, onFlight, calm = fa
   // Saved by voice (or on another screen): the question is answered.
   es.addEventListener("nav", (e) => { const v = JSON.parse(e.data); calPill(v.calibrating); if (askAt && v.bookmarks?.some((b) => b.saved_ms === askAt)) closeAsk(); });
   fetch("/api/nav").then((r) => r.json()).then((v) => calPill(v.calibrating)).catch(() => {});
+  es.addEventListener("footage", () => window.dispatchEvent(new CustomEvent("scdash-footage")));
   es.addEventListener("blackbox", (e) => onBlackbox(JSON.parse(e.data)));
   // Pre-flight check, G-force, air and lag: sent when something changes, so ask once at the start.
   if (onFlight) {

@@ -2,6 +2,7 @@
 // timeline to drag. Without a video only the readings show. Everything comes from files on this PC.
 import { KINDS, RECORDERS } from "/blackbox.js";
 import { ask } from "/dialog.js";
+import { record } from "./save.js";
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -15,6 +16,7 @@ const ICONS = {
   vol: '<path class="f" d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/>', mute: '<path class="f" d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
   gauge: '<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/>', graph: '<path d="M4 4v16h16M7.5 15l3.5-5 3 3 5-7"/>', list: '<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>',
   full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>', small: '<path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>',
+  cut: '<path d="M8 8l11 9M8 16l11-9"/><circle cx="6" cy="6.5" r="2.5"/><circle cx="6" cy="17.5" r="2.5"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>', bin: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7M10.5 10.5v6M13.5 10.5v6"/>', pin: '<path d="M7 4h10v16l-5-4-5 4z"/>',
 };
 const icon = (el, name) => { const g = el.matches("svg") ? el : el.querySelector("svg"); if (g.dataset.on === name) return; g.dataset.on = name; g.setAttribute("viewBox", "0 0 24 24"); g.setAttribute("aria-hidden", "true"); g.innerHTML = ICONS[name]; };
@@ -112,6 +114,7 @@ function placeStats() {
   // Without a picture there is nothing to cover: the stats take the room.
   const p = !clip || broken ? "board" : apart() ? "off" : place;
   $("hud").dataset.place = p;
+  if (trim && !savedId) drawTrim();
   for (const b of $("hud-place").children) b.setAttribute("aria-pressed", String(b.dataset.k === place));
   fit();
 }
@@ -186,7 +189,7 @@ function path(list, key, x0, x1, lo, hi) {
 }
 function buildTracks() {
   const root = $("tracks"), at = (v) => `${((v - T0) / (T1 - T0)) * 100}%`;
-  root.innerHTML = '<div class="rp-ev" id="ev"></div><div class="rp-strip" id="strip" hidden><canvas></canvas><s id="strip-gone"></s></div><div id="lanes"></div><div class="rp-ax" id="ax"></div><div class="rp-line" id="line"></div><div class="rp-peek" id="peek" hidden></div>';
+  root.innerHTML = '<div class="rp-ev" id="ev"></div><div class="rp-strip" id="strip" hidden><canvas></canvas><s id="strip-gone"></s></div><div id="lanes"></div><div class="rp-ax" id="ax"></div><div class="rp-out" id="out-a" hidden></div><div class="rp-out r" id="out-b" hidden></div><div class="rp-line" id="line"></div><button class="rp-grip" type="button" role="slider" id="grip-a" aria-label="Start of the piece" hidden></button><button class="rp-grip r" type="button" role="slider" id="grip-b" aria-label="End of the piece" hidden></button><div class="rp-peek" id="peek" hidden></div>';
   line = $("line");
   for (const m of box.marks) { const i = document.createElement("i"); i.className = `s${m.sev}`; i.style.left = at(m.t); $("ev").append(i); }
   for (let s = Math.ceil(T0 / 10000) * 10; s * 1000 <= T1; s += 10) { const e = document.createElement("span"); e.style.left = at(s * 1000); if (s * 1000 - T0 < 800) e.style.transform = "none"; e.textContent = s === 0 ? "0" : `${s < 0 ? "−" : "+"}${Math.abs(s)} s`; $("ax").append(e); }
@@ -194,7 +197,7 @@ function buildTracks() {
     if (!list.some(([k]) => S.some((s) => s[k] != null))) continue;
     $("gr-what").append(check(name, graphs.has(key), (on) => { on ? graphs.add(key) : graphs.delete(key); store("replayGraphs", [...graphs]); buildLanes(); paint(); }));
   }
-  buildLanes();
+  buildLanes(); grips();
   root.setAttribute("aria-valuemin", Math.round(T0 / 1000)); root.setAttribute("aria-valuemax", Math.round(T1 / 1000));
   const when = (e) => { const r = root.getBoundingClientRect(); return T0 + clamp((e.clientX - r.left) / r.width) * (T1 - T0); };
   let was = false, drag = false;
@@ -293,12 +296,13 @@ function seek(to) {
 function play(on) {
   if (on && t >= T1 - 50) t = T0;
   playing = on;
+  if (!on) stopAt = Infinity;
   icon($("play"), on ? "pause" : "play"); $("play").setAttribute("aria-label", on ? "Pause" : "Play");
   $("big").hidden = on || (t > T0 && t < T1); // paused halfway: nothing over the picture
   syncVideo(true);
   if (on) { last = performance.now(); requestAnimationFrame(step); } else paint();
 }
-let held = 0;
+let held = 0, stopAt = Infinity;
 function step(now) {
   if (!playing) return;
   // A window left in the background comes back where it was, not at the end.
@@ -310,6 +314,7 @@ function step(now) {
     if (video.seeking || video.readyState < 3) held += dt; else { held = 0; t = replayAt(video.currentTime); }
     if (held > 3000) t += dt * rate;
   } else t += dt * rate;
+  if (t >= stopAt) { t = stopAt; play(false); return; }
   if (t >= T1) { t = T1; play(false); return; }
   paint();
   requestAnimationFrame(step);
@@ -323,12 +328,15 @@ for (const b of document.querySelectorAll("[data-skip]")) b.addEventListener("cl
 $("rate").value = String(rate);
 $("rate").addEventListener("change", () => { rate = Number($("rate").value); localStorage.setItem("scdash.replayRate", rate); video.playbackRate = rate; });
 document.addEventListener("keydown", (e) => {
+  if (saving) { if (e.key !== "Tab" && !e.target.closest("#cut-stop")) e.preventDefault(); return; }
   if (e.key === "Escape") { if (openPop()) return pop(null); return close(); }
   if (!box || e.target.closest("select, input, button:not(.rp-big)") && e.key !== "ArrowLeft" && e.key !== "ArrowRight" || e.target.matches("select")) return;
   if (e.key === " ") { e.preventDefault(); play(!playing); }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); seek(t + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 5000 : 1000)); }
   if (e.key === "f" || e.key === "F") fullscreen();
   if (e.key === "m" || e.key === "M") $("mute").click();
+  if (trim && (e.key === "i" || e.key === "I")) edge("a", t);
+  if (trim && (e.key === "o" || e.key === "O")) edge("b", t);
   if (e.key === "Home") seek(T0);
   if (e.key === "End") seek(T1);
 });
@@ -400,16 +408,16 @@ video.addEventListener("loadedmetadata", () => {
   // Start where the footage starts, not with seconds of nothing.
   if (begin && !apart() && videoStart() > t && videoStart() < Math.min(T1, 0)) t = videoStart() + 50;
   begin = false;
-  placeStats(); syncVideo(true); buildStrip();
+  placeStats(); syncVideo(true); buildStrip(); trimState();
   if (!playing) paint();
 });
 video.addEventListener("error", () => {
   if (!clip) return;
   broken = true;
   video.hidden = true; $("vol-box").hidden = true;
-  note(""); placeStats(); clipText(); buildStrip();
+  note(""); placeStats(); clipText(); buildStrip(); trimState();
 });
-function setNudge(d) { nudge = Math.round((nudge + d) * 10) / 10; localStorage.setItem(nudgeKey, nudge); syncVideo(true); clipText(); buildStrip(); if (!playing) paint(); }
+function setNudge(d) { nudge = Math.round((nudge + d) * 10) / 10; localStorage.setItem(nudgeKey, nudge); syncVideo(true); clipText(); buildStrip(); trimState(); if (!playing) paint(); }
 $("sync-back").addEventListener("click", () => setNudge(-0.5));
 $("sync-on").addEventListener("click", () => setNudge(0.5));
 for (const [el, what] of [["empty-open", "open"], ["clip-open", "open"], ["clip-folder", "folder"]]) $(el).addEventListener("click", () => api(`/api/blackbox/${what}`, { clip: clip.id }).catch((e) => { $("clip-text").textContent = e.message; }));
@@ -460,7 +468,7 @@ async function loadClip() {
     begin = !!clip && t < 0;
     note("");
     if (clip) { video.src = `/api/blackbox/video/${clip.id}`; video.playbackRate = rate; } else video.removeAttribute("src");
-    placeStats(); buildStrip();
+    placeStats(); buildStrip(); trimState();
     if (!playing) requestAnimationFrame(() => paint());
   }
   $("clip-tools").hidden = !clip;
@@ -471,6 +479,98 @@ async function loadClip() {
   // Quick at first: the recorder needs a few seconds to write its file.
   if (waiting) setTimeout(loadClip, looks++ < 15 ? 2000 : 6000);
 }
+
+// ---------------------------------------------------------------- trimming and saving a piece
+
+let trim = null, saving = null, savedId = "";
+const SHORTEST = 500;
+/** What can be trimmed: the part of the replay that has a picture. */
+const range = () => [Math.max(T0, videoStart()), Math.min(T1, videoStart() + video.duration * 1000)];
+const canTrim = () => !!clip && !broken && video.duration > 0 && !apart() && range()[1] - range()[0] > SHORTEST;
+function trimState() {
+  const ok = canTrim();
+  $("trim-btn").disabled = !ok && !trim;
+  $("trim-btn").title = ok ? "Cut out a piece and save it as a video" : "Works once this replay has its video";
+  if (trim && !ok && !saving) openTrim(false);
+  else if (trim && !saving) { const [lo, hi] = range(); trim.a = clamp(trim.a, lo, hi - SHORTEST); trim.b = clamp(trim.b, trim.a + SHORTEST, hi); drawTrim(); }
+}
+function openTrim(on) {
+  if (saving) return;
+  const [lo, hi] = on ? range() : [];
+  trim = on ? { a: lo, b: hi } : null;
+  $("trim").hidden = !on; $("trim-btn").setAttribute("aria-pressed", String(on));
+  for (const g of ["grip-a", "grip-b", "out-a", "out-b"]) $(g).hidden = !on;
+  if (on) { result(""); drawTrim(); }
+}
+function drawTrim() {
+  const at = (v) => ((v - T0) / (T1 - T0)) * 100, long = (trim.b - trim.a) / 1000;
+  $("out-a").style.width = `${at(trim.a)}%`; $("out-b").style.width = `${100 - at(trim.b)}%`;
+  for (const k of ["a", "b"]) {
+    const g = $(`grip-${k}`), s = clock(trim[k] - T0).replace("+", "");
+    g.style.left = `${at(trim[k])}%`; g.setAttribute("aria-valuetext", s); g.setAttribute("aria-valuenow", ((trim[k] - T0) / 1000).toFixed(1));
+    text($(`cut-${k}-at`), s);
+  }
+  if (!savedId && !saving) text($("cut-msg"), `${long.toFixed(1)} seconds.${withStats() && place === "off" ? " Your stats are off: choose a place under Stats to have them on it." : withStats() ? " It's saved as you see it here. That takes as long as the piece is." : " Copied without losing quality. It may start a little earlier than you chose."}`);
+}
+const withStats = () => $("cut-what").value === "stats";
+/** Moves the start or the end. The other one stays, unless they would cross. */
+function edge(k, to, show = false) {
+  if (!trim || saving) return;
+  const [lo, hi] = range();
+  result("");
+  if (k === "a") { trim.a = clamp(to, lo, hi - SHORTEST); trim.b = Math.max(trim.b, trim.a + SHORTEST); } else { trim.b = clamp(to, lo + SHORTEST, hi); trim.a = Math.min(trim.a, trim.b - SHORTEST); }
+  drawTrim();
+  if (show) seek(k === "a" ? trim.a : trim.b - 40);
+}
+function grips() {
+  for (const k of ["a", "b"]) {
+    const g = $(`grip-${k}`); let drag = false;
+    g.addEventListener("pointerdown", (e) => { e.stopPropagation(); drag = true; play(false); g.setPointerCapture(e.pointerId); });
+    g.addEventListener("pointermove", (e) => { e.stopPropagation(); if (!drag) return; const r = $("tracks").getBoundingClientRect(); edge(k, T0 + clamp((e.clientX - r.left) / r.width) * (T1 - T0), true); });
+    for (const n of ["pointerup", "pointercancel"]) g.addEventListener(n, (e) => { e.stopPropagation(); drag = false; });
+    g.addEventListener("keydown", (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!d) return; e.preventDefault(); e.stopPropagation(); play(false); edge(k, trim[k] + d * (e.shiftKey ? 1000 : 100), true); });
+  }
+}
+$("trim-btn").addEventListener("click", () => { if (trim || canTrim()) openTrim(!trim); });
+for (const k of ["a", "b"]) $(`cut-${k}`).addEventListener("click", () => edge(k, t));
+for (const b of document.querySelectorAll("[data-edge]")) b.addEventListener("click", () => { play(false); edge(b.dataset.edge, trim[b.dataset.edge] + Number(b.dataset.by), true); });
+$("cut-all").addEventListener("click", () => { const [lo, hi] = range(); result(""); trim = { a: lo, b: hi }; drawTrim(); });
+$("cut-play").addEventListener("click", () => { seek(trim.a); play(true); stopAt = trim.b; });
+$("cut-size").value = stored("replaySaveSize", "1080"); if (!$("cut-size").value) $("cut-size").value = "1080";
+$("cut-size").addEventListener("change", () => store("replaySaveSize", $("cut-size").value));
+$("cut-what").addEventListener("change", () => { $("cut-size").hidden = !withStats(); result(""); drawTrim(); });
+$("cut-open").addEventListener("click", () => api("/api/blackbox/open", { clip: savedId }).catch((e) => text($("cut-msg"), e.message)));
+$("cut-folder").addEventListener("click", () => api("/api/blackbox/folder", { clip: savedId }).catch((e) => text($("cut-msg"), e.message)));
+function result(msg, saved = "") { savedId = saved; if (msg) text($("cut-msg"), msg); $("cut-open").hidden = $("cut-folder").hidden = !saved; }
+$("cut-stop").addEventListener("click", () => saving?.abort());
+$("cut-save").addEventListener("click", async () => {
+  if (saving || !trim) return;
+  play(false); pop(null); result("");
+  const { a, b } = trim, [size, fps] = $("cut-size").value.split("-").map(Number);
+  saving = new AbortController();
+  document.body.classList.add("saving"); $("cut-save").hidden = true;
+  let msg = "", made = "";
+  try {
+    if (withStats()) {
+      $("cut-stop").hidden = $("cut-bar").hidden = false;
+      const v = await record({
+        stage: $("stage"), hud: $("hud"), url: video.src, clip: clip.id, from: videoAt(a), to: Math.min(videoAt(b), video.duration), height: size, fps: fps || 30, signal: saving.signal,
+        // The same drawing as on the page, at the moment the picture shows.
+        show: (sec) => { t = clamp(replayAt(sec), T0, T1); paint(); },
+        progress: (p, hint) => { $("cut-bar").value = p; text($("cut-msg"), hint || `Saving: ${Math.round(p * 100)} %. Keep this window open and in view.`); },
+      });
+      made = v.id; msg = `Saved ${v.name} in ${v.folder}. It's also under “Your footage” in the Gallery.`;
+    } else {
+      text($("cut-msg"), "Saving…");
+      const v = await api("/api/footage/cut", { id: clip.id, from: Math.round(videoAt(a) * 1000), to: Math.round(videoAt(b) * 1000) }), early = videoAt(a) - v.start / 1000;
+      made = v.id; msg = `Saved ${(v.long / 1000).toFixed(1)} seconds in ${v.folder}.${early > 0.3 ? ` It starts ${early.toFixed(1)} s earlier than you chose.` : ""} It's also under “Your footage” in the Gallery.`;
+    }
+  } catch (e) { msg = e.message; }
+  saving = null;
+  document.body.classList.remove("saving"); $("cut-save").hidden = false; $("cut-stop").hidden = $("cut-bar").hidden = true;
+  result(msg, made);
+  seek(a);
+});
 
 // ---------------------------------------------------------------- start
 
@@ -500,7 +600,7 @@ async function start() {
   $("keep").hidden = $("del").hidden = example || tablet;
   kept(!!box.keep); text($("time-of"), ` / ${clock(T1 - T0).replace("+", "").replace(/\.\d$/, "")}`);
   $("main").hidden = false;
-  buildStats(); buildMarks(); buildTracks(); buildSlow(); clipText("");
+  buildStats(); buildMarks(); buildTracks(); buildSlow(); clipText(""); trimState();
   new ResizeObserver(fit).observe($("stage"));
   if (!example && !tablet) await loadClip();
   play(true);

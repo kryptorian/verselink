@@ -14,9 +14,9 @@ fn dir(app: &App) -> PathBuf {
 pub(super) async fn list(State(app): State<St>) -> Json<Value> {
     tokio::task::spawn_blocking(move || {
         let set = org::read_config(&app.discord.config_path).blackbox;
-        let clips: Vec<Value> = clips_now(&set)
+        let clips: Vec<Value> = clips_now(&app, &set)
             .iter()
-            .filter(|c| c.from_recorder())
+            .filter(|c| c.from_recorder() && !c.stats)
             .take(NEWEST)
             .map(crate::clips::Clip::measured)
             .filter(|c| !c.being_written())
@@ -40,24 +40,32 @@ fn known(name: &str) -> bool {
     name.strip_prefix("montage-").and_then(|n| n.split_once('.')).is_some_and(|(n, ext)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) && matches!(ext, "mp4" | "webm"))
 }
 
+/// A video from one of this app's own pages.
+pub(super) fn upload_ok(headers: &HeaderMap) -> bool {
+    let text = |h: header::HeaderName| headers.get(h).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
+    text(header::CONTENT_TYPE).starts_with("application/octet-stream") && text(header::ORIGIN) == format!("http://{}", text(header::HOST))
+}
+
+pub(super) async fn write_body(path: &std::path::Path, body: axum::body::Body) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let mut file = tokio::fs::File::create(path).await?;
+    let mut body = body.into_data_stream();
+    while let Some(bytes) = body.next().await {
+        file.write_all(&bytes.map_err(std::io::Error::other)?).await?;
+    }
+    file.flush().await
+}
+
 /// Keeps a finished montage. The body is the video itself.
 pub(super) async fn save(State(app): State<St>, axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>, headers: HeaderMap, body: axum::body::Body) -> Response {
-    use tokio::io::AsyncWriteExt;
-    let text = |h: header::HeaderName| headers.get(h).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
-    if !text(header::CONTENT_TYPE).starts_with("application/octet-stream") || text(header::ORIGIN) != format!("http://{}", text(header::HOST)) {
+    if !upload_ok(&headers) {
         return error(StatusCode::FORBIDDEN, "Forbidden");
     }
     let name = format!("montage-{}.{}", wall_ms(), if q.get("ext").is_some_and(|e| e == "webm") { "webm" } else { "mp4" });
     let (path, part) = (dir(&app).join(&name), dir(&app).join(format!("{name}.part")));
     let write = async {
         tokio::fs::create_dir_all(dir(&app)).await?;
-        let mut file = tokio::fs::File::create(&part).await?;
-        let mut body = body.into_data_stream();
-        while let Some(bytes) = body.next().await {
-            file.write_all(&bytes.map_err(std::io::Error::other)?).await?;
-        }
-        file.flush().await?;
-        drop(file);
+        write_body(&part, body).await?;
         tokio::fs::rename(&part, &path).await
     };
     match write.await {

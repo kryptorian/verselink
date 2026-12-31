@@ -14,6 +14,7 @@ import { worldOf } from "../trip/ground.js";
 
 const FINE = 0.16, COARSE = 0.24, REACH = 1.7, KEEP = 24; // km: a piece of ground, how far a height counts, how far away ground is dropped
 const HIGH = 2500, CAN = 3000; // metres over the ground: up to here it shows; it stays until here
+const POWER = 3; // how much more the nearest height counts: hills reach out to the sides of the way
 const NET = 1, GRAVE = 9000;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -35,11 +36,11 @@ export function makeGround(CELL = FINE) {
   /** A height in metres at x, y; `now`: 0 for ground from before, which doesn't rise again. */
   function add(x, y, h, now = 0) {
     points.push({ x, y, h, own: now > 0 });
-    const n = Math.ceil(REACH / CELL), ci = Math.round(x / CELL), cj = Math.round(y / CELL);
+    const rim = REACH + 1.5 * CELL, n = Math.ceil(rim / CELL), ci = Math.round(x / CELL), cj = Math.round(y / CELL);
     for (let j = cj - n; j <= cj + n; j++) for (let i = ci - n; i <= ci + n; i++) {
       const d = Math.hypot(i * CELL - x, j * CELL - y);
-      if (d > REACH) continue;
-      const k = `${i},${j}`, w = 1 / (d * d + 0.02) ** 1.5;
+      if (d > rim) continue; // a little further than it shows, so it fades out evenly all around
+      const k = `${i},${j}`, w = 1 / (d * d + 0.02) ** POWER;
       let c = cells.get(k);
       if (!c) cells.set(k, (c = { i, j, w: 0, sum: 0, near: 9, born: now, at: null }));
       c.w += w; c.sum += w * h; c.near = Math.min(c.near, d);
@@ -86,6 +87,23 @@ export function waterShare(marks, x, y, h) {
   return wet + (1 - sure) * smooth(7, 2.5, h) * smooth(-25, -14, h);
 }
 
+/** The way flown as `n` even steps from distance `from` to `to` (km), rounded over about `soft` steps to each side.
+ *  `track`: [{ d, h, a, wet }] by distance. Returns [{ h, a, wet }]: a slope is no water, however low it lies. */
+export function evenGround(track, from, to, n, soft) {
+  const out = [], step = (to - from) / (n - 1);
+  for (let i = 0, k = 0; i < n; i++) {
+    const d = from + i * step;
+    while (k < track.length - 2 && track[k + 1].d < d) k++;
+    const p = track[k], q = track[k + 1] ?? p, t = q.d > p.d ? clamp((d - p.d) / (q.d - p.d), 0, 1) : 0;
+    out.push({ h: mix(p.h, q.h, t), a: mix(p.a, q.a, t), wet: mix(p.wet ?? 0, q.wet ?? 0, t) });
+  }
+  const round = (key, w) => { for (let pass = 0; pass < 3; pass++) { const v = out.map((o) => o[key]); for (let i = 0; i < n; i++) { const m = Math.min(w, i, n - 1 - i); let sum = 0; for (let j = i - m; j <= i + m; j++) sum += v[j]; out[i][key] = sum / (2 * m + 1); } } };
+  round("h", soft); round("a", soft);
+  for (let i = 0; i < n; i++) { const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2); out[i].wet *= smooth(0.12, 0.04, Math.abs(out[b].h - out[a].h) / (Math.max(1e-6, (b - a) * step) * 1000)); }
+  round("wet", soft);
+  return out;
+}
+
 export function mountFlyover(panel, { preview = false, everywhere = false, light = false, colours = false, side = "" } = {}) {
   const CELL = light ? COARSE : FINE, PAUSE = light ? 97 : 30; // ms between two pictures
   panel.innerHTML = `<canvas class="fly-c"></canvas><div class="fly-t"><b>Live terrain</b><i data-fly="state"></i></div>
@@ -98,9 +116,11 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
   let marks = [], told = 0, soil = soilOf(""); // what the player said is water or land, and a number for each time it came
   let way = null; // the waypoint: { name, x, y } in km like the ground; no x where the app has no recent position
   let W = 0, H = 0, ship = null, x = 0, y = 0, flown = 0, since = 9, heights = 0, last = 0, body = null, started = 0;
+  let sum = 0, frames = 0; // heights read since the last measured point
+  let track = []; // the heights straight below the way, for the side view
   let turn = null, base = null, times = 1, high = 0.6, place = null, timer = 0, drawnAt = 0;
 
-  function begin(now) { land.clear(); x = y = flown = 0; since = 9; heights = 0; started = Date.now(); base = null; turn = null; place = null; last = now; asked = 0; waves = []; tags = []; marks = []; way = null; told++; }
+  function begin(now) { land.clear(); track = []; sum = frames = 0; x = y = flown = 0; since = 9; heights = 0; started = Date.now(); base = null; turn = null; place = null; last = now; asked = 0; waves = []; tags = []; marks = []; way = null; told++; }
   /** Moves the ship on and measures; `now` in ms. */
   function update(low, where, now) {
     if (!ship || now - last > 15_000 || (where && body && where !== body)) begin(now);
@@ -108,11 +128,14 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
     const dt = clamp((now - last) / 1000, 0, 2), d = (low.v * dt) / 1000;
     last = now; ship = low;
     x += d * Math.sin(low.dir); y += d * Math.cos(low.dir); flown += d; since += d;
+    // The side view keeps its own, finer line: every 40 m, for the last 13 km.
+    if (!track.length || flown - track.at(-1).d >= 0.04) { track.push({ x, y, d: flown, h: low.ground, a: low.ground + low.up }); if (flown - track[0].d > 14) track = track.filter((m) => flown - m.d < 13); }
     // Often enough for a smooth ground, seldom enough for a light one.
-    if (since >= clamp((low.up * 0.5) / 1000, 0.12, 0.6)) {
+    sum += low.ground; frames++;
+    if (since >= (light ? 0.16 : 0.1)) {
+      // The middle of all heights since the last one: one odd reading makes no spike.
       since = 0; heights++;
-      land.add(x, y, low.ground, now);
-      Object.assign(land.points.at(-1), { d: flown, a: low.ground + low.up });
+      land.add(x, y, sum / frames, now); sum = frames = 0;
       if (heights % 40 === 0) land.drop(x, y);
     }
   }
@@ -143,6 +166,7 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
     const glint = calm ? 0.35 : 0.35 + 0.25 * Math.sin(l.i * CELL * 2.2 + l.j * CELL * 3.1 + drawnAt / 900);
     return dry.map((v, k) => Math.round(Math.min(255, mix(v * light * 1.12, mix(WATER[0][k], WATER[1][k], glint), wet) * dim)));
   }
+  let grid = []; // the pieces in view by place, for this picture
   const calm = light; let rise = 400; // the highest ground in view, over the sea
 
   function draw(now) {
@@ -195,20 +219,51 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
     }
     seen.sort((a, b2) => (b2.p?.f ?? 0) - (a.p?.f ?? 0));
     const step = [25, 50, 100, 200, 500, 1000].find((s) => span / s <= 12) ?? 1000;
+    // The slope at every point from its neighbours, so light and shape run on from piece to piece.
+    const M = Math.ceil(14 / CELL) + 2, n1 = 2 * M + 1, i0 = Math.round(px / CELL) - M, j0 = Math.round(py / CELL) - M;
+    if (grid.length !== n1 * n1) grid = new Array(n1 * n1); grid.fill(undefined);
+    for (const l of seen) grid[(l.j - j0) * n1 + l.i - i0] = l;
+    const cell = (i, j) => grid[(j - j0) * n1 + i - i0], slope = (a, l, b) => (a && b ? (b.z - a.z) / 2 : b ? b.z - l.z : a ? l.z - a.z : 0);
     for (const l of seen) {
-      const e = land.get(l.i + 1, l.j), n = land.get(l.i, l.j + 1), o = land.get(l.i + 1, l.j + 1);
-      if (!e || !n || !o || e.at !== now || n.at !== now || o.at !== now || !l.p || !e.p || !n.p || !o.p) continue;
+      l.gx = slope(cell(l.i - 1, l.j), l, cell(l.i + 1, l.j)); l.gy = slope(cell(l.i, l.j - 1), l, cell(l.i, l.j + 1));
+      l.h = l.sum / l.w; l.a0 = l.p ? l.see * clamp(1.6 - l.p.f / 16, 0, 1) : 0; l.a4 = l.a0 * clamp((l.k - 0.45) / 0.5, 0, 1);
+      const lit = clamp(1 - (l.gx * 0.5 + l.gy * 0.28) / CELL, 0.5, mix(0.5, 1.22, l.see)), glow = l.new * 0.5 + l.wf * 2.2 + l.wt * 0.15, col = tint((0.06 + 0.86 * (l.h - low) / Math.max(150, alt - low)) * mix(0.15, 1, l.see), lit, l, l.h - zero);
+      l.r = col[0] + glow * 40; l.g = col[1] + glow * 60; l.b = col[2] + glow * 50;
+    }
+    const bent = (a, ga, b, gb, t) => { const u = 1 - t; return a * u * u * (1 + 2 * t) + b * t * t * (3 - 2 * t) + ga * t * u * u - gb * t * t * u; }, last4 = (v) => Math.min(255, Math.round(v));
+    for (const l of seen) {
+      const e = cell(l.i + 1, l.j), n = cell(l.i, l.j + 1), o = cell(l.i + 1, l.j + 1);
+      if (!e || !n || !o || !l.p || !e.p || !n.p || !o.p || l.k <= 0) continue;
       if (Math.max(l.p.x, e.p.x, n.p.x, o.p.x) < 0 || Math.min(l.p.x, e.p.x, n.p.x, o.p.x) > W || Math.min(l.p.y, e.p.y, n.p.y, o.p.y) > H) continue;
-      const h = l.sum / l.w, light = clamp(1 - ((e.z - l.z) * 0.5 + (n.z - l.z) * 0.28) / CELL, 0.5, mix(0.5, 1.22, l.see)), [r, g, b2] = tint((0.06 + 0.86 * (h - low) / Math.max(150, alt - low)) * mix(0.15, 1, l.see), light, l, h - zero), glow = l.new * 0.5 + l.wf * 2.2 + l.wt * 0.15, a0 = l.see * clamp(1.6 - l.p.f / 16, 0, 1), a4 = a0 * clamp((l.k - 0.45) / 0.5, 0, 1);
-      if (l.k <= 0) continue;
-      c.fillStyle = c.strokeStyle = `rgba(${Math.min(255, Math.round(r + glow * 40))},${Math.min(255, Math.round(g + glow * 60))},${Math.min(255, Math.round(b2 + glow * 50))},${a4.toFixed(2)})`;
-      c.lineWidth = 0.7; c.beginPath(); c.moveTo(l.p.x, l.p.y); c.lineTo(e.p.x, e.p.y); c.lineTo(o.p.x, o.p.y); c.lineTo(n.p.x, n.p.y); c.closePath(); c.fill(); if (a4 > 0.98) c.stroke();
+      const four = l.a4 + e.a4 + n.a4 + o.a4, all = (u, v, k) => (l[k] * (1 - u) + e[k] * u) * (1 - v) + (n[k] * (1 - u) + o[k] * u) * v;
+      if (four > 0.04) {
+        // Big pieces are cut into smaller ones, bent between their corners, where the ground or its colour changes.
+        const t1 = l.r + l.g + l.b, t2 = e.r + e.g + e.b, t3 = n.r + n.g + n.b, t4 = o.r + o.g + o.b, even = Math.max(t1, t2, t3, t4) - Math.min(t1, t2, t3, t4) < 16 && Math.max(l.a4, e.a4, n.a4, o.a4) - Math.min(l.a4, e.a4, n.a4, o.a4) < 0.05;
+        const big = (CELL / l.p.f) * size, S = even ? 1 : big > (light ? 30 : 20) ? 3 : big > (light ? 11 : 6) ? 2 : 1, q = [];
+        for (let v = 0; v <= S; v++) for (let u = 0; u <= S; u++) {
+          const x1 = u / S, y1 = v / S;
+          q.push(!(u % S) && !(v % S) ? (v ? (u ? o : n) : u ? e : l).p : P((l.i + x1) * CELL, (l.j + y1) * CELL, bent(bent(l.z, l.gx, e.z, e.gx, x1), mix(l.gy, e.gy, x1), bent(n.z, n.gx, o.z, o.gx, x1), mix(n.gy, o.gy, x1), y1)));
+        }
+        for (let v = S - 1; v >= 0; v--) for (let u = 0; u < S; u++) {
+          const m = v * (S + 1) + u, A = q[m], B = q[m + 1], C = q[m + S + 2], E = q[m + S + 1], x1 = (u + 0.5) / S, y1 = (v + 0.5) / S, al = all(x1, y1, "a4");
+          if (!A || !B || !C || !E || al < 0.01) continue;
+          c.fillStyle = c.strokeStyle = `rgba(${last4(all(x1, y1, "r"))},${last4(all(x1, y1, "g"))},${last4(all(x1, y1, "b"))},${al.toFixed(2)})`;
+          c.lineWidth = 0.7; c.beginPath(); c.moveTo(A.x, A.y); c.lineTo(B.x, B.y); c.lineTo(C.x, C.y); c.lineTo(E.x, E.y); c.closePath(); c.fill(); if (al > 0.97) c.stroke();
+        }
+      }
       // First points, then a net, then solid ground; the net shines up again as a wave passes.
-      const net = light ? 0 : Math.max(clamp(l.k * 3, 0, 1) * (1 - clamp((l.k - 0.6) / 0.4, 0, 1)) * 0.85, l.wt * 0.8, l.wf);
-      if (net > 0.04) { c.strokeStyle = `rgba(${l.wf > 0.4 ? "225,250,255" : "120,215,255"},${(net * a0).toFixed(2)})`; c.lineWidth = 0.6 + l.wf * 0.8; c.beginPath(); c.moveTo(e.p.x, e.p.y); c.lineTo(l.p.x, l.p.y); c.lineTo(n.p.x, n.p.y); c.stroke(); }
-      if (l.k < 0.75) { c.fillStyle = `rgba(215,246,255,${(a0 * (1 - l.k)).toFixed(2)})`; const q = 0.5 + 9 / l.p.f; c.fillRect(l.p.x - q / 2, l.p.y - q / 2, q, q); }
-      // Lines of the same height.
-      if (a4 > 0.5 && !(colours && l.wet > 0.5)) for (const [q, a, b3] of [[e, l.p, n.p], [n, l.p, e.p]]) if (Math.floor(h / step) !== Math.floor(q.sum / q.w / step)) { c.strokeStyle = "rgba(200,244,255,.42)"; c.lineWidth = 0.9; c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b3.x, b3.y); c.stroke(); }
+      const net = light ? 0 : Math.max(clamp(l.k * 3, 0, 1) * (1 - clamp((l.k - 0.6) / 0.4, 0, 1)) * 0.85, l.wt * 0.5, l.wf * 0.8);
+      if (net > 0.04) { c.strokeStyle = `rgba(${l.wf > 0.4 ? "225,250,255" : "120,215,255"},${(net * l.a0).toFixed(2)})`; c.lineWidth = 0.6 + l.wf * 0.8; c.beginPath(); c.moveTo(e.p.x, e.p.y); c.lineTo(l.p.x, l.p.y); c.lineTo(n.p.x, n.p.y); c.stroke(); }
+      if (l.k < 0.75) { c.fillStyle = `rgba(215,246,255,${(l.a0 * (1 - l.k)).toFixed(2)})`; const d = 0.5 + 9 / l.p.f; c.fillRect(l.p.x - d / 2, l.p.y - d / 2, d, d); }
+      // Lines of the same height, through the piece from side to side.
+      if (four > 2 && !(colours && l.wet > 0.5)) {
+        const lo4 = Math.min(l.h, e.h, n.h, o.h), hi4 = Math.max(l.h, e.h, n.h, o.h);
+        for (let v = Math.ceil(lo4 / step) * step; v < hi4; v += step) {
+          const cut = []; for (const [a, b3] of [[l, e], [e, o], [o, n], [n, l]]) if ((a.h < v) !== (b3.h < v)) { const t = (v - a.h) / (b3.h - a.h); cut.push(mix(a.p.x, b3.p.x, t), mix(a.p.y, b3.p.y, t)); }
+          if (cut.length < 4) continue;
+          c.strokeStyle = `rgba(210,246,255,${(0.42 * Math.min(1, four / 4)).toFixed(2)})`; c.lineWidth = 0.9; c.beginPath(); c.moveTo(cut[0], cut[1]); c.lineTo(cut[2], cut[3]); if (cut.length > 4) { c.moveTo(cut[4], cut[5]); c.lineTo(cut[6], cut[7]); } c.stroke();
+        }
+      }
     }
     // Where it was measured on this flight.
     c.fillStyle = "rgba(235,252,255,.95)";
@@ -296,49 +351,54 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
   const pc = panel.querySelector(".fly-p"), g = pc?.getContext("2d"), large = side === "big" || side === "only";
   let sideAt = 0;
   function fromSide(now) {
-    if (!pc || !ship || now - sideAt < (light || side === "only" ? 480 : 60)) return;
+    if (!pc || !ship || now - sideAt < (light || side === "only" ? 480 : 90)) return;
     const w = pc.clientWidth, h = pc.clientHeight, D = Math.min(2, devicePixelRatio || 1);
     if (!w || !h) return;
     sideAt = now;
     if (pc.width !== Math.round(w * D) || pc.height !== Math.round(h * D)) { pc.width = Math.round(w * D); pc.height = Math.round(h * D); }
     g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, w, h);
-    const KM = large ? 12 : 8, alt = ship.ground + ship.up, list = land.points.slice(-140).filter((m) => m.own && flown - m.d < KM);
+    const KM = large ? 12 : 8, alt = ship.ground + ship.up, run = track.filter((m) => flown - m.d < KM);
+    if (run.length < 3) return;
+    run.push({ x, y, h: ship.ground, a: alt, d: flown });
+    if (colours) for (const m of run) if (m.told !== told) { m.told = told; m.wet = waterShare(marks, m.x, m.y, m.h - zero); }
+    const L = large ? 46 : 2, R = large ? 20 : 8, T = large ? 16 : 8, B = large ? 18 : 5, long = Math.max(large ? 3 : 1.5, flown - run[0].d);
+    const first = w - R - ((flown - run[0].d) / long) * (w - L - R), N = Math.max(3, Math.round((w - R - first) * (large ? 1 : 2))), list = evenGround(run, run[0].d, flown, N, large ? 3 : 4);
+    let lo = Infinity, hi = -Infinity, top = 0;
+    list.forEach((m, i) => { lo = Math.min(lo, m.h); hi = Math.max(hi, m.h, large ? m.a : m.h); if (m.h > list[top].h) top = i; });
+    const peak = run.reduce((v, m) => Math.max(v, m.h), -Infinity); // the number is the measured one, not the rounded one
     // A little ground below the lowest place, so flat land and water have a body too.
-    list.push({ x, y, h: ship.ground, a: alt, d: flown });
-    if (list.length < 3) return;
-    let lo = Infinity, hi = -Infinity, top = list[0];
-    for (const m of list) { lo = Math.min(lo, m.h); hi = Math.max(hi, m.h, large ? m.a : m.h); if (m.h > top.h) top = m; }
-    lo -= Math.max(large ? 120 : 60, hi - lo) * 0.1;
-    const L = large ? 46 : 2, R = large ? 20 : 8, T = large ? 16 : 8, B = large ? 18 : 5, tall = Math.max(large ? 120 : 60, hi - lo) * 1.1, long = Math.max(large ? 3 : 1.5, flown - list[0].d);
-    const X = (m) => w - R - ((flown - m.d) / long) * (w - L - R), Y = (v) => h - B - ((v - lo) / tall) * (h - T - B), line = (f) => { g.beginPath(); list.forEach((m, i) => (i ? g.lineTo(X(m), Y(f(m))) : g.moveTo(X(m), Y(f(m))))); };
+    const tall = Math.max(large ? 120 : 60, hi - lo) * 1.1; lo -= tall / 11;
+    const X = (i) => first + (i / (N - 1)) * (w - R - first), Y = (v) => h - B - ((v - lo) / tall) * (h - T - B), line = (f) => { g.beginPath(); list.forEach((m, i) => (i ? g.lineTo(X(i), Y(f(m))) : g.moveTo(X(i), Y(f(m))))); };
     const n = (v) => Math.round(v).toLocaleString("en"), say = (t, px, py, col, a) => { g.textAlign = a; g.fillStyle = col; g.fillText(t, px, py); };
     if (large) {
       g.font = "600 12px 'HUD Sans', 'Segoe UI', sans-serif"; g.textBaseline = "middle"; g.shadowColor = "#000"; g.shadowBlur = 3; g.lineWidth = 1;
       const step = [20, 50, 100, 200, 500, 1000, 2000].find((q) => (tall / q) * 24 <= h - T - B) ?? 5000;
       for (let v = Math.ceil((lo - zero) / step) * step; v + zero <= lo + tall; v += step) { const py = Y(v + zero); g.strokeStyle = v ? "rgba(140,205,240,.2)" : "rgba(90,180,255,.9)"; g.beginPath(); g.moveTo(L, py); g.lineTo(w - R, py); g.stroke(); say(v ? `${n(v)} m` : "Sea", L - 6, py, "#c3dbea", "right"); }
       const far = long > 6 ? 2 : 1;
-      for (let k = far; k < long - 0.2; k += far) say(`${k} km`, X({ d: flown - k }), h - 7, "#c3dbea", "center");
+      for (let k = far; k < long - 0.2; k += far) say(`${k} km`, w - R - (k / long) * (w - L - R), h - 7, "#c3dbea", "center");
       say("Now", w - R, h - 7, "#fff", "center");
       g.shadowBlur = 0;
     }
     // The ground, in blue or in its own colours.
     const under = g.createLinearGradient(0, T, 0, h - B);
     under.addColorStop(0, "rgba(90,195,255,.6)"); under.addColorStop(1, "rgba(60,150,230,.12)");
-    const high2 = Math.max(400, hi - zero);
-    for (let i = 1; i < list.length; i++) {
-      const p = list[i - 1], q = list[i];
-      if (colours) { const wet = (q.wet = waterShare(marks, q.x, q.y, q.h - zero)), dry = heatColour(0.12 + 0.88 * (Math.max(0, q.h - zero) / high2) ** 0.8, soil); g.fillStyle = `rgb(${dry.map((v, k) => Math.round(mix(v, WATER[1][k], wet))).join()})`; } else g.fillStyle = under;
-      g.beginPath(); g.moveTo(X(p), Y(p.h)); g.lineTo(X(q) + (colours ? 0.6 : 0), Y(q.h)); g.lineTo(X(q) + (colours ? 0.6 : 0), h - B); g.lineTo(X(p), h - B); g.fill();
-    }
-    g.lineJoin = "round"; g.strokeStyle = colours ? "#f4ead8" : "#bff0ff"; g.lineWidth = large ? 2 : 1.2; line((m) => m.h); g.stroke();
-    if (colours) { g.strokeStyle = "#6cc6ff"; for (let i = 1; i < list.length; i++) if (list[i].wet > 0.5) { g.beginPath(); g.moveTo(X(list[i - 1]), Y(list[i - 1].h)); g.lineTo(X(list[i]), Y(list[i].h)); g.stroke(); } }
-    const ex = w - R, ey = Y(ship.ground);
+    const high2 = Math.max(400, hi - zero), body = () => { line((m) => m.h); g.lineTo(X(N - 1), h - B); g.lineTo(X(0), h - B); g.closePath(); g.fill(); };
+    if (colours) {
+      // One fill whose colours run into each other, instead of a stripe for every height.
+      const across = g.createLinearGradient(first, 0, w - R, 0), steps = Math.min(90, N - 1);
+      for (let k = 0; k <= steps; k++) { const m = list[Math.round((k / steps) * (N - 1))], dry = heatColour(0.12 + 0.88 * (Math.max(0, m.h - zero) / high2) ** 0.8, soil); across.addColorStop(k / steps, `rgb(${dry.map((v, i) => Math.round(mix(v, WATER[1][i], m.wet))).join()})`); }
+      g.fillStyle = across;
+    } else g.fillStyle = under;
+    body();
+    g.lineJoin = g.lineCap = "round"; g.strokeStyle = colours ? "#f4ead8" : "#bff0ff"; g.lineWidth = large ? 2 : 1.3; line((m) => m.h); g.stroke();
+    if (colours) { g.strokeStyle = "#6cc6ff"; g.beginPath(); let on = false; list.forEach((m, i) => { if (m.wet > 0.5) on ? g.lineTo(X(i), Y(m.h)) : g.moveTo(X(i), Y(m.h)); on = m.wet > 0.5; }); g.stroke(); }
+    const ex = w - R, ey = Y(list[N - 1].h);
     if (large) {
       g.setLineDash([2, 5]); g.strokeStyle = "rgba(255,255,255,.75)"; g.lineWidth = 1.4; line((m) => m.a); g.stroke();
       g.setLineDash([4, 4]); g.strokeStyle = "#e6fbff"; g.beginPath(); g.moveTo(ex, Y(alt)); g.lineTo(ex, ey); g.stroke(); g.setLineDash([]);
       const sy = Y(alt); g.fillStyle = "#a5e8ff"; g.strokeStyle = "#04101a"; g.lineWidth = 1; g.beginPath(); g.moveTo(ex + 13, sy); g.lineTo(ex - 8, sy - 7); g.lineTo(ex - 4, sy); g.lineTo(ex - 8, sy + 7); g.closePath(); g.fill(); g.stroke();
       // The highest ground on the way, unless the ship is right over it.
-      if (ex - X(top) > 60 && top.h - lo > 30) { g.shadowColor = "#000"; g.shadowBlur = 4; say(`▲ ${n(top.h - zero)} m`, clamp(X(top), L + 30, w - R - 30), Math.max(8, Y(top.h) - 10), "#fff", "center"); g.shadowBlur = 0; }
+      if (ex - X(top) > 60 && list[top].h - lo > 30 + tall / 11) { g.shadowColor = "#000"; g.shadowBlur = 4; say(`▲ ${n(peak - zero)} m`, clamp(X(top), L + 30, w - R - 30), Math.max(8, Y(list[top].h) - 10), "#fff", "center"); g.shadowBlur = 0; }
     }
     g.fillStyle = "#fff"; g.beginPath(); g.arc(ex, ey, large ? 2.6 : 1.8, 0, 7); g.fill();
     if (!light && side !== "only") { const k = (now % 900) / 900; g.strokeStyle = `rgba(190,240,255,${(1 - k).toFixed(2)})`; g.lineWidth = 1; g.beginPath(); g.arc(ex, ey, 2 + k * 6, 0, 7); g.stroke(); }

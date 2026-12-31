@@ -21,21 +21,10 @@
     <section class="card" id="blackbox">
       <div class="card-head"><span class="eyebrow">Black box</span><span class="chip info" id="bb-count"></span><span class="bb-acts"><a class="btn small" href="/gallery/montage/">Make a montage…</a><button class="btn small" type="button" id="bb-example">Show an example</button><button class="btn small primary" type="button" id="bb-save">Save the last minute</button></span></div>
       <p class="sub">When you die, go down, crash or lose your ship, the last minute is saved here as a replay: your own game footage from your video recorder, with your speed, height, G-force, warnings, hull, shields, health and oxygen on top. Without a video you still see the readings.</p>
+      <ul class="bb-ready" id="bb-ready" aria-label="What is ready"></ul>
       <div class="bb-list" id="bb-list"></div>
       <p class="sub" id="bb-empty" hidden>Nothing saved yet. Press “Show an example” to see what a replay looks like.</p>
-      <div class="bb-where">
-        <h3>Where it's kept</h3>
-        <dl>
-          <dt>Replays</dt><dd><code id="bb-dir"></code><button class="btn small" type="button" id="bb-dir-open">Open folder</button></dd>
-          <dt>Your videos</dt><dd><div id="bb-folders"></div>
-            <div class="bb-acts2"><button class="btn small" type="button" id="bb-choose">Change folder…</button><button class="btn small" type="button" id="bb-auto">Use my recorder's folder</button></div>
-            <form id="bb-folder-form" class="inline-form" hidden><label>Video folder<input id="bb-folder" maxlength="400" autocomplete="off" placeholder="D:\Videos\Star Citizen"></label><button class="btn" type="submit">Save folder</button></form>
-            <p class="sub warn" id="bb-amd-warn" hidden></p>
-            <p class="sub" id="bb-folder-tip"></p></dd>
-          <dt>Newest video</dt><dd id="bb-newest"></dd>
-        </dl>
-      </div>
-      <details class="bb-set" open><summary>Black box settings</summary>
+      <details class="bb-set" id="bb-set"><summary>Black box settings</summary>
         <div class="bb-grid">
           <label class="check"><input type="checkbox" id="bb-on"> Record the last minute</label>
           <label class="check"><input type="checkbox" id="bb-damage"> Also save after heavy damage and hard crashes</label>
@@ -49,11 +38,34 @@
             <p class="sub">Set the same shortcut in your recorder<span id="bb-key-where"></span>. When you press it in the game, your recorder saves the video and VerseLink saves the replay of the same minute.</p>
             <div class="win-only" id="bb-f13"><p class="sub">F13 to F24 exist on no normal keyboard and the game doesn't use them. With one of them set here and in your recorder, VerseLink can press it for you while you play: say “save clip” after a kill. To set it in AMD Software, press this button, then click the hotkey's box there within 5 seconds.</p><button class="btn small" type="button" id="bb-f13-press">Press it for me in 5 seconds</button></div>
             <label class="check win-only"><input type="checkbox" id="bb-press"> “Save the last minute” here also presses this shortcut once</label>
+            <p class="sub win-only" id="bb-desktop" hidden>That button is pressed with VerseLink in front, so AMD sees your desktop and may ask for Record Desktop (AMD Software › Record & Stream › Settings). With it on, AMD can also record other windows. Pressing your shortcut in the game doesn't have this problem.</p>
           </div>
           <label class="check" id="bb-remind-row"><input type="checkbox" id="bb-remind"> The copilot reminds me to press my replay key</label>
         </div>
       </details>
       <p class="sub" id="bb-msg" role="status"></p>
+    </section>
+
+    <section class="card" id="footage">
+      <div class="card-head"><span class="eyebrow">Your footage</span><span class="chip info" id="ft-count"></span></div>
+      <div class="bb-where">
+        <dl>
+          <dt>Your recorder saves to</dt><dd><div id="bb-folders"></div>
+            <div class="bb-acts2"><button class="btn small" type="button" id="bb-choose">Look in another folder…</button><button class="btn small" type="button" id="bb-auto">Use my recorder's folder</button></div>
+            <form id="bb-folder-form" class="inline-form" hidden><label>Video folder<input id="bb-folder" maxlength="400" autocomplete="off" placeholder="D:\Videos\Star Citizen"></label><button class="btn" type="submit">Save folder</button></form>
+            <p class="sub" id="ft-only"></p></dd>
+          <dt>My own folder</dt><dd><code id="ft-library"></code><button class="btn small" type="button" id="ft-choose">Change…</button> <button class="btn small" type="button" id="ft-open">Open folder</button>
+            <form id="ft-form" class="inline-form" hidden><label>My own folder<input id="ft-path" maxlength="400" autocomplete="off" placeholder="D:\Star Citizen footage"></label><button class="btn" type="submit">Save folder</button></form>
+            <label class="bb-f ft-collect">New videos <select id="ft-collect"><option value="leave">Leave them with my recorder</option><option value="copy">Copy them to my own folder</option><option value="move">Move them to my own folder</option></select></label>
+            <p class="sub" id="ft-collect-note"></p><p class="sub warn" id="ft-trouble" hidden></p></dd>
+          <dt>Black box readings</dt><dd><code id="bb-dir"></code><button class="btn small" type="button" id="bb-dir-open">Open folder</button><p class="sub">Only the numbers of each replay, no video.</p></dd>
+        </dl>
+      </div>
+      <div class="ft-head"><div class="gal-tabs" id="ft-tabs"></div><span class="sub" id="ft-room"></span><button class="btn small" type="button" id="ft-all" hidden></button></div>
+      <p class="sub" id="ft-msg" role="status"></p>
+      <div class="ft-list" id="ft-list"></div>
+      <p class="sub" id="ft-empty" hidden></p>
+      <button class="btn small" type="button" id="ft-more" hidden>Show more</button>
     </section>
 
     <section class="card">
@@ -116,6 +128,7 @@
     </aside>
   </div>
   <script type="module" src="gallery.js"></script>
+  <script type="module" src="footage.js"></script>
   <script type="module" src="boxes.js"></script>
 </body>
 </html>

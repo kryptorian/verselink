@@ -72,7 +72,7 @@ async function load() {
   $("bb-list").replaceChildren(...info.items.map(tile));
   $("bb-empty").hidden = n > 0;
   $("bb-save").disabled = !info.recording;
-  $("bb-save").title = info.recording ? "Save the last minute now" : "Works while the game is sending telemetry";
+  $("bb-save").title = info.recording ? "Save the last minute now" : info.settings.on ? "Works while the game is sending telemetry" : "Turn recording on first";
   const s = info.settings;
   $("bb-on").checked = s.on; $("bb-damage").checked = s.damage; $("bb-after").value = s.after; $("bb-remind").checked = s.remind;
   $("bb-recorder").value = s.recorder;
@@ -86,14 +86,13 @@ async function load() {
   where(s);
   shortcuts(s);
   $("bb-press").checked = s.pressKey; $("bb-press").disabled = !s.replayKey;
+  $("bb-desktop").hidden = s.recorder !== "amd" || !s.replayKey || !s.pressKey;
   // Game Bar's shortcut has the Windows key in it, which can't be set here.
   $("bb-key-row").hidden = s.recorder === "off" || s.recorder === "gamebar";
-  $("bb-choose").hidden = $("bb-folder-tip").hidden = s.recorder === "off";
+  $("bb-choose").hidden = s.recorder === "off";
   $("bb-auto").hidden = !s.folder || s.recorder === "off";
-  $("bb-amd-warn").hidden = !info.amdFolder;
-  $("bb-amd-warn").textContent = info.amdFolder ? `AMD Software saves to ${info.amdFolder}, not to this folder, so no video will be found. Set both to the same folder.` : "";
-  $("bb-folder-tip").textContent = s.recorder === "amd" ? "Use the same folder in AMD Software: Record & Stream › Settings › Media Save Location." : "Use the same folder in your recorder's settings.";
   $("bb-remind-row").hidden = !r;
+  window.dispatchEvent(new CustomEvent("scdash-bb-info", { detail: info }));
 }
 // Shortcuts that no hand presses by accident in the game, then the recorders' own standard ones.
 const SAFE = ["Ctrl+Alt+F10", "Ctrl+Alt+F8", "Ctrl+Alt+F7", "Ctrl+Alt+Home", "Ctrl+Alt+Insert"];
@@ -136,9 +135,8 @@ function where(s) {
     row.append(path, from, b);
     return row;
   }));
-  if (off) $("bb-folders").textContent = "Videos are switched off below.";
-  else if (!info.folders?.length) $("bb-folders").textContent = "No folder found. Press “Change folder…”.";
-  $("bb-newest").textContent = info.newest ? `${info.newest.name} (${when(info.newest.endMs)})` : "None found";
+  if (off) $("bb-folders").textContent = "Video is off in the black box settings.";
+  else if (!info.folders?.length) $("bb-folders").textContent = "No folder found. Press “Look in another folder…”.";
 }
 async function openDir(which) { try { await api("/api/blackbox/opendir", { which }); } catch (e) { msg(e.message); } }
 

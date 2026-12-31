@@ -91,6 +91,7 @@ enum Squad {
 mod hail_place;
 mod marks;
 mod roleplay;
+mod footage;
 mod montage;
 mod pins;
 mod radio;
@@ -104,6 +105,7 @@ pub type MicRecorder = Box<dyn Fn(f32) -> Result<Vec<f32>, String> + Send + Sync
 
 struct App {
     press_keys: std::sync::Mutex<Option<PressKeys>>,
+    footage: crate::footage::Footage,
     /// From the settings, so the key watcher doesn't read the file at every key press.
     replay_key: std::sync::Mutex<String>,
     hub: Arc<Hub>,
@@ -230,6 +232,7 @@ impl Running {
 
     /// The player pressed that shortcut: save the black box for the same minute.
     pub async fn replay_key_pressed(&self) {
+        self.app.footage.key_at.store(wall_ms(), std::sync::atomic::Ordering::Relaxed);
         if let Err((_, e)) = save_replay(&self.app, By::Key).await {
             println!("[blackbox] shortcut: {e}");
         }
@@ -608,6 +611,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
         music: std::sync::Mutex::new(crate::music::Music::load(opts.data_dir.join("music.json"))),
         overlay_theme: std::sync::Mutex::new(OverlayTheme::load(&opts.data_dir)),
         press_keys: Default::default(),
+        footage: crate::footage::Footage::new(&opts.data_dir),
         replay_key: std::sync::Mutex::new(bb.replay_key.clone()),
         ship_looks: std::sync::Mutex::new(crate::shiplook::ShipLooks::load(&opts.data_dir)),
         ship_look: std::sync::Mutex::new(crate::shiplook::view(None, None)),
@@ -761,6 +765,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
     });
     tokio::spawn(marks::photos(Arc::downgrade(&app)));
     roleplay::watch(&app);
+    footage::watch(&app);
     // The mapper game: points as the map grows, and for flying low and fast. From the real game only.
     let (weak, mut events) = (Arc::downgrade(&app), app.hub.subscribe());
     tokio::spawn(async move {
@@ -1014,6 +1019,9 @@ fn router(app: St) -> Router {
         .route("/api/nav/{action}", post(nav_post))
         .route("/api/ingame", get(|State(a): State<St>| async move { Json(a.ingame.lock().unwrap().clone()) }))
         .route("/api/music", get(|State(a): State<St>| async move { Json(a.music.lock().unwrap().view()) }))
+        .route("/api/footage", get(footage::list))
+        .route("/api/footage/save", post(footage::save).layer(DefaultBodyLimit::disable()))
+        .route("/api/footage/{action}", post(footage::act))
         .route("/api/montage", get(montage::list))
         .route("/api/montage/save", post(montage::save).layer(DefaultBodyLimit::disable()))
         .route("/api/montage/open", post(montage::open))
@@ -3593,8 +3601,8 @@ fn blackbox_tick(app: &App, flush: bool) -> Option<String> {
     Some(b.id)
 }
 
-fn clips_now(set: &crate::clips::Settings) -> Vec<crate::clips::Clip> {
-    crate::clips::scan(&crate::clips::folders(set, &crate::clips::Places::now()))
+fn clips_now(app: &App, set: &crate::clips::Settings) -> Vec<crate::clips::Clip> {
+    app.footage.all(set)
 }
 
 type SaveError = (StatusCode, String);
@@ -3652,9 +3660,9 @@ async fn save_replay(app: &St, by: By) -> Result<Value, SaveError> {
     } else if key["sent"] != true {
         // A video that is being written right now gets a few seconds to finish.
         for _ in 0..8 {
-            let (s, d) = (set.clone(), dir.clone());
+            let (s, d, a) = (set.clone(), dir.clone(), app.clone());
             let found = tokio::task::spawn_blocking(move || {
-                let c = crate::clips::just_saved(&clips_now(&s), wall_ms())?;
+                let c = crate::clips::just_saved(&clips_now(&a, &s), wall_ms())?;
                 let owner = crate::blackbox::list(&d).into_iter().find(|b| b.clip == c.id || (b.clip.is_empty() && c.covers(b.at_ms))).map(|b| b.id);
                 Some((c.being_written(), c, owner))
             })
@@ -3709,12 +3717,12 @@ async fn blackbox_info(State(app): State<St>) -> Json<Value> {
         let (set, voice_key) = (cfg.blackbox, cfg.copilot.voice_key);
         let places = crate::clips::Places::now();
         let folders = crate::clips::folders(&set, &places);
-        let clips = crate::clips::scan(&folders);
+        let clips = clips_now(&app, &set);
         let items: Vec<Value> = crate::blackbox::list(&blackbox_dir(&app))
             .iter()
             .map(|b| {
                 let mut v = b.summary();
-                v["video"] = json!(clip_for(b, &clips).map(|c| c.name));
+                v["video"] = json!(clip_for(&app, b, &clips).map(|c| c.name));
                 v
             })
             .collect();
@@ -3728,7 +3736,7 @@ async fn blackbox_info(State(app): State<St>) -> Json<Value> {
         Json(json!({
             "settings": set, "items": items, "folders": folders, "recording": recording, "keep": crate::blackbox::KEEP,
             "dir": blackbox_dir(&app).display().to_string(), "newest": clips.iter().find(|c| c.from_recorder()), "videos": clips.len(),
-            "amdFolder": crate::clips::amd_elsewhere(&set, &places), "voiceKey": voice_key, "canPick": cfg!(windows),
+            "voiceKey": voice_key, "canPick": cfg!(windows),
         }))
     })
     .await
@@ -3743,11 +3751,11 @@ async fn blackbox_get(State(app): State<St>, Path(id): Path<String>) -> Response
 }
 
 /// The video for a recording: the one the player linked, or the one that covers the moment.
-fn clip_for(b: &crate::blackbox::BlackBox, clips: &[crate::clips::Clip]) -> Option<crate::clips::Clip> {
+fn clip_for(app: &App, b: &crate::blackbox::BlackBox, clips: &[crate::clips::Clip]) -> Option<crate::clips::Clip> {
     match b.clip.as_str() {
         "none" => None,
         "" => crate::clips::best(clips, b.at_ms, b.kind == crate::blackbox::Kind::Manual),
-        id => clips.iter().find(|c| c.id == id).map(crate::clips::Clip::measured).map(|c| if b.kind == crate::blackbox::Kind::Manual { c.saved_at(b.at_ms) } else { c }),
+        id => app.footage.find(id, clips).map(crate::clips::Clip::measured).map(|c| if b.kind == crate::blackbox::Kind::Manual { c.saved_at(b.at_ms) } else { c }),
     }
 }
 
@@ -3755,8 +3763,8 @@ async fn blackbox_clips(State(app): State<St>, Path(id): Path<String>) -> Respon
     let found = tokio::task::spawn_blocking(move || {
         let b = crate::blackbox::load(&blackbox_dir(&app), &id)?;
         let set = org::read_config(&app.discord.config_path).blackbox;
-        let clips = clips_now(&set);
-        let clip = clip_for(&b, &clips);
+        let clips = clips_now(&app, &set);
+        let clip = clip_for(&app, &b, &clips);
         let folders: Vec<String> = crate::clips::folders(&set, &crate::clips::Places::now()).iter().map(|p| p.display().to_string()).collect();
         Some(json!({ "exact": clip.as_ref().is_some_and(|c| c.off(b.at_ms) == 0), "clip": clip, "folders": folders, "pressKey": if set.press_key { set.replay_key.as_str() } else { "" }, "linked": b.clip, "recent": clips.iter().take(30).collect::<Vec<_>>(), "recorder": set.recorder }))
     })
@@ -3767,8 +3775,8 @@ async fn blackbox_clips(State(app): State<St>, Path(id): Path<String>) -> Respon
 }
 
 async fn find_clip(app: &St, id: String) -> Option<crate::clips::Clip> {
-    let path = app.discord.config_path.clone();
-    tokio::task::spawn_blocking(move || clips_now(&org::read_config(&path).blackbox).into_iter().find(|c| c.id == id)).await.ok().flatten()
+    let app = app.clone();
+    tokio::task::spawn_blocking(move || app.footage.find(&id, &clips_now(&app, &org::read_config(&app.discord.config_path).blackbox)).cloned()).await.ok().flatten()
 }
 
 /// Plays a found video, piece by piece, so jumping around in a big file is quick.
@@ -3843,8 +3851,8 @@ async fn blackbox_action(State(app): State<St>, Path(action): Path<String>, head
             for (k, v) in body.as_object().into_iter().flatten() {
                 new[k] = v.clone();
             }
-            let Ok(new) = serde_json::from_value::<crate::clips::Settings>(new) else { return error(StatusCode::BAD_REQUEST, "Bad request") };
-            if let Err(e) = new.check() {
+            let Ok(mut new) = serde_json::from_value::<crate::clips::Settings>(new) else { return error(StatusCode::BAD_REQUEST, "Bad request") };
+            if let Err(e) = new.check().and_then(|_| footage::usable(&cfg.blackbox, &mut new)) {
                 return error(StatusCode::BAD_REQUEST, e);
             }
             app.hub.blackbox.lock().unwrap().set(new.on, new.damage);
@@ -3865,7 +3873,11 @@ async fn blackbox_action(State(app): State<St>, Path(action): Path<String>, head
             Ok(None) => done(),
             Ok(Some(p)) => {
                 let mut cfg = org::read_config(&app.discord.config_path);
-                cfg.blackbox.folder = p.display().to_string();
+                if text("which") == "library" {
+                    cfg.blackbox.library = p.display().to_string();
+                } else {
+                    cfg.blackbox.folder = p.display().to_string();
+                }
                 match org::write_config(&app.discord.config_path, &cfg) {
                     Ok(()) => done(),
                     Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),

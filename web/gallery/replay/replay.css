@@ -113,6 +113,17 @@ html body.rp select { border-radius: 9px; height: 36px; box-sizing: border-box; 
 .rp-line { position: absolute; top: 8px; bottom: 14px; width: 2px; margin-left: -1px; border-radius: 2px; background: #fff; box-shadow: 0 0 5px rgba(0, 0, 0, .9); pointer-events: none; } .rp-line::before { content: ""; position: absolute; left: -5px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
 .rp-ax { position: relative; font: 11px var(--mono); color: var(--muted); height: 14px; margin-top: 2px; } .rp-ax span { position: absolute; transform: translateX(-50%); }
 .rp-peek { position: absolute; bottom: calc(100% + 4px); transform: translateX(-50%); padding: 4px 9px; border-radius: 7px; background: rgb(var(--k07111b)); border: 1px solid rgba(255, 255, 255, .14); font: 500 13px var(--sans); color: var(--text); white-space: nowrap; pointer-events: none; z-index: 4; } .rp-peek.l { transform: none; } .rp-peek.r { transform: translateX(-100%); }
+/* Trimming: two grips on the timeline, and what is left out is dark. */
+.rp-out { position: absolute; left: 0; top: 14px; bottom: 16px; background: rgba(var(--k040c14), .78); pointer-events: none; } .rp-out.r { left: auto; right: 0; }
+.rp-grip { position: absolute; top: 12px; bottom: 14px; width: 14px; margin-left: -14px; padding: 0; border: 0; border-radius: 6px 0 0 6px; background: #ffb02e; cursor: ew-resize; touch-action: none; z-index: 2; } .rp-grip.r { margin-left: 0; border-radius: 0 6px 6px 0; }
+.rp-grip::before { content: ""; position: absolute; left: 6px; top: calc(50% - 9px); width: 2px; height: 18px; background: rgba(0, 0, 0, .55); } .rp-grip::after { content: ""; position: absolute; inset: 0 -8px; }
+.rp-grip:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.rp-trim { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 176, 46, .09); }
+.rp-cutrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .rp-edge { display: inline-flex; align-items: center; gap: 4px; margin-right: 8px; } .rp-edge output { min-width: 4.4em; text-align: center; font: 500 15px var(--mono); } .rp-edge .icon { width: 30px; font-size: 17px; }
+.rb.go { background: #ffb02e; color: #1b1204; } .rb.go:hover { background: #ffc566; } .rb:disabled { opacity: .4; cursor: default; }
+.rp-cutmsg { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 24px; margin-top: 8px; font-size: 14px; color: var(--muted); } .rp-cutmsg span { overflow-wrap: anywhere; } .rp-cutmsg progress { width: 200px; accent-color: #ffb02e; } .rp-cutmsg .rb { height: 30px; }
+.rp-made { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.saving :is(.rp-head, .rp-side, .rp-ctl, .rp-tracks, .rp-edge, #cut-play, #cut-all, .rp-cutrow select) { pointer-events: none; opacity: .45; } .saving .rp-tracks { opacity: 1; }
 .rp-none { margin: auto; padding: 30px; text-align: center; color: var(--muted); font-size: 17px; }
 .rp-slow svg { width: 100%; height: 90px; display: block; }
 .rp-slow path { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }

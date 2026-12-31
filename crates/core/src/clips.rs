@@ -1,6 +1,6 @@
 //! Finds the video the player's own recorder saved (NVIDIA Instant Replay, AMD Instant Replay or
 //! Xbox Game Bar), to show it next to a black box replay. Only file names, dates and lengths are
-//! looked at, and only in the recorder's folder. The app never records, moves or deletes a video.
+//! looked at, and only in the recorder's folder. The app never records a video; moving or deleting is in footage.rs.
 
 use std::{
     io::{Read, Seek, SeekFrom},
@@ -33,17 +33,23 @@ pub struct Settings {
     pub replay_key: String,
     /// "Save the last minute" in the app also presses that shortcut, once.
     pub press_key: bool,
+    /// The player's own folder for footage ("" = "VerseLink footage" in Videos), see footage.rs.
+    pub library: String,
+    /// What happens to new videos: footage::COLLECT.
+    pub collect: String,
+    /// Only videos from this moment on are gathered by themselves.
+    pub collect_since: i64,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { on: true, damage: true, after: "open".into(), recorder: "auto".into(), folder: String::new(), remind: true, replay_key: String::new(), press_key: true }
+        Self { on: true, damage: true, after: "open".into(), recorder: "auto".into(), folder: String::new(), remind: true, replay_key: String::new(), press_key: true, library: String::new(), collect: "leave".into(), collect_since: 0 }
     }
 }
 
 impl Settings {
     pub fn check(&self) -> Result<(), String> {
-        if !RECORDERS.contains(&self.recorder.as_str()) || !["open", "card", "off"].contains(&self.after.as_str()) {
+        if !RECORDERS.contains(&self.recorder.as_str()) || !["open", "card", "off"].contains(&self.after.as_str()) || !crate::footage::COLLECT.contains(&self.collect.as_str()) {
             return Err("Bad request".into());
         }
         if !self.folder.is_empty() && !Path::new(&self.folder).is_dir() {
@@ -67,6 +73,13 @@ pub struct Clip {
     pub end_ms: i64,
     /// Length in milliseconds, when the file says it.
     pub dur_ms: Option<i64>,
+    /// In the player's own footage folder, under whatever name they gave it.
+    pub own: bool,
+    /// Gathered, renamed or cut here, so it counts whatever it is called.
+    #[serde(skip)]
+    pub mine: bool,
+    /// Saved from a replay with the stats on it. Never taken for a replay's own video.
+    pub stats: bool,
 }
 
 /// A key combination that normal typing and flying don't hit: an F key, or something with a modifier.
@@ -92,16 +105,6 @@ pub fn unused(k: &str) -> bool {
 /// "Ctrl+Shift+S" as the copilot says it.
 pub fn spoken(k: &str) -> String {
     k.replace("Ctrl", "Control").replace('+', " ")
-}
-
-/// AMD Software's own folder, when the player chose another one here: then no video would be found.
-pub fn amd_elsewhere(s: &Settings, places: &Places) -> Option<PathBuf> {
-    let plain = |p: &Path| p.to_string_lossy().replace('\\', "/").trim_end_matches('/').to_lowercase();
-    let amd = places.amd.as_ref().filter(|_| s.recorder == "amd" && !s.folder.is_empty())?;
-    let (a, own) = (plain(amd), plain(Path::new(&s.folder)));
-    // AMD makes a folder for each game, so the game's folder in AMD's own is right too.
-    let games = own.strip_prefix(&format!("{a}/")).is_some_and(is_game);
-    (a != own && !games && !a.starts_with(&format!("{own}/"))).then(|| amd.clone())
 }
 
 /// Where videos can be: the Videos folder, and the folders set in the recorders' own programs.
@@ -168,9 +171,11 @@ pub fn folders(s: &Settings, places: &Places) -> Vec<PathBuf> {
     }
     let mut out = vec![];
     if !s.folder.is_empty() {
-        return Some(PathBuf::from(&s.folder)).filter(|p| p.is_dir()).into_iter().collect();
+        out.push(PathBuf::from(&s.folder));
     }
-    let videos = places.videos.as_ref();
+    // With a folder of the player's own, the usual places are left alone. The one set in the recorder's
+    // program still counts: videos are there, whatever was chosen here.
+    let videos = places.videos.as_ref().filter(|_| s.folder.is_empty() || !Path::new(&s.folder).is_dir());
     let want = |r: &str| s.recorder == "auto" || s.recorder == r;
     if want("nvidia") {
         // One folder per game; "Desktop" when it recorded the whole screen.
@@ -205,7 +210,7 @@ pub fn folders(s: &Settings, places: &Places) -> Vec<PathBuf> {
     out
 }
 
-fn id_of(p: &Path) -> String {
+pub fn id_of(p: &Path) -> String {
     format!("{:016x}", p.to_string_lossy().bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3)))
 }
 
@@ -242,7 +247,7 @@ pub fn scan(dirs: &[PathBuf]) -> Vec<Clip> {
                 continue;
             }
             let end_ms = ended(&name, &m);
-            out.push(Clip { id: id_of(&p), name, path: p, end_ms, dur_ms: None });
+            out.push(Clip { id: id_of(&p), name, path: p, end_ms, dur_ms: None, own: false, mine: false, stats: false });
         }
     };
     let whole = dirs::video_dir();
@@ -274,10 +279,11 @@ pub fn best(clips: &[Clip], at_ms: i64, by_hand: bool) -> Option<Clip> {
     clips
         .iter()
         .filter(|c| c.end_ms >= at_ms - before && c.end_ms <= at_ms + 25 * 60_000)
-        .filter(|c| c.from_recorder())
+        .filter(|c| c.from_recorder() && !c.stats)
         .map(Clip::measured)
         .filter(|c| !c.being_written() && (-before..=after).contains(&c.off(at_ms)))
-        .min_by_key(|c| (c.off(at_ms).abs(), (c.end_ms - at_ms).abs()))
+        // The whole video before a piece that was cut out of it.
+        .min_by_key(|c| (c.off(at_ms).abs(), c.name.contains(" cut"), (c.end_ms - at_ms).abs()))
         .map(|c| if by_hand { c.saved_at(at_ms) } else { c })
 }
 
@@ -285,7 +291,18 @@ impl Clip {
     /// Recorders put the date in the name, or the game's name in it or on the folder. Anything else
     /// ("out.mp4") is some other program's, and is only shown when the player picks it.
     pub fn from_recorder(&self) -> bool {
-        self.name.bytes().filter(u8::is_ascii_digit).count() >= 6 || is_game(&self.name) || self.path.parent().and_then(Path::file_name).is_some_and(|n| is_game(&n.to_string_lossy()))
+        self.mine || self.name.bytes().filter(u8::is_ascii_digit).count() >= 6 || is_game(&self.name) || self.path.parent().and_then(Path::file_name).is_some_and(|n| is_game(&n.to_string_lossy()))
+    }
+
+    /// Star Citizen's, by its name or its folder's.
+    pub fn of_the_game(&self) -> bool {
+        is_game(&self.name) || self.path.parent().and_then(Path::file_name).is_some_and(|n| is_game(&n.to_string_lossy()))
+    }
+
+    /// Finished: an MP4 has its length, and nothing was written for a few seconds.
+    pub fn settled(&self) -> bool {
+        let mp4 = self.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4") || e.eq_ignore_ascii_case("mov"));
+        (self.dur_ms.is_some() || !mp4) && std::fs::metadata(&self.path).and_then(|m| m.modified()).ok().is_some_and(|t| t.elapsed().map_or(true, |e| e > Duration::from_secs(3)))
     }
 
     /// With its length read from the file.
@@ -324,7 +341,7 @@ pub const JUST_SAVED_MS: i64 = 5 * 60_000;
 
 /// The newest video, if the player's recorder saved it in the last few minutes.
 pub fn just_saved(clips: &[Clip], now_ms: i64) -> Option<Clip> {
-    clips.iter().filter(|c| c.from_recorder()).max_by_key(|c| c.end_ms).filter(|c| (-3_000..=JUST_SAVED_MS).contains(&(now_ms - c.end_ms))).map(Clip::measured)
+    clips.iter().filter(|c| c.from_recorder() && !c.stats).max_by_key(|c| c.end_ms).filter(|c| (-3_000..=JUST_SAVED_MS).contains(&(now_ms - c.end_ms))).map(Clip::measured)
 }
 
 /// Length of an MP4 or MOV, from its "mvhd" record. None for other files or a damaged one.
@@ -534,15 +551,17 @@ mod tests {
     }
 
     #[test]
-    fn says_when_amd_saves_somewhere_else() {
-        let at = |own: &str, amd: &str| amd_elsewhere(&Settings { recorder: "amd".into(), folder: own.into(), ..Default::default() }, &Places { amd: Some(amd.into()), ..Default::default() }).is_some();
-        assert!(at("D:\\Clips", "C:\\Users\\Me\\Videos\\Radeon ReLive"));
-        assert!(at("D:\\Clips", "D:\\Clips2"));
-        assert!(!at("D:\\Clips\\", "d:\\clips"));
-        assert!(!at("D:\\Clips", "D:\\Clips\\Radeon ReLive"));
-        assert!(!at("", "D:\\Clips"));
-        assert!(!at("D:\\App\\Videos\\Star Citizen", "D:\\App\\Videos"), "AMD's folder for the game");
-        assert!(at("D:\\App\\Videos\\Other", "D:\\App\\Videos"));
+    fn the_recorders_own_folder_always_counts() {
+        let v = std::env::temp_dir().join(format!("scdash-places-{}", std::process::id()));
+        for d in ["Mine", "AMD", "Videos/Radeon ReLive"] {
+            std::fs::create_dir_all(v.join(d)).unwrap();
+        }
+        let places = Places { amd: Some(v.join("AMD")), videos: Some(v.join("Videos")), ..Default::default() };
+        let at = |folder: &str| folders(&Settings { recorder: "amd".into(), folder: if folder.is_empty() { String::new() } else { v.join(folder).display().to_string() }, ..Default::default() }, &places).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
+        assert_eq!(at("Mine"), ["Mine", "AMD"]);
+        assert_eq!(at("gone"), ["AMD", "Radeon ReLive"], "a folder that is gone doesn't hide the rest");
+        assert_eq!(at(""), ["AMD", "Radeon ReLive"]);
+        let _ = std::fs::remove_dir_all(&v);
     }
 
     #[test]

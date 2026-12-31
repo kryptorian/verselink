@@ -8,6 +8,38 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.237
+  Black box replay: "Trim and save". Drag the two orange grips on the timeline, or set the start and end at the playhead
+  (keys I and O) and move them by a tenth of a second. Play only that piece, then save it as a video.
+  With your stats on it: the video looks as the replay does, with the stats, place and warnings you chose, and has its sound.
+  Saving takes as long as the piece is, with the window open. Without stats it is copied at once, without losing quality.
+  The result goes to your own footage folder and is listed under Your footage in the Gallery.
+  Cutting now also works for MP4s that are written in fragments, such as OBS makes.
+
+New in 0.4.236
+  Gallery, "Test my recorder": you now press your shortcut in the game and VerseLink waits for the video. Before, it was
+  pressed with VerseLink in front, and AMD Software then asked for Record Desktop. The result says whether VerseLink noticed
+  your shortcut, and the settings explain when Record Desktop is needed.
+
+New in 0.4.235
+  Live terrain overlay: the 3D ground is smooth too. It is measured more often, bends evenly from height to height and
+  follows the measured heights more closely. Its edges fade out evenly instead of in steps, and the lines of the same
+  height run through the ground without corners.
+
+New in 0.4.234
+  Live terrain overlay: the side view of the heights is a smooth line now, measured more often, and a steep slope is no
+  longer drawn blue like water. The number at the highest place stays the measured one. In small windows the title no
+  longer runs into the readings.
+
+New in 0.4.233
+  Gallery, black box: a check at the top says what is ready and what isn't, with a button to fix it. "Test my recorder"
+  presses your recorder's shortcut once and tells you in which folder the video turned up, or what to check.
+  Gallery, Your footage: all your videos in one list, with pictures. Play, rename, cut out a piece without losing quality,
+  move to your own folder, or delete (to the recycle bin). It also says where everything is saved.
+  Choose your own folder for footage. New Star Citizen videos can stay with your recorder (as before), or be copied or moved
+  there by themselves. Replays keep their video when you move or rename it here.
+  Your recorder's own folder is now always looked in too, also when you chose another one.
+
 New in 0.4.232
   Squad and setup has one clear choice of how you talk. VerseLink and Discord: your squad talks here, and the station passes
   things on to the people in the Discord channel and back. Only VerseLink: no bot. Only Discord: the bot says your calls and
