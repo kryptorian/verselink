@@ -165,17 +165,29 @@ impl Asset {
 
     fn is_app(&self, appimage: bool) -> bool {
         let n = self.name.to_ascii_lowercase();
-        n.starts_with("verselink") && if appimage { n.ends_with(".appimage") } else { n.ends_with("-windows-portable.zip") }
+        n.starts_with("verselink") && if appimage {
+            n.ends_with(".appimage")
+        } else {
+            // A second download is called "… (1).zip", which GitHub turns into "….1.zip".
+            n.ends_with(".zip") && n.contains("-windows-portable")
+        }
     }
 }
 
 /// The newest finished release that has this system's file. The Windows version and the AppImage
-/// don't always come out together, so the newest release may be without it.
-fn pick_release(releases: Vec<Release>, appimage: bool) -> Result<Manifest, String> {
+/// don't always come out together, so the newest release may be without it. The second value is the
+/// version of a newer release that has no app file for any system: posted, but its file was forgotten.
+fn pick_release(releases: Vec<Release>, appimage: bool) -> Result<(Manifest, Option<String>), String> {
     let mut best: Option<Manifest> = None;
+    let mut empty: Option<String> = None;
     let mut unchecked = false;
     for r in releases.into_iter().filter(|r| !r.draft && !r.prerelease && valid_version(&r.tag_name)) {
-        let Some(a) = r.assets.iter().find(|a| a.is_app(appimage)) else { continue };
+        let Some(a) = r.assets.iter().find(|a| a.is_app(appimage)) else {
+            if !r.assets.iter().any(|a| a.is_app(!appimage)) && empty.as_ref().is_none_or(|e| newer(&r.tag_name, e)) {
+                empty = Some(r.tag_name.trim_start_matches(['v', 'V']).to_owned());
+            }
+            continue;
+        };
         let Some(sum) = a.sha256() else {
             unchecked = true;
             continue;
@@ -189,16 +201,27 @@ fn pick_release(releases: Vec<Release>, appimage: bool) -> Result<Manifest, Stri
             });
         }
     }
-    best.ok_or_else(|| {
+    if let Some(b) = best {
+        let empty = empty.filter(|e| newer(e, &b.version));
+        return Ok((b, empty));
+    }
+    Err({
         if unchecked {
             "The release on GitHub has no checksum, so it can't be installed safely.".into()
+        } else if let Some(v) = empty {
+            no_file(&v)
         } else {
             format!("No version for {} is posted in that repository's releases yet.", if appimage { "Linux (a VerseLink….AppImage)" } else { "Windows (a VerseLink…-windows-portable.zip)" })
         }
     })
 }
 
-async fn fetch_github(api: &str, repo: &str, appimage: bool) -> Result<Manifest, String> {
+/// What to say about a release without the app's file.
+pub fn no_file(version: &str) -> String {
+    format!("Version {version} is posted on GitHub, but the VerseLink file isn't attached to it, so it can't be installed from here yet.")
+}
+
+async fn fetch_github(api: &str, repo: &str, appimage: bool) -> Result<(Manifest, Option<String>), String> {
     let url = check_url(&format!("{api}/repos/{repo}/releases?per_page=30")).await?;
     let mut resp = client()?.get(url).header("Accept", "application/vnd.github+json").send().await.map_err(|e| format!("Couldn't reach GitHub ({}).", short(&e)))?;
     match resp.status().as_u16() {
@@ -208,13 +231,14 @@ async fn fetch_github(api: &str, repo: &str, appimage: bool) -> Result<Manifest,
         _ => return Err(format!("GitHub answered {}.", resp.status())),
     }
     let releases: Vec<Release> = serde_json::from_slice(&read_limited(&mut resp, MAX_RELEASES).await?).map_err(|_| "GitHub's answer couldn't be read.".to_owned())?;
-    let m = pick_release(releases, appimage)?;
+    let (m, empty) = pick_release(releases, appimage)?;
     check_url(&m.url).await?;
-    Ok(m)
+    Ok((m, empty))
 }
 
-/// The newest version at the update address: a GitHub repository, or a latest.json.
-pub async fn fetch_manifest(url: &str, appimage: bool) -> Result<Manifest, String> {
+/// The newest version at the update address: a GitHub repository, or a latest.json. With it, the
+/// version of a newer GitHub release that has no file yet.
+pub async fn fetch_manifest(url: &str, appimage: bool) -> Result<(Manifest, Option<String>), String> {
     if let Some(repo) = github_repo(url) {
         return fetch_github(GITHUB_API, &repo, appimage).await;
     }
@@ -228,7 +252,7 @@ pub async fn fetch_manifest(url: &str, appimage: bool) -> Result<Manifest, Strin
         return Err("latest.json has no valid sha256.".into());
     }
     check_url(&m.url).await.map_err(|e| format!("latest.json download link: {e}"))?;
-    Ok(Manifest { notes: m.notes.chars().take(2000).collect(), ..m })
+    Ok((Manifest { notes: m.notes.chars().take(2000).collect(), ..m }, None))
 }
 
 /// Downloads the package and checks it against the sha256 in latest.json.
@@ -680,20 +704,34 @@ mod tests {
             { "tag_name": "test-build", "assets": [asset("VerseLink-1-windows-portable.zip", ok)] },
         ]);
         let bare = serde_json::json!([{ "tag_name": "v99.0.0", "assets": [asset("VerseLink-99.0.0-windows-portable.zip", None)] }]);
+        let gap = serde_json::json!([
+            { "tag_name": "v99.4.0", "assets": [] },
+            { "tag_name": "v99.3.0", "assets": [asset("VerseLink-99.3.0-x86_64.AppImage", Some(format!("sha256:{sum}")))] },
+            { "tag_name": "v99.1.0", "assets": [] },
+            { "tag_name": "v99.2.0", "assets": [asset("VerseLink-99.2.0-windows-portable.1.zip", Some(format!("sha256:{sum}")))] },
+        ]);
+        let forgot = serde_json::json!([{ "tag_name": "v99.1.0", "assets": [] }, { "tag_name": "v99.4.0", "assets": [asset("notes.txt", None)] }]);
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let api = format!("http://{}", l.local_addr().unwrap());
         let router = Router::new()
             .route("/repos/a/b/releases", get(move || async move { axum::Json(list) }))
             .route("/repos/a/bare/releases", get(move || async move { axum::Json(bare) }))
+            .route("/repos/a/gap/releases", get(move || async move { axum::Json(gap) }))
+            .route("/repos/a/forgot/releases", get(move || async move { axum::Json(forgot) }))
             .route("/repos/a/empty/releases", get(|| async { "[]" }))
             .route("/repos/a/odd/releases", get(|| async { "<html>" }))
             .route("/repos/a/busy/releases", get(|| async { StatusCode::FORBIDDEN }));
         tokio::spawn(async move { axum::serve(l, router).await.unwrap() });
-        let m = fetch_github(&api, "a/b", false).await.unwrap();
+        let (m, none) = fetch_github(&api, "a/b", false).await.unwrap();
+        assert_eq!(none, None, "a release with only the AppImage is not a forgotten file");
         assert_eq!((m.version.as_str(), m.notes.as_str(), m.sha256.as_str()), ("99.2.0", "Faster ships", sum.as_str()));
         assert!(m.url.ends_with("/VerseLink-99.2.0-windows-portable.zip"));
-        assert_eq!(fetch_github(&api, "a/b", true).await.unwrap().version, "99.3.0");
-        for (repo, says) in [("a/bare", "no checksum"), ("a/empty", "No version for Windows"), ("a/odd", "couldn't be read"), ("a/busy", "too often"), ("a/none", "private repository")] {
+        assert_eq!(fetch_github(&api, "a/b", true).await.unwrap().0.version, "99.3.0");
+        for (appimage, has) in [(false, "99.2.0"), (true, "99.3.0")] {
+            let (m, empty) = fetch_github(&api, "a/gap", appimage).await.unwrap();
+            assert_eq!((m.version.as_str(), empty.as_deref()), (has, Some("99.4.0")));
+        }
+        for (repo, says) in [("a/bare", "no checksum"), ("a/empty", "No version for Windows"), ("a/forgot", "Version 99.4.0 is posted on GitHub, but"), ("a/odd", "couldn't be read"), ("a/busy", "too often"), ("a/none", "private repository")] {
             let e = fetch_github(&api, repo, false).await.unwrap_err();
             assert!(e.contains(says), "{repo}: {e}");
         }

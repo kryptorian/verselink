@@ -200,6 +200,8 @@ struct UpdateState {
     available: bool,
     checked_ms: i64,
     error: Option<String>,
+    /// A newer release on GitHub came without the app's file.
+    note: Option<String>,
     /// "checking", "downloading", "installing", "restarting" while busy.
     busy: Option<&'static str>,
 }
@@ -4077,14 +4079,17 @@ async fn check_update(app: &App) {
     let mut u = app.update.lock().unwrap();
     u.busy = None;
     u.checked_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    u.note = None;
     match result {
         // The Windows version and the AppImage each have their own file with the newest version.
-        Ok(m) if app.appimage.is_some() && !m.url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase().ends_with(".appimage") => {
+        Ok((m, _)) if app.appimage.is_some() && !m.url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase().ends_with(".appimage") => {
             u.available = false;
             u.error = Some("That address is for the Windows version. For the AppImage use the GitHub repository link or its latest-linux.json.".into());
         }
-        Ok(m) => {
+        Ok((m, empty)) => {
             u.available = crate::update::newer(&m.version, crate::update::CURRENT);
+            // Also for the version that runs here: whoever posted it sees that nobody else can get it.
+            u.note = empty.filter(|v| !crate::update::newer(crate::update::CURRENT, v)).map(|v| crate::update::no_file(&v));
             u.latest = Some(m);
             u.error = None;
         }

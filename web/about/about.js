@@ -23,11 +23,12 @@ function render(v) {
   else if (!s.url) status = "Paste the GitHub link to get update checks (at start and every 6 hours).";
   else if (s.error) status = s.error;
   else if (s.checkedMs) status = s.available ? "" : `Up to date. Last checked ${new Date(s.checkedMs).toLocaleTimeString()}.`;
+  if (s.note && !s.busy && !s.error) status = `${s.note} ${s.available ? "The newest one you can install is below." : "You have the newest version that can be installed."}`;
   $("upd-status").textContent = status;
-  $("upd-status").classList.toggle("warn", !!s.error && !s.busy);
+  $("upd-status").classList.toggle("warn", !!(s.error || s.note) && !s.busy);
   const m = s.available ? s.latest : null;
   $("upd-new").hidden = !m;
-  $("upd-chip").textContent = m ? `v${m.version.replace(/^v/, "")} available` : s.checkedMs && !s.error ? "Up to date" : "";
+  $("upd-chip").textContent = m ? `v${m.version.replace(/^v/, "")} available` : s.checkedMs && !s.error && !s.note ? "Up to date" : "";
   if (m) {
     shown = m.version;
     $("upd-title").textContent = `Version ${m.version.replace(/^v/, "")} is available`;
