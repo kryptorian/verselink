@@ -8,6 +8,10 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.241
+  Landing: while the station checks, it says "You will get access shortly, please hold on". For takeoff it says the same about
+  your clearance.
+
 New in 0.4.240
   Landing is a small conversation now. You request control, the station says it is checking for a landing position, and a few
   seconds later it grants one. You read it back, and it welcomes you once you are down. Takeoff works the same way.

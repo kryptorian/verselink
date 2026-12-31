@@ -129,13 +129,13 @@ type Three = [&'static str; 3];
 /// The pilot asks, control checks, control has something, the pilot reads it back.
 const LAND: [Three; 4] = [
     ["requesting control. We want to land.", "inbound. Requesting landing.", "on approach. Do you have a place for us?"],
-    ["Stand by. We are checking for a landing position.", "I hear you. Checking for a free landing position, one moment.", "Hold your approach. We are checking what is free."],
+    ["We are checking for a landing position. You will get access shortly, please hold on.", "I hear you. You will get access shortly, please hold on.", "Checking what is free. Please hold on, you will get access shortly."],
     ["Landing position found and granted. Follow the markers in, nice and slow.", "We have a place for you. Landing position granted. Watch your speed.", "Landing position granted. Gear down, and follow your markers."],
     ["Copy, landing position granted. Coming in.", "Understood. On our way in.", "Copy that. Following the markers."],
 ];
 const LEAVE: [Three; 4] = [
     ["requesting control. We want to leave.", "ready to go. Requesting takeoff.", "all aboard. Requesting departure."],
-    ["Stand by. We are checking the traffic.", "I hear you. Checking the way out, one moment.", "Hold your position. We are checking what is flying."],
+    ["We are checking the traffic. You will get clearance shortly, please hold on.", "I hear you. You will get clearance shortly, please hold on.", "Checking the way out. Please hold on, you will get clearance shortly."],
     ["The way is free. You are cleared for takeoff. Wait for the doors.", "Takeoff granted. Watch the doors, and fly safe.", "You are cleared to leave. Clear skies."],
     ["Copy, cleared for takeoff.", "Understood. Lifting off.", "Copy that. Thanks for having us."],
 ];
@@ -149,7 +149,7 @@ pub fn talk(place: &str, who: &str, leaving: bool, again: bool, n: usize) -> Vec
     let (me, them) = (called(place), if who.is_empty() { "Pilot" } else { who });
     let sign = if who.is_empty() { String::new() } else { format!("{who}, ") };
     let set = if leaving { &LEAVE } else { &LAND };
-    let check = if again { "Stand by. We are checking again." } else { set[1][n % 3] };
+    let check = if again { "We are checking again. Please hold on, you will get an answer shortly." } else { set[1][n % 3] };
     let line = |station, pause_ms, text| Line { station, text, pause_ms };
     vec![
         line(false, 0, format!("{me}, {sign}{}", set[0][n % 3])),
@@ -231,7 +231,7 @@ mod tests {
             let t = talk("Area18", "Viper", false, false, n);
             assert_eq!(t.iter().map(|l| l.station).collect::<Vec<_>>(), [false, true, true, false]);
             assert!(t[0].text.starts_with("Area18 Control, Viper, ") && t[1].text.starts_with("Viper, Area18 Control. "), "{t:?}");
-            assert!(t[1].text.contains("hecking") && t[2].text.contains("granted") && t[2].pause_ms > 4_000 && t[3].text.ends_with("Viper out."), "{t:?}");
+            assert!(t[1].text.contains("hold on") && t[2].text.contains("granted") && t[2].pause_ms > 4_000 && t[3].text.ends_with("Viper out."), "{t:?}");
             assert!(talk("Area18", "", true, false, n)[2].text.starts_with("Pilot, "));
             assert!(welcome("Area18", "Viper", n).contains("Area18"));
         }
