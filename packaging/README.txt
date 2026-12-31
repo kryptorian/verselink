@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.242
+  Roleplay cards: let your chosen voice say the card to your squad. Press "Send with my voice" on the Squad page, a key you
+  set, or say "send card" after push-to-talk. It goes where your calls go: only you, VerseLink, Discord or both.
+  The card shows the exact words first. They leave out your numbers, your place and your ship, because RSI doesn't allow
+  sharing those with other players. Nothing is sent by itself. A support card also opens a call for support.
+
 New in 0.4.241
   Landing: while the station checks, it says "You will get access shortly, please hold on". For takeoff it says the same about
   your clearance.

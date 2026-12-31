@@ -175,3 +175,4 @@ html:not(#x) .sq :is(.card, .ra-card) { animation: none; opacity: 1; }
 .ki-calls { display: flex; flex-direction: column; gap: 4px; } .ki-calls small { margin-left: auto; color: var(--soft); font-size: 14px; }
 
 .sq p#la-at { margin: 0; font: 600 34px/1.1 var(--sans); color: #fff; } .tk-land + .tk-kills { margin-top: 0; } .tk-land .tk-b { flex: 1; }
+#rp-card + .row { margin-top: 12px; }

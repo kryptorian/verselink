@@ -302,6 +302,8 @@ pub struct Settings {
     pub talk_key: String,
     /// Counts a kill (kills.rs). Nobody else hears of it.
     pub kill_key: String,
+    /// Says the roleplay card that is up in the player's chosen voice (roleplay.rs).
+    pub card_key: String,
     /// The landing request (landing.rs).
     pub landing: crate::landing::Landing,
     pub hails: Hails,
@@ -338,6 +340,7 @@ impl Default for Settings {
             places: Places::default(),
             talk_key: String::new(),
             kill_key: String::new(),
+            card_key: String::new(),
             landing: Default::default(),
             hails: Hails::default(),
             discord_name: String::new(),
@@ -509,6 +512,15 @@ impl Settings {
 
     /// One press of a call, ready to be spoken.
     pub fn sent(&self, c: &Call, line: &str) -> Result<Sent, String> {
+        self.made(c, line, |l| self.spoken(l))
+    }
+
+    /// A roleplay card: its words say already who calls whom.
+    pub fn card(&self, c: &Call, text: &str) -> Result<Sent, String> {
+        self.made(c, text, str::to_owned)
+    }
+
+    fn made(&self, c: &Call, line: &str, words: impl Fn(&str) -> String) -> Result<Sent, String> {
         let mood = match c.kind.as_str() {
             "attack" | "support" | "break" | "contact" => Emotion::Urgent,
             "medic" => Emotion::Damaged,
@@ -518,7 +530,7 @@ impl Settings {
         let how = self.how(c, line, mood);
         // The alarm follows what kind of call it is, also when one emotion is set for every line.
         let fx = self.places.now(Some(if self.voicing.auto { how.emotion } else { mood }));
-        Sent { callsign: self.callsign.clone(), voice: self.voice.clone(), speed: self.speed, effect: self.effect, kind: c.kind.clone(), fx, look: self.look.clone(), ..Default::default() }.acted(self.spoken(line), how).checked()
+        Sent { callsign: self.callsign.clone(), voice: self.voice.clone(), speed: self.speed, effect: self.effect, kind: c.kind.clone(), fx, look: self.look.clone(), ..Default::default() }.acted(words(line), how).checked()
     }
 
     /// The words of one press: a line other than the last one, if there is a choice.

@@ -236,6 +236,7 @@ export const SPECIAL = {
   direct: ["Direct call", (s) => [s.hails, "direct"]],
   talk: ["Hold to talk", (s) => [s, "talkKey"]],
   kill: ["Count a kill", (s) => [s, "killKey"]],
+  card: ["Send the roleplay card", (s) => [s, "cardKey"]],
   landing: ["Landing request", (s) => [s.landing, "key"]],
   place: ["In ship or on foot", (s) => [s.places, "key"]],
 };

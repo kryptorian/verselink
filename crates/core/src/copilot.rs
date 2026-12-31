@@ -786,6 +786,7 @@ pub const PHRASES: &[(&str, Command)] = &[
     ("small talk card", Command::Radio(Ask::Card(Call::Chat))),
     ("another line", Command::Radio(Ask::Another)),
     ("close card", Command::Radio(Ask::Close)),
+    ("send card", Command::Radio(Ask::Send)),
     ("objective", Command::Query(Query::Objective)),
     ("current objective", Command::Query(Query::Objective)),
 ];

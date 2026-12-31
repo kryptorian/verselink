@@ -1,8 +1,9 @@
 //! Roleplay cards: when something happens to the player's ship or suit, a card suggests what to say
 //! on the radio about it, in the voice of the character they picked, and how to act it.
 //!
-//! The player reads the line out themselves. Nothing is sent to anyone, and other pilots are never
-//! listened to. The lines are written by us (roleplay_lines.txt); the local AI may only reword the
+//! The player reads the line out themselves, or lets their chosen voice say it with a press. What goes
+//! out then (`say`) is a line of its own without anything from the game: telemetry isn't for others
+//! (SDK licence §5). Nothing is sent by itself, and other pilots are never listened to. The lines are written by us (roleplay_lines.txt); the local AI may only reword the
 //! part after the callsigns, and `faithful` throws away what lost or added a fact. For a character
 //! the player made up, the AI writes sayings once (`Own`), which go between our lines.
 
@@ -137,6 +138,8 @@ pub enum Ask {
     Card(Call),
     Another,
     Close,
+    /// Says the card's line to the squad in the player's chosen voice.
+    Send,
 }
 
 /// What a situation is about: how serious (a more serious one may come before the pause is over),
@@ -519,6 +522,21 @@ pub struct Card {
     body: String,
     marks: Vec<String>,
     tip: String,
+    /// What the player's chosen voice says to the others, without anything from the game.
+    say: Say,
+}
+
+/// The words that may go out: whom it is for, and the line itself.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Say {
+    pub open: String,
+    pub body: String,
+}
+
+impl Say {
+    pub fn text(&self) -> String {
+        format!("{} {}", self.open, self.body).trim().to_owned()
+    }
 }
 
 const MOODS: &[(&str, &str)] = &[
@@ -630,6 +648,8 @@ impl Desk {
         for (key, v) in names(c, &m.vars) {
             vars.insert(key, v);
         }
+        // Only names that the player typed. No ship, no place, no number.
+        let ours: Vars = names(&Settings { callsign: if c.callsign.is_empty() { "your wingman".into() } else { c.callsign.clone() }, ..c.clone() }, &Vars::new()).into_iter().collect();
         let mut marks = Vec::new();
         let mut words = |t: &'static str, text: &str| {
             for part in t.split('{').skip(1).filter_map(|p| p.split('}').next()) {
@@ -644,24 +664,32 @@ impl Desk {
             let (t, text) = self.pick("chat any", c, &vars);
             let body = words(t, &text);
             let tip = self.pick("tip chat", c, &vars).1;
-            return Card { moment: m.clone(), call, open: String::new(), body, marks: Vec::new(), tip };
+            let say = Say { open: String::new(), body: fill(t.trim_start_matches('~'), &ours).unwrap_or_default().replace('*', "") };
+            return Card { moment: m.clone(), call, open: String::new(), body, marks: Vec::new(), tip, say };
         }
-        let open = self.pick(if call == Call::Order || c.lead { "open all" } else { "open lead" }, c, &vars).1;
+        let (o, open) = self.pick(if call == Call::Order || c.lead { "open all" } else { "open lead" }, c, &vars);
         let (t, fact) = self.pick(&format!("fact {}", m.id), c, &vars);
         let fact = words(t, &fact);
-        let end = match call {
-            Call::Support => self.pick(&format!("ask {}", k.ask), c, &vars).1,
-            Call::Order => self.pick(&format!("order {}", k.order), c, &vars).1,
-            _ => self.pick(&format!("close {}", if k.mood == "hurt" { "trouble" } else { k.mood }), c, &vars).1,
+        let section = match call {
+            Call::Support => format!("ask {}", k.ask),
+            Call::Order => format!("order {}", k.order),
+            _ => format!("close {}", match k.mood { "hurt" => "trouble", "chat" => "calm", m => m }),
         };
+        let (e, end) = self.pick(&section, c, &vars);
+        // The same request where it has nothing of the game in it, else another one.
+        let request = fill(e, &ours).unwrap_or_else(|| self.pick(&section, c, &ours).1);
+        // With nothing wrong, a request needs no story in front.
+        let how = if call == Call::Order || call == Call::Support && matches!(k.mood, "calm" | "win" | "chat") { String::new() } else { self.pick(&format!("send {}", if k.mood == "chat" { "calm" } else { k.mood }), c, &ours).1 };
         let tip = self.pick(&format!("tip {}", k.mood), c, &vars).1;
+        let saying = self.saying(k.mood, c);
+        let say = Say { open: fill(o, &ours).unwrap_or_default(), body: [saying.as_deref().filter(|_| call != Call::Order).unwrap_or(&how), &request].iter().filter(|t| !t.is_empty()).map(|t| t.trim_start_matches('~').replace('*', "")).collect::<Vec<_>>().join(" ") };
         // A report ends with the character's own words; before a request or an order they come first.
-        let body = match self.saying(k.mood, c) {
+        let body = match saying {
             Some(s) if call == Call::Report => format!("{fact} {s}"),
             Some(s) => format!("{s} {fact} {end}"),
             None => format!("{fact} {end}"),
         };
-        Card { moment: m.clone(), call, open, body, marks, tip }
+        Card { moment: m.clone(), call, open, body, marks, tip, say }
     }
 
     /// A card for what just happened, unless one was shown a moment ago. A more serious one may come sooner.
@@ -704,6 +732,17 @@ impl Desk {
         v
     }
 
+    /// The card that the player wants to send, once: what it is, and the words that may go out.
+    pub fn send(&mut self, now: i64) -> Result<Card, String> {
+        let (c, t) = self.now.as_ref().ok_or("There is no card to send. Say report card first.")?;
+        if now - t > RECENT_MS {
+            return Err("That card is too old to send. Say report card for a new one.".into());
+        }
+        let out = c.clone();
+        self.close();
+        Ok(out)
+    }
+
     /// Changes with every card shown or closed.
     pub fn turn(&self) -> u64 {
         self.seq
@@ -735,7 +774,12 @@ impl Card {
             .filter(|x| *x != self.call && self.call != Call::Chat)
             .map(|x| json!({ "call": x.id(), "name": x.name(), "say": format!("{} card", x.id()) }))
             .collect();
-        json!({ "id": id, "call": self.call.id(), "name": self.call.name(), "who": c.name(), "why": self.moment.why(), "line": self.line(), "marks": self.marks, "tip": self.tip, "others": others, "ms": c.stay * 1000 })
+        json!({ "id": id, "call": self.call.id(), "name": self.call.name(), "who": c.name(), "why": self.moment.why(), "line": self.line(), "marks": self.marks, "tip": self.tip, "say": self.say.text(), "others": others, "ms": c.stay * 1000 })
+    }
+
+    /// What it is, what it asks for, and the words that may go out.
+    pub fn goes_out(&self) -> (Call, &'static str, Say) {
+        (self.call, kind_of(self.moment.id).ask, self.say.clone())
     }
 
     pub fn line(&self) -> String {
@@ -887,6 +931,36 @@ mod tests {
 
     fn talon(character: &str) -> Settings {
         Settings { on: true, callsign: "Talon two".into(), reports_to: "Talon lead".into(), group: "Talon".into(), character: character.into(), ..Default::default() }
+    }
+
+    #[test]
+    fn what_goes_out_has_nothing_of_the_game_in_it() {
+        let vars = || -> Vars { [("hull", "71 percent"), ("hull#", "71"), ("shield", "8 percent"), ("shield#", "8"), ("fuel", "9 percent"), ("fuel#", "9"), ("qfuel", "9 percent"), ("qfuel#", "9"), ("health", "22 percent"), ("health#", "22"), ("oxygen", "7 percent"), ("oxygen#", "7"), ("place", "Yela"), ("dest", "Crusader"), ("ship", "Cutlass Black"), ("side", "rear"), ("Side", "Rear"), ("tail", "on my tail"), ("good", "all systems good"), ("done", "3")].into_iter().map(|(k, v)| (k, v.to_owned())).collect() };
+        for who in CHARACTERS.iter().map(|c| c.0).chain([OWN]) {
+            for name in ["Talon two", ""] {
+                let c = Settings { callsign: name.into(), ..talon(who) };
+                let mut d = Desk::default();
+                for k in KINDS {
+                    for call in [Call::Report, Call::Support, Call::Order, Call::Chat] {
+                        for _ in 0..3 {
+                            let card = d.write(&Moment { id: k.id, vars: vars() }, call, &c);
+                            let t = card.say.text();
+                            assert!(t.split(' ').count() > 3 && !t.contains(['{', '*', '~']) && !t.contains("  "), "{} {t}", k.id);
+                            assert!(!t.contains(|x: char| x.is_ascii_digit()) && !["percent", "Yela", "Crusader", "Cutlass", "rear", "tail", "hull", "shield", "all systems"].iter().any(|w| t.contains(w)), "{} {t}", k.id);
+                        }
+                    }
+                }
+            }
+        }
+        // A card goes out once, and not when it is old.
+        let (c, mut d) = (talon("soldier"), Desk::default());
+        assert!(d.send(0).is_err());
+        let card = d.write(&Moment { id: "shield_gone", vars: vars() }, Call::Support, &c);
+        d.show(card.clone(), &c, 0);
+        assert_eq!(d.send(5_000).unwrap().goes_out(), (Call::Support, "cover", card.say.clone()));
+        assert!(d.send(6_000).is_err());
+        d.show(card, &c, 0);
+        assert!(d.send(RECENT_MS + 1).is_err());
     }
 
     #[test]

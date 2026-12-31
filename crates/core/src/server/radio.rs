@@ -197,6 +197,14 @@ impl Radio {
         self.sounds.lock().unwrap().pop_front()
     }
 
+    pub(super) fn callsign(&self) -> String {
+        self.set.lock().unwrap().callsign.clone()
+    }
+
+    pub(super) fn card_key(&self) -> String {
+        self.set.lock().unwrap().card_key.clone()
+    }
+
     pub(super) async fn stop(&self) {
         if let Some(b) = self.bot.lock().await.take() {
             b.leave().await;
@@ -206,7 +214,7 @@ impl Radio {
 
 fn save(app: &App, s: Settings) -> Result<(), String> {
     let s = s.cleaned()?;
-    let keys: Vec<(&str, &str)> = s.calls.iter().map(|c| (c.name.as_str(), c.key.as_str())).chain([("Your own voice", s.talk_key.as_str()), ("In ship / on foot", s.places.key.as_str()), ("On my way", s.hails.coming.as_str()), ("Hold on", s.hails.hold.as_str()), ("Can't come", s.hails.no.as_str()), ("Direct call", s.hails.direct.as_str()), ("Count a kill", s.kill_key.as_str()), ("Landing request", s.landing.key.as_str())]).filter(|k| !k.1.is_empty()).collect();
+    let keys: Vec<(&str, &str)> = s.calls.iter().map(|c| (c.name.as_str(), c.key.as_str())).chain([("Your own voice", s.talk_key.as_str()), ("In ship / on foot", s.places.key.as_str()), ("On my way", s.hails.coming.as_str()), ("Hold on", s.hails.hold.as_str()), ("Can't come", s.hails.no.as_str()), ("Direct call", s.hails.direct.as_str()), ("Count a kill", s.kill_key.as_str()), ("Landing request", s.landing.key.as_str()), ("Send the roleplay card", s.card_key.as_str())]).filter(|k| !k.1.is_empty()).collect();
     for (i, (_, key)) in keys.iter().enumerate() {
         if !marks::usable(key) {
             return Err(format!("{key} would get in the way of typing or flying. Use an F key, a number pad key, or one with Ctrl, Alt or Shift."));
@@ -250,7 +258,7 @@ pub(super) fn speaks(app: &App) -> bool {
 /// The squad's own use of a key, for the pages where other keys are set.
 pub(super) fn uses(app: &App, key: &str) -> Option<String> {
     let s = app.radio.settings();
-    let own = [("your own voice", s.talk_key.as_str()), ("in ship or on foot", &s.places.key), ("“On my way”", &s.hails.coming), ("“Hold on”", &s.hails.hold), ("“Can't come”", &s.hails.no), ("direct calls", &s.hails.direct), ("counting a kill", &s.kill_key), ("the landing request", &s.landing.key)];
+    let own = [("your own voice", s.talk_key.as_str()), ("in ship or on foot", &s.places.key), ("“On my way”", &s.hails.coming), ("“Hold on”", &s.hails.hold), ("“Can't come”", &s.hails.no), ("direct calls", &s.hails.direct), ("counting a kill", &s.kill_key), ("the landing request", &s.landing.key), ("sending the roleplay card", &s.card_key)];
     own.into_iter().map(|(n, k)| (n.to_owned(), k)).chain(s.calls.iter().map(|c| (format!("the squad call “{}”", c.name), c.key.as_str()))).filter(|(_, k)| !k.is_empty() && marks::clash(k, key)).map(|x| x.0).collect::<Vec<_>>().into_iter().next()
 }
 
@@ -672,18 +680,35 @@ pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
     if app.radio.settings().calls.iter().any(|c| c.id == id && c.counts()) {
         killed(app, false);
     }
-    {
-        let mut p = app.radio.pressed.lock().unwrap();
-        if p.is_some_and(|t| t.elapsed() < GAP) {
-            return Err("One call at a time.".into());
-        }
-        *p = Some(std::time::Instant::now());
-    }
+    may_press(app)?;
     let s = app.radio.settings();
-    let (call, mut out) = next(app, &s, id)?;
-    let text = out.text.clone();
+    let (call, out) = next(app, &s, id)?;
     // Asking for support, or answering: the station answers as always, and then passes that on.
     let line = app.radio.last.lock().unwrap().get(&id.to_string()).map(|l| crate::expressive::strip(l)).unwrap_or_default();
+    go(app, &s, call, out, line).await
+}
+
+/// Not two at once.
+pub(super) fn may_press(app: &App) -> Result<(), String> {
+    let mut p = app.radio.pressed.lock().unwrap();
+    if p.is_some_and(|t| t.elapsed() < GAP) {
+        return Err("One call at a time.".into());
+    }
+    *p = Some(std::time::Instant::now());
+    Ok(())
+}
+
+/// A roleplay card goes out like any call. `text` already says who calls whom; `line` is the part after that.
+pub(super) async fn say_card(app: &St, kind: &str, text: &str, line: &str) -> Result<String, String> {
+    let s = app.radio.settings();
+    let call = Call { kind: kind.into(), ..Default::default() };
+    let out = s.card(&call, text)?;
+    go(app, &s, call, out, line.to_owned()).await
+}
+
+/// A call goes where the player's calls go. `line`: without who calls whom.
+async fn go(app: &St, s: &Settings, call: Call, mut out: Sent, line: String) -> Result<String, String> {
+    let text = out.text.clone();
     let hail = if s.out == Out::Me && !hails::view(app)["test"].as_bool().unwrap_or(false) { None } else { hails::of_call(app, &call, &line).await };
     out.hail = hail.is_some();
     let mut heard_here = Duration::ZERO;
@@ -711,12 +736,12 @@ pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
         Out::App | Out::Both => {
             let way = inapp::way(app).await?;
             let (sound, rate) = sound_of(app, &out).await?;
-            let r = if matches!(way, inapp::Way::Host { .. }) { answer(app, &s, &call, &s.callsign, hail.is_some()) } else { None };
+            let r = if matches!(way, inapp::Way::Host { .. }) { answer(app, s, &call, &s.callsign, hail.is_some()) } else { None };
             heard_here = seconds(&sound, rate);
             inapp::send(app, way, out, sound, rate, false, None, r).await?;
         }
         Out::Mic => {
-            let r = answer(app, &s, &call, &s.callsign, hail.is_some());
+            let r = answer(app, s, &call, &s.callsign, hail.is_some());
             speak(app, out, Way::Mic, r).await?;
         }
         Out::Squad => {
@@ -734,7 +759,7 @@ pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
                     changed(app);
                 }
                 None => {
-                    let r = answer(app, &s, &call, &s.callsign, hail.is_some());
+                    let r = answer(app, s, &call, &s.callsign, hail.is_some());
                     speak(app, out, Way::Bot, r).await?;
                 }
             }
@@ -944,6 +969,8 @@ pub enum RadioKey {
     Kill,
     /// The player asks to land, or to take off.
     Landing,
+    /// The roleplay card goes out in the player's chosen voice.
+    Card,
 }
 
 impl Running {
@@ -972,6 +999,9 @@ impl Running {
         if !s.landing.key.is_empty() && hit(&s.landing.key) {
             return Some(RadioKey::Landing);
         }
+        if !s.card_key.is_empty() && hit(&s.card_key) {
+            return Some(RadioKey::Card);
+        }
         (!s.places.key.is_empty() && hit(&s.places.key)).then_some(RadioKey::Place)
     }
 
@@ -995,6 +1025,13 @@ impl Running {
     /// The player's key for the landing request: one press, one request.
     pub async fn radio_landing(&self) {
         if let Err(e) = landing::request(&self.app, true).await {
+            self.app.hub.squad(&e);
+        }
+    }
+
+    /// The player's key for the roleplay card that is up.
+    pub async fn radio_card(&self) {
+        if let Err(e) = roleplay::send(&self.app).await {
             self.app.hub.squad(&e);
         }
     }
@@ -2016,6 +2053,38 @@ mod tests {
         assert!(!in_squad(&r.app));
         assert_eq!(send(format!("{base}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await.0, 200);
         assert!(in_squad(&r.app));
+        r.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_roleplay_card_goes_out_without_the_game_in_it() {
+        let (r, base) = app("card").await;
+        let mut s = get_settings(&base).await;
+        s["callsign"] = json!("Viper");
+        s["cardKey"] = json!("F10");
+        assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        assert!(matches!(r.radio_extra_key(|k| k == "F10"), Some(RadioKey::Card)));
+        r.app.hub.settings.write().unwrap().roleplay = crate::roleplay::Settings { on: true, reports_to: "Talon lead".into(), ..Default::default() };
+        assert_eq!(send(format!("{base}/api/roleplay"), json!({ "show": "send" })).await.0, 400, "no card yet");
+        tokio::time::sleep(GAP).await;
+        while r.app.hub.last_frame_value().is_none() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let mut events = r.app.hub.subscribe();
+        assert_eq!(send(format!("{base}/api/roleplay"), json!({ "show": "report" })).await.0, 200);
+        let shown = loop {
+            let e = events.recv().await.unwrap();
+            if e.kind == "roleplay" {
+                break serde_json::from_str::<Value>(&e.data).unwrap();
+            }
+        };
+        let say = shown["say"].as_str().unwrap();
+        assert!(say.starts_with("Talon lead, Viper. ") && shown["key"] == "F10", "{shown}");
+        // Without the voices nothing can be said, but the words are the ones that were shown.
+        let s = r.app.radio.settings();
+        assert_eq!(s.card(&Call::default(), say).unwrap().text, say);
+        let (code, v) = send(format!("{base}/api/roleplay"), json!({ "show": "send" })).await;
+        assert!(code == 200 && v["said"] == say || code == 400 && v["error"].as_str().unwrap().contains("voices"), "{v}");
         r.stop().await;
     }
 

@@ -26,6 +26,15 @@ function marked(line, marks) {
   return out;
 }
 
+/** What the player's chosen voice would say to the others, and how to send it. */
+function send(v) {
+  const p = make("p", "rk-send");
+  const say = make("span", null, `“${v.say}”`);
+  say.prepend(make("em", null, "Your chosen voice: "));
+  p.append(icon("report"), say, make("kbd", null, v.key || "“send card”"));
+  return p;
+}
+
 /** `others`: also name the cards the player can ask for instead. */
 export function roleCard(v, { others = true } = {}) {
   const box = make("div", `rk rk-${v.call}`);
@@ -37,7 +46,7 @@ export function roleCard(v, { others = true } = {}) {
   const card = make("div", "rk-card"), inner = make("div", "rk-in"), top = make("div", "rk-top"), tip = make("p", "rk-tip");
   top.append(icon(v.call), make("span", null, v.name), make("em", null, v.who));
   tip.append(icon("tip"), make("span", null, v.tip));
-  inner.append(top, make("p", "rk-why", v.why), marked(v.line, v.marks), tip);
+  inner.append(top, make("p", "rk-why", v.why), marked(v.line, v.marks), ...(v.say ? [send(v)] : []), tip);
   const time = make("div", "rk-time");
   time.append(make("i"));
   inner.append(time);

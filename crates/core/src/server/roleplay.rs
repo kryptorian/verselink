@@ -12,7 +12,12 @@ const AI_WAIT: Duration = Duration::from_millis(2500);
 static BUSY: AtomicBool = AtomicBool::new(false);
 
 fn settings(app: &App) -> Settings {
-    app.hub.settings.read().unwrap().roleplay.clone()
+    let mut c = app.hub.settings.read().unwrap().roleplay.clone();
+    // One name for calls and cards, unless the cards have their own.
+    if c.callsign.is_empty() {
+        c.callsign = app.radio.callsign();
+    }
+    c
 }
 
 /// Watches the game for moments worth a radio call, while roleplay mode is on.
@@ -65,9 +70,15 @@ async fn show(app: &Arc<App>, card: Card, c: &Settings, asked: bool) {
         if desk.turn() != began {
             return;
         }
-        desk.show(card, c, app.hub.clock())
+        with_key(app, desk.show(card, c, app.hub.clock()))
     };
     app.hub.send("roleplay", &view);
+}
+
+/// The card says which key sends it.
+fn with_key(app: &App, mut v: Value) -> Value {
+    v["key"] = json!(app.radio.card_key());
+    v
 }
 
 pub(super) fn ai_ready(app: &App) -> bool {
@@ -104,6 +115,7 @@ pub(super) async fn ask(app: &Arc<App>, what: Ask) -> Result<(), String> {
             app.hub.send("roleplay", &json!({ "close": true }));
             return Ok(());
         }
+        Ask::Send => return send(app).await.map(|_| ()),
         Ask::Another => None,
         Ask::Card(call) => Some(call),
     };
@@ -111,6 +123,32 @@ pub(super) async fn ask(app: &Arc<App>, what: Ask) -> Result<(), String> {
     let card = app.roleplay.lock().unwrap().asked(call, &c, frame.as_ref(), app.hub.clock())?;
     show(app, card, &c, true).await;
     Ok(())
+}
+
+/// Says the card that is up to the others, in the player's chosen voice. Only ever after a press, a click or "send card".
+pub(super) async fn send(app: &Arc<App>) -> Result<String, String> {
+    if !settings(app).on {
+        return Err("Roleplay mode is off. Switch it on on the Squad page, under My character.".into());
+    }
+    radio::may_press(app)?;
+    let card = app.roleplay.lock().unwrap().send(app.hub.clock())?;
+    let (call, ask, say) = card.goes_out();
+    app.hub.send("roleplay", &json!({ "close": true }));
+    let kind = match call {
+        Call::Support if ask == "medic" => "medic",
+        Call::Support => "support",
+        Call::Order => "regroup",
+        Call::Chat => "smalltalk",
+        Call::Report => "",
+    };
+    let turn = app.roleplay.lock().unwrap().turn();
+    let r = radio::say_card(app, kind, &say.text(), &say.body).await;
+    // It didn't go out: the card is back for another try, unless a new one came.
+    if r.is_err() && app.roleplay.lock().unwrap().turn() == turn {
+        let v = app.roleplay.lock().unwrap().show(card, &settings(app), app.hub.clock());
+        app.hub.send("roleplay", &with_key(app, v));
+    }
+    r
 }
 
 static WRITING: AtomicBool = AtomicBool::new(false);
@@ -162,7 +200,7 @@ pub(super) async fn info(State(app): State<St>) -> Json<Value> {
     let characters: Vec<Value> = crate::roleplay::CHARACTERS.iter().map(|(id, name, _)| json!({ "id": id, "name": name })).collect();
     let own = app.roleplay.lock().unwrap().own.clone();
     let sayings: Vec<&String> = own.sayings.values().flatten().filter(|_| c.made_up() == Some(own.about.as_str())).collect();
-    Json(json!({ "on": c.on, "characters": characters, "samples": crate::roleplay::samples(&c, &own), "ai": ai_ready(&app), "sayings": sayings, "writing": WRITING.load(Ordering::SeqCst) }))
+    Json(json!({ "on": c.on, "characters": characters, "samples": crate::roleplay::samples(&c, &own).into_iter().map(|v| with_key(&app, v)).collect::<Vec<_>>(), "ai": ai_ready(&app), "sayings": sayings, "writing": WRITING.load(Ordering::SeqCst) }))
 }
 
 /// The page's buttons: a card of a kind, another line, close, or an example in the overlay.
@@ -177,7 +215,7 @@ pub(super) async fn act(State(app): State<St>, headers: HeaderMap, body: Bytes) 
     let what = match b["show"].as_str().unwrap_or("") {
         "example" => {
             let own = app.roleplay.lock().unwrap().own.clone();
-            app.hub.send("roleplay", &crate::roleplay::samples(&settings(&app), &own)[0]);
+            app.hub.send("roleplay", &with_key(&app, crate::roleplay::samples(&settings(&app), &own)[0].clone()));
             return Json(json!({ "ok": true })).into_response();
         }
         "write" => return Json(json!({ "ok": describe(&app, true) })).into_response(),
@@ -190,6 +228,10 @@ pub(super) async fn act(State(app): State<St>, headers: HeaderMap, body: Bytes) 
             keep(&app, own);
             return Json(json!({ "ok": true })).into_response();
         }
+        "send" => return match send(&app).await {
+            Ok(said) => Json(json!({ "said": said })).into_response(),
+            Err(e) => error(StatusCode::BAD_REQUEST, e),
+        },
         "another" => Ask::Another,
         "close" => Ask::Close,
         t => match Call::parse(t) {

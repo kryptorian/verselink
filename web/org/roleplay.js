@@ -1,5 +1,6 @@
 // Roleplay cards: who the player is on the radio, their character, and when cards come up.
 import { roleCard } from "/rolecard.js";
+import { v as radio, onRender, keyButton, setKey } from "./radio.js";
 
 export function setupRoleplay({ api, save, settings, onCard }) {
   const $ = (id) => document.getElementById(id);
@@ -50,6 +51,8 @@ export function setupRoleplay({ api, save, settings, onCard }) {
       b.onclick = () => api("/api/roleplay", { show: "drop", text: t }).then(load).catch((e) => note(e.message));
       return b;
     }));
+    $("rp-send").disabled = !s.on || !live;
+    $("rp-send-no").textContent = !s.on ? "Switch on Roleplay mode first." : live ? "" : "You can send a card once one is up. Try “Report card” below.";
     if (!live) { $("rp-what").textContent = "Example"; draw(info.samples[turn % info.samples.length]); }
   }
 
@@ -60,7 +63,10 @@ export function setupRoleplay({ api, save, settings, onCard }) {
   for (const b of document.querySelectorAll(".rp-ask button")) b.onclick = () => api("/api/roleplay", { show: b.dataset.show }).then(() => note()).catch((e) => note(e.message));
   $("rp-write").onclick = () => api("/api/roleplay", { show: "write" }).then(load).catch((e) => note(e.message));
   // The AI is done with the sayings; if the description changed meanwhile, it starts again.
-  onCard((v) => { if (v.own) { load().then(() => { if (now().character === "own" && now().own && info.ai && !info.sayings.length && !info.writing) api("/api/roleplay", { show: "write" }).then(load).catch(() => {}); }).catch(() => {}); return; } if (!v.line || v.demo) return; live = true; $("rp-what").textContent = "Last card"; draw(v); });
+  onCard((v) => { if (v.close) { live = false; render(); return; } if (v.own) { load().then(() => { if (now().character === "own" && now().own && info.ai && !info.sayings.length && !info.writing) api("/api/roleplay", { show: "write" }).then(load).catch(() => {}); }).catch(() => {}); return; } if (!v.line || v.demo) return; live = true; $("rp-what").textContent = "Last card"; draw(v); render(); });
+  $("rp-send").onclick = () => api("/api/roleplay", { show: "send" }).then((x) => { note(`Said: ${x.said}`); }).catch((e) => note(e.message));
+  $("rp-key").onclick = () => setKey("card");
+  onRender(() => keyButton($("rp-key"), "card", radio.settings.cardKey, "sending the roleplay card"));
 
   // The desktop app can put the overlay over the game from here.
   async function over() {

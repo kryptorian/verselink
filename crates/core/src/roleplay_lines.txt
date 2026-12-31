@@ -541,3 +541,65 @@ H Slow talk for a slow road.
 H Yawn first if you like.
 E Dreamy, half to yourself.
 E Look out of the window while you talk.
+
+# What goes out when the player lets their chosen voice say a card, before the request. Nothing in
+# these lines may come from the game: no numbers, no part of the ship, no place, no name of a ship.
+@send fight
+S It's getting rough out here.
+S Situation is hot on my side.
+M It's getting a bit lively over here.
+M Well, this isn't going to plan.
+R It's getting difficult out here.
+R I have my hands full right now.
+H This day just got worse.
+H I'm not paid enough for this.
+E This got wilder than I expected.
+E Things are getting lively out here.
+
+@send trouble
+S I have a problem on my side.
+S Not everything is going to plan here.
+M Small hiccup on my side. Nothing dramatic. Probably.
+M So, about my careful planning.
+R I've run into a little trouble.
+R I may need a hand over here.
+H Of course something had to go wrong.
+H I've got a problem, as usual.
+E I've hit a snag out here.
+E Something isn't quite right here.
+
+@send calm
+S All quiet on my side.
+S Nothing to worry about here.
+M All smooth on my end. Suspicious, isn't it?
+M Everything's lovely over here.
+R All is well over here.
+R Everything is fine with me.
+H No complaints for once.
+H All good over here.
+E All is calm out here.
+E Everything's fine, and the view is lovely.
+
+@send win
+S Task complete.
+S That's done.
+M And that's how it's done.
+M Job done, no questions asked.
+R That's done, and nobody got left behind.
+R We did it. Well done.
+H That's another one finished.
+H Job's done. Finally.
+E That's one more done.
+E We made it to the end of this one.
+
+@send hurt
+S I'm in a bad way.
+S I need help over here.
+M I've had better days.
+M I'm not at my prettiest right now.
+R I'm the one who needs help this time.
+R I'm not doing so well.
+H I'm not doing great here.
+H This is really not my day.
+E I'm not well, I'm afraid.
+E This trip took a bad turn for me.
