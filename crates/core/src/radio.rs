@@ -151,6 +151,8 @@ pub struct Call {
     pub key: String,
     /// Not among the quick calls on the Squad page and the overlay.
     pub hidden: bool,
+    /// Each press also counts a kill of the player's (kills.rs). Not chosen: only "Target down" does.
+    pub kill: Option<bool>,
     /// A ready-made call, or "" for one of the player's own.
     pub kind: String,
     pub words: Words,
@@ -164,6 +166,12 @@ pub struct Call {
     pub ai_replies: Vec<String>,
     /// How the AI wants its lines said, by the line.
     pub styles: std::collections::BTreeMap<String, Style>,
+}
+
+impl Call {
+    pub fn counts(&self) -> bool {
+        self.kill.unwrap_or(self.kind == "down")
+    }
 }
 
 /// The player's microphone and their calls, together into a virtual cable.
@@ -292,6 +300,8 @@ pub struct Settings {
     pub places: Places,
     /// Held down: the player's own voice goes out instead of a line.
     pub talk_key: String,
+    /// Counts a kill (kills.rs). Nobody else hears of it.
+    pub kill_key: String,
     pub hails: Hails,
     /// The player's name in Discord where it isn't their callsign: so that the station knows whose voice it is.
     pub discord_name: String,
@@ -325,6 +335,7 @@ impl Default for Settings {
             voicing: Voicing::default(),
             places: Places::default(),
             talk_key: String::new(),
+            kill_key: String::new(),
             hails: Hails::default(),
             discord_name: String::new(),
             look: Look::default(),

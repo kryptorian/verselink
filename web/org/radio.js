@@ -235,8 +235,11 @@ export const SPECIAL = {
   no: ["Can't come", (s) => [s.hails, "no"]],
   direct: ["Direct call", (s) => [s.hails, "direct"]],
   talk: ["Hold to talk", (s) => [s, "talkKey"]],
+  kill: ["Count a kill", (s) => [s, "killKey"]],
   place: ["In ship or on foot", (s) => [s.places, "key"]],
 };
+/** A press of this call also counts a kill of the player's. As in radio.rs: "Target down" does unless they switched it off. */
+export const countsKill = (c) => c.kill ?? c.kind === "down";
 /** Which key belongs to what: "F5" -> [id, name]. */
 export function taken(s = v.settings) {
   const out = new Map();
@@ -279,7 +282,7 @@ addEventListener("keydown", (e) => {
   const k = combo(e);
   if (k) done(k);
 }, true);
-const setKey = (id) => waitFor(waiting === id ? null : id);
+export const setKey = (id) => waitFor(waiting === id ? null : id);
 
 const WORDS = { ready: "Ready-made lines", own: "My own lines", ai: "Written by the AI" };
 // The words of a call, or of the station's answer to it (f: the names of its three fields).
@@ -345,7 +348,7 @@ function renderMic() {
 const FX = ["clicks", "weak", "helmet", "background", "vents", "thrust", "beeps", "creaks", "crew", "alarm"];
 const FX_KINDS = ["engine", "alarm_kind"];
 const placeNow = (s) => s.places.on_foot ? s.places.foot : s.places.ship;
-function keyButton(b, id, key, what) {
+export function keyButton(b, id, key, what) {
   b.textContent = waiting === id ? "Press a key" : key || "Set key";
   b.classList.toggle("wait", waiting === id);
   b.title = "Esc cancels, Backspace takes the key away";

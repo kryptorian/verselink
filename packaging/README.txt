@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.238
+  Your kill counter moved from the Copilot page to the Squad page: a tab of its own, Kills, and a small counter on Talk.
+  Say it: "I got a kill", "got two kills" or one of your own words. It listens during a contract, and now in a squad session too.
+  Press it: give kills a key of their own, or let a call count one with the same press. "Target down" does from the start.
+  Saying it and pressing it within a few seconds counts once. Only you see the number.
+
 New in 0.4.237
   Black box replay: "Trim and save". Drag the two orange grips on the timeline, or set the start and end at the playhead
   (keys I and O) and move them by a tenth of a second. Play only that piece, then save it as a video.

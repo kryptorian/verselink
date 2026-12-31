@@ -90,6 +90,8 @@ pub(super) struct Radio {
     asked: asked::Asked,
     /// What the player says goes to the station alone, until they change it or close the app.
     only: AtomicBool,
+    /// A squad session is open (in_squad).
+    in_squad: AtomicBool,
     /// The talk button on the page is held down.
     mouth: AtomicBool,
     testrun: testrun::Test,
@@ -146,6 +148,7 @@ impl Radio {
             hails: Default::default(),
             asked: Default::default(),
             only: Default::default(),
+            in_squad: Default::default(),
             mouth: Default::default(),
             testrun: Default::default(),
             private: Default::default(),
@@ -199,7 +202,7 @@ impl Radio {
 
 fn save(app: &App, s: Settings) -> Result<(), String> {
     let s = s.cleaned()?;
-    let keys: Vec<(&str, &str)> = s.calls.iter().map(|c| (c.name.as_str(), c.key.as_str())).chain([("Your own voice", s.talk_key.as_str()), ("In ship / on foot", s.places.key.as_str()), ("On my way", s.hails.coming.as_str()), ("Hold on", s.hails.hold.as_str()), ("Can't come", s.hails.no.as_str()), ("Direct call", s.hails.direct.as_str())]).filter(|k| !k.1.is_empty()).collect();
+    let keys: Vec<(&str, &str)> = s.calls.iter().map(|c| (c.name.as_str(), c.key.as_str())).chain([("Your own voice", s.talk_key.as_str()), ("In ship / on foot", s.places.key.as_str()), ("On my way", s.hails.coming.as_str()), ("Hold on", s.hails.hold.as_str()), ("Can't come", s.hails.no.as_str()), ("Direct call", s.hails.direct.as_str()), ("Count a kill", s.kill_key.as_str())]).filter(|k| !k.1.is_empty()).collect();
     for (i, (_, key)) in keys.iter().enumerate() {
         if !marks::usable(key) {
             return Err(format!("{key} would get in the way of typing or flying. Use an F key, a number pad key, or one with Ctrl, Alt or Shift."));
@@ -217,10 +220,33 @@ fn save(app: &App, s: Settings) -> Result<(), String> {
     Ok(())
 }
 
+/// A key was pressed for a kill of the player's. `alone`: it does nothing else, so the player hears that it counted.
+fn killed(app: &St, alone: bool) {
+    let s = app.hub.settings.read().unwrap().clone();
+    let lim = &s.alerts.limits;
+    let k = app.hub.kills.lock().unwrap().pressed(app.hub.clock(), lim.ms("kill_gap"), lim.ms("kill_chain"));
+    if let crate::kills::Heard::Kill { n, row, total } = k {
+        if alone { cheer(app, &s, n, row, total) } else { drop(app.hub.killed(row)) }
+    }
+}
+
+/// A squad session is open, hosted or joined. While somebody works on it, the last answer counts.
+pub(super) fn in_squad(app: &App) -> bool {
+    if let Ok(s) = app.squad.try_lock() {
+        app.radio.in_squad.store(!matches!(*s, Squad::None), Ordering::SeqCst);
+    }
+    app.radio.in_squad.load(Ordering::SeqCst)
+}
+
+/// The station can tell this player something in its own voice.
+pub(super) fn speaks(app: &App) -> bool {
+    voices(app)
+}
+
 /// The squad's own use of a key, for the pages where other keys are set.
 pub(super) fn uses(app: &App, key: &str) -> Option<String> {
     let s = app.radio.settings();
-    let own = [("your own voice", s.talk_key.as_str()), ("in ship or on foot", &s.places.key), ("“On my way”", &s.hails.coming), ("“Hold on”", &s.hails.hold), ("“Can't come”", &s.hails.no), ("direct calls", &s.hails.direct)];
+    let own = [("your own voice", s.talk_key.as_str()), ("in ship or on foot", &s.places.key), ("“On my way”", &s.hails.coming), ("“Hold on”", &s.hails.hold), ("“Can't come”", &s.hails.no), ("direct calls", &s.hails.direct), ("counting a kill", &s.kill_key)];
     own.into_iter().map(|(n, k)| (n.to_owned(), k)).chain(s.calls.iter().map(|c| (format!("the squad call “{}”", c.name), c.key.as_str()))).filter(|(_, k)| !k.is_empty() && marks::clash(k, key)).map(|x| x.0).collect::<Vec<_>>().into_iter().next()
 }
 
@@ -377,6 +403,10 @@ fn face(app: &App, c: &Sent, station: bool, sound: &[f32], rate: u32, after: Dur
 #[allow(clippy::too_many_arguments)]
 fn face_via(app: &App, c: &Sent, station: bool, sound: &[f32], rate: u32, after: Duration, aloud: bool, via: Option<&str>) -> Value {
     const STEP: usize = 40;
+    // Loudspeakers may bring it back into the microphone that listens for kills.
+    if !c.text.is_empty() {
+        app.hub.kills.lock().unwrap().speaking(&c.text, app.hub.clock() + after.as_millis() as i64, seconds(sound, rate).as_millis() as i64);
+    }
     let win = (rate as usize * STEP / 1000).max(1);
     let loud: Vec<f32> = sound.chunks(win).map(|c| (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32).sqrt()).collect();
     // The mouth follows the words, not the hum behind them.
@@ -634,6 +664,10 @@ async fn hear(app: &St, id: u32) -> Result<Vec<u8>, String> {
 
 /// The player pressed a call's key or button: exactly one line, said once.
 pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
+    // Counted even if the call can't go out now: two quick presses are two kills.
+    if app.radio.settings().calls.iter().any(|c| c.id == id && c.counts()) {
+        killed(app, false);
+    }
     {
         let mut p = app.radio.pressed.lock().unwrap();
         if p.is_some_and(|t| t.elapsed() < GAP) {
@@ -900,6 +934,8 @@ pub enum RadioKey {
     Hail(crate::hail::Reply),
     /// Accept, start or end a direct call with a squadmate.
     Direct,
+    /// The player got a kill.
+    Kill,
 }
 
 impl Running {
@@ -921,6 +957,9 @@ impl Running {
         }
         if !s.hails.direct.is_empty() && hit(&s.hails.direct) {
             return Some(RadioKey::Direct);
+        }
+        if !s.kill_key.is_empty() && hit(&s.kill_key) {
+            return Some(RadioKey::Kill);
         }
         (!s.places.key.is_empty() && hit(&s.places.key)).then_some(RadioKey::Place)
     }
@@ -947,6 +986,11 @@ impl Running {
         if let Err(e) = private::direct(&self.app).await {
             self.app.hub.squad(&e);
         }
+    }
+
+    /// The player's key for a kill.
+    pub fn radio_kill(&self) {
+        killed(&self.app, true);
     }
 
     /// The player's effects are now the other set. Only the player hears that.
@@ -1916,6 +1960,43 @@ mod tests {
         s["calls"][0]["key"] = json!("F7");
         assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
         assert!(uses(&r.app, "F7").unwrap().contains("squad call") && uses(&r.app, "F9").is_none());
+        r.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_key_counts_a_kill() {
+        let (r, base) = app("kills").await;
+        let mut s = get_settings(&base).await;
+        s["killKey"] = json!("F7");
+        s["calls"].as_array_mut().unwrap().push(json!({ "id": 40, "kind": "down", "key": "F10" }));
+        assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        assert!(uses(&r.app, "F7").unwrap().contains("counting a kill"));
+        let total = || kills_view(&r.app)["total"].as_u64().unwrap();
+        assert!(matches!(r.radio_extra_key(|k| k == "F7"), Some(RadioKey::Kill)));
+        r.radio_kill();
+        r.radio_kill();
+        assert_eq!(total(), 2, "two quick presses are two kills");
+        let id = r.app.radio.key(wall_ms(), |k| k == "F10").unwrap();
+        r.radio_pressed(id).await;
+        assert_eq!(total(), 3, "Target down counts too");
+        let other = r.app.radio.settings().calls[0].id;
+        r.radio_pressed(other).await;
+        assert_eq!(total(), 3);
+        let mut s = get_settings(&base).await;
+        s["calls"].as_array_mut().unwrap().last_mut().unwrap()["kill"] = json!(false);
+        assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        r.radio_pressed(id).await;
+        assert_eq!(total(), 3, "switched off");
+        // Told aloud, only while the player wants that.
+        r.overheard("I got a kill", 800).await;
+        assert_eq!(total(), 3);
+        r.app.hub.settings.write().unwrap().alerts.kill_words = true;
+        tokio::time::sleep(Duration::from_millis(3_100)).await;
+        r.overheard("I got two kills", 800).await;
+        assert_eq!(total(), 5);
+        assert!(!in_squad(&r.app));
+        assert_eq!(send(format!("{base}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await.0, 200);
+        assert!(in_squad(&r.app));
         r.stop().await;
     }
 

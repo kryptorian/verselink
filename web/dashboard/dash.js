@@ -1622,7 +1622,7 @@ let board = null; // the Controls panel's buttons
 let maxRem = 0;
 let lastDest = "";
 let contract = null;
-/** Kills the player called out (Copilot page, Kill words): only while that is on, or something was counted. */
+/** Kills the player called out (Squad page, Kills): only while that is on, or something was counted. */
 function showCalled(v) {
   const el = $("d-called");
   if (!el) return;

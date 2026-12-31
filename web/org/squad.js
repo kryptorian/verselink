@@ -2,10 +2,11 @@
 import "./org.js";
 import { $, v, onRender, es, say } from "./radio.js";
 import { setupRoleplay } from "./roleplay.js";
+import { setupKills } from "./kills.js";
 import { showTalk } from "./talk.js";
 import { showCalls } from "./calls.js";
 
-const TABS = ["talk", "calls", "me", "setup"], shown = { talk: showTalk, calls: showCalls };
+const TABS = ["talk", "calls", "kills", "me", "setup"], shown = { talk: showTalk, calls: showCalls };
 /** Old addresses, and the parts inside of these. */
 const PARTS = { hails: "setup", inapp: "setup", station: "setup", bot: "setup", mic: "setup", picture: "me", effects: "me", engine: "me", roleplay: "me" };
 function go() {
@@ -33,6 +34,7 @@ const same = (a, b) => ["callsign", "character", "own"].every((k) => (a[k] ?? ""
 const other = () => { const r = hub.roleplay; return !same(r, mine()) && !!(r.callsign || r.character !== "soldier"); };
 async function cards() {
   hub = (await post("/api/copilot")).settings;
+  setupKills({ api: post, save: saveKills, settings: () => hub });
   drawCards = setupRoleplay({ api: post, save: async (p) => { await saveHub(p); $("rp-same").disabled = !other(); }, settings: () => hub, onCard: (f) => { onCard = f; } });
   es.addEventListener("roleplay", (e) => onCard?.(JSON.parse(e.data)));
   was = mine();
@@ -40,6 +42,8 @@ async function cards() {
   $("rp-same").disabled = !other();
   $("rp-same").onclick = async () => { try { await saveHub({ roleplay: { ...hub.roleplay, ...mine() } }); location.reload(); } catch (e) { $("rp-msg").textContent = e.message; } };
 }
+/** One alert is changed on its own: the others stay as they were saved last. */
+const saveKills = async (patch) => { const now = (await post("/api/copilot")).settings; await saveHub(patch.alerts ? { ...patch, alerts: { ...now.alerts, ...patch.alerts } } : patch); };
 let started = false;
 onRender(() => {
   if (!started) { started = true; cards().catch((e) => { $("rp-msg").textContent = e.message; }); return; }

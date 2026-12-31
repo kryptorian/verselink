@@ -1,6 +1,6 @@
-//! Kills the player calls out. The game doesn't tell apps about kills, so while a contract is tracked the copilot
-//! listens for the player's own words ("splash one") and counts them. Anything else it hears is dropped without a
-//! word. Off until the player switches it on; the sound is looked at on this PC and never kept.
+//! Kills the player calls out. The game doesn't tell apps about kills, so while a contract is tracked
+//! or a squad session is open, the app listens for the player's own words ("splash one") and counts them. Anything else it hears is dropped without a
+//! word. A key counts too. Off until the player switches it on; the sound is looked at on this PC and never kept.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -48,6 +48,39 @@ pub fn called<'a>(said: &str, words: &'a [String]) -> Option<&'a str> {
     words.iter().map(String::as_str).find(|w| says(&t, w))
 }
 
+/// "I got a kill", "got two kills": how many the player says they got. Understood whatever is on their list.
+fn told(text: &str) -> u32 {
+    const GOT: &[&str] = &["got", "scored", "have", "made", "thats", "get"];
+    const NOT: &[&str] = &["he", "she", "they", "you", "who", "we", "not", "no", "never", "didnt", "dont", "almost", "nearly", "havent", "if", "until", "need", "want", "to", "can", "cant", "could", "couldnt", "will", "gotta"];
+    const LEFT: &[&str] = &["left", "more", "to", "assist", "assists", "shot", "count"];
+    let n = |w: &str| match w {
+        "a" | "one" | "another" | "my" | "the" => 1,
+        "two" | "2" => 2,
+        "three" | "3" => 3,
+        "four" | "4" => 4,
+        "five" | "5" => 5,
+        _ => 0,
+    };
+    let t: Vec<&str> = text.split(' ').collect();
+    for (i, w) in t.iter().enumerate() {
+        if !matches!(*w, "kill" | "kills") || t.get(i + 1).is_some_and(|x| LEFT.contains(x)) {
+            continue;
+        }
+        // "got a kill", "got kills", "got another good kill".
+        let Some(g) = (i.saturating_sub(3)..i).rev().find(|j| GOT.contains(&t[*j])) else { continue };
+        if t[g.saturating_sub(3)..i].iter().any(|x| NOT.contains(x)) {
+            continue;
+        }
+        return t[g + 1..i].iter().map(|x| n(x)).max().filter(|n| *n > 0).unwrap_or(1);
+    }
+    0
+}
+
+/// How many kills these words count for.
+pub fn counted(said: &str, words: &[String]) -> u32 {
+    told(&plain(said)).max(u32::from(called(said, words).is_some()))
+}
+
 pub fn wants_clip(said: &str) -> bool {
     let t = plain(said);
     SAVE.iter().any(|w| says(&t, w))
@@ -82,8 +115,8 @@ pub fn cleaned(words: &[String]) -> Result<Vec<String>, String> {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Heard {
     Nothing,
-    /// A kill: how many in a row, and how many since the app started.
-    Kill { row: u32, total: u32 },
+    /// `n` kills: how many in a row with these, and how many since the app started.
+    Kill { n: u32, row: u32, total: u32 },
     Clip,
 }
 
@@ -96,11 +129,13 @@ pub struct Kills {
     row: u32,
     best: u32,
     last: Option<i64>,
-    /// The copilot's own sentences while they play: from, to, words.
+    /// The last one was told aloud, and not with a key.
+    aloud: bool,
+    /// What the app itself plays, while it does: from, to, words.
     own: VecDeque<(i64, i64, String)>,
     /// The open microphone: "off", "on" or "error", and why.
     mic: (&'static str, String),
-    /// The last words heard: only for the Copilot page, and gone with the next ones.
+    /// The last words heard: only for the Squad page, and gone with the next ones.
     said: Option<(i64, String, bool)>,
     /// When each kill was, by the clock on the wall, and how many in a row: for finding them in the player's videos.
     log: VecDeque<(i64, u32)>,
@@ -165,7 +200,7 @@ impl Kills {
         self.contract.as_ref().map(|c| c.0.clone()).unwrap_or_default()
     }
 
-    /// A sentence of the copilot's starts playing now.
+    /// A sentence that isn't the player's plays now: the copilot's, the station's or a call's.
     pub fn speaking(&mut self, sentence: &str, now: i64, ms: i64) {
         self.own.push_back((now, now + ms, plain(sentence)));
         if self.own.len() > 6 {
@@ -175,17 +210,36 @@ impl Kills {
 
     /// Words from the microphone, said between `from` and `now`.
     pub fn hear(&mut self, said: &str, words: &[String], from: i64, now: i64, gap_ms: i64, chain_ms: i64) -> Heard {
-        let hit = called(said, words);
+        let (hit, n) = (called(said, words), counted(said, words));
         let echo = |p: &str| self.own.iter().any(|(a, b, t)| *a <= now + ECHO_MS && *b >= from - ECHO_MS && says(t, p));
         let r = match hit {
             Some(p) if echo(p) => Heard::Nothing,
-            Some(_) if self.last.is_some_and(|t| now - t < gap_ms) => Heard::Nothing,
-            Some(_) => self.add(now, chain_ms),
+            None if n > 0 && self.own.iter().any(|(a, b, t)| *a <= now + ECHO_MS && *b >= from - ECHO_MS && told(t) > 0) => Heard::Nothing,
+            _ if n > 0 && self.last.is_some_and(|t| now - t < gap_ms) => Heard::Nothing,
+            _ if n > 0 => {
+                let mut r = Heard::Nothing;
+                for _ in 0..n {
+                    r = self.add(now, chain_ms);
+                }
+                self.aloud = true;
+                if let Heard::Kill { n: k, .. } = &mut r {
+                    *k = n;
+                }
+                r
+            }
             None if wants_clip(said) && !SAVE.iter().any(|p| echo(p)) && self.last.is_some_and(|t| now - t < SAVE_MS) => Heard::Clip,
-            None => Heard::Nothing,
+            _ => Heard::Nothing,
         };
         self.said = Some((now, said.trim().chars().take(120).collect(), r != Heard::Nothing));
         r
+    }
+
+    /// A key was pressed for a kill. Not counted again if the player has just said it.
+    pub fn pressed(&mut self, now: i64, gap_ms: i64, chain_ms: i64) -> Heard {
+        if std::mem::take(&mut self.aloud) && self.last.is_some_and(|t| now - t < gap_ms) {
+            return Heard::Nothing;
+        }
+        self.add(now, chain_ms)
     }
 
     /// One more, also from the button.
@@ -193,9 +247,10 @@ impl Kills {
         self.row = if self.last.is_some_and(|t| now - t <= chain_ms) { self.row + 1 } else { 1 };
         self.best = self.best.max(self.row);
         self.last = Some(now);
+        self.aloud = false;
         self.total += 1;
         *self.per.entry(self.key()).or_default() += 1;
-        Heard::Kill { row: self.row, total: self.total }
+        Heard::Kill { n: 1, row: self.row, total: self.total }
     }
 
     /// The last one wasn't one. False: there is none to take back.
@@ -333,6 +388,9 @@ mod tests {
         for yes in ["Splash one!", "splash 1", "Yeah, got him!", "Got 'em.", "Target done.", "Okay enemy down, two left", "Flash one.", "SCRATCH ONE"] {
             assert!(called(yes, &w).is_some(), "{yes}");
         }
+        for (n, t) in [(1, "I got a kill!"), (1, "Got kill."), (1, "I got another good kill"), (2, "I got two kills"), (3, "Yeah I've got 3 kills."), (1, "splash one"), (0, "He got a kill"), (0, "I didn't get a kill"), (0, "We got two kills left"), (0, "I got two kills left"), (0, "You got two kills"), (0, "got to kill him"), (0, "I need to get a kill"), (0, "kill")] {
+            assert_eq!(counted(t, &w), n, "{t}");
+        }
         for no in ["", "You", "Thank you.", "I didn't get him", "Not a good kill", "almost got him", "Target is down there", "I need one good kill", "kill", "gear down", "he got hit", "splash two of them", "Is the enemy downtown?"] {
             assert_eq!(called(no, &w), None, "{no}");
         }
@@ -346,15 +404,15 @@ mod tests {
         assert!(k.absorb(&f("a")) && k.on_contract());
         assert!(!k.absorb(&json!({ "actor": { "state": { "tracked_contract": { "revision": 1 } } } })), "frames without details keep it");
         let say = |k: &mut Kills, t: &str, now: i64| k.hear(t, &w, now - 1000, now, 3_000, 90_000);
-        assert_eq!(say(&mut k, "splash one", 10_000), Heard::Kill { row: 1, total: 1 });
+        assert_eq!(say(&mut k, "splash one", 10_000), Heard::Kill { n: 1, row: 1, total: 1 });
         assert_eq!(say(&mut k, "splash one", 11_000), Heard::Nothing, "said twice for one kill");
         assert_eq!(say(&mut k, "what a mess", 14_000), Heard::Nothing);
-        assert_eq!(say(&mut k, "got him", 60_000), Heard::Kill { row: 2, total: 2 });
+        assert_eq!(say(&mut k, "got him", 60_000), Heard::Kill { n: 1, row: 2, total: 2 });
         assert_eq!(say(&mut k, "clip that", 62_000), Heard::Clip);
         assert_eq!(say(&mut k, "clip that", 600_000), Heard::Nothing, "long after the last kill");
         k.speaking("Splash one! 3 of 5.", 700_000, 2_000);
         assert_eq!(say(&mut k, "Splash one three of five", 702_100), Heard::Nothing, "the copilot's own voice from the speakers");
-        assert_eq!(say(&mut k, "target down", 702_200), Heard::Kill { row: 1, total: 3 });
+        assert_eq!(say(&mut k, "target down", 702_200), Heard::Kill { n: 1, row: 1, total: 3 });
         k.absorb(&f("b"));
         assert_eq!(k.view(true)["here"], 0);
         assert!(!k.undo());
@@ -362,6 +420,10 @@ mod tests {
         assert_eq!(k.view(true)["here"], 3);
         assert!(k.undo());
         assert_eq!((k.view(false)["here"].as_u64(), k.view(false)["said"].is_null()), (Some(2), true));
+        assert_eq!(say(&mut k, "I got two kills", 900_000), Heard::Kill { n: 2, row: 2, total: 4 });
+        assert_eq!(k.pressed(901_000, 3_000, 90_000), Heard::Nothing, "said and pressed for one kill");
+        assert!(matches!(k.pressed(902_000, 3_000, 90_000), Heard::Kill { row: 3, .. }) && matches!(k.pressed(902_500, 3_000, 90_000), Heard::Kill { row: 4, .. }), "two presses are two");
+        assert_eq!(say(&mut k, "splash one", 903_000), Heard::Nothing, "pressed and said for one kill");
         (k.note(1_000, 1), k.note(5_000, 2));
         assert_eq!(k.between(2_000, 6_000), [(5_000, 2)]);
         k.absorb(&json!({ "actor": { "state": {} } }));

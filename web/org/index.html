@@ -20,7 +20,7 @@
   </header>
   <main class="sq radio">
     <div class="sq-bar">
-      <nav class="sq-tabs" aria-label="Squad pages"><a href="#talk">Talk</a><a href="#calls">Calls and keys</a><a href="#me">My character</a><a href="#setup">Squad and setup</a></nav>
+      <nav class="sq-tabs" aria-label="Squad pages"><a href="#talk">Talk</a><a href="#calls">Calls and keys</a><a href="#kills">Kills</a><a href="#me">My character</a><a href="#setup">Squad and setup</a></nav>
       <span id="sq-name"></span>
       <a id="sq-command" class="sq-link" href="/command/">Command screen</a>
     </div>
@@ -30,6 +30,11 @@
         <div id="tk-sets" class="sq-sets" role="group" aria-label="Kind of call"></div>
         <div id="tk-tiles" class="tk-tiles"></div>
         <p id="tk-hint" class="sq-soft"></p>
+        <div class="tk-kills">
+          <div class="sq-head"><h2>Your kills</h2><a href="#kills">Words and key</a></div>
+          <div class="tk-count"><b id="tk-ki-here">0</b><span id="tk-ki-of"></span><button type="button" class="tk-b small" id="tk-ki-undo" title="The last one wasn't a kill" aria-label="One kill less">− 1</button><button type="button" class="tk-b small" id="tk-ki-add" aria-label="One kill more">+ 1</button></div>
+          <p class="ki-mic" id="tk-ki-mic"><i></i><span></span></p>
+        </div>
       </div>
       <div class="tk-mid">
         <div id="tk-calls" class="tk-calls" role="group" aria-label="Calls for support" hidden></div>
@@ -75,6 +80,45 @@
               </div></div></div>
         </div>
         <div class="sq-p" id="ck-one" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="sq-tab" id="tab-kills" aria-label="Kills" hidden>
+      <div class="sq-cols">
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>Your kills</h2></div>
+        <div class="ki-nums"><div><b id="ki-here">0</b><small id="ki-here-of"></small></div><div><b id="ki-total">0</b><small>since you started VerseLink</small></div><div><b id="ki-best">0</b><small>most in a row</small></div><span class="ki-acts"><button id="ki-undo" class="btn small" type="button" title="The last one wasn't a kill">− 1</button><button id="ki-add" class="btn small" type="button">+ 1</button></span></div>
+        <p class="note">The game doesn't tell apps about kills, so only what you say or press counts. Your squad doesn't get this number.</p>
+        <p class="note">After a kill, say “save clip” or “clip that” to keep the last minute for the <a href="/gallery/montage/">montage</a>.</p>
+        <p id="ki-msg" class="ra-msg" role="status"></p>
+      </section>
+        </div>
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>Say it</h2></div>
+        <label class="check"><input type="checkbox" id="ki-on"> Listen for my kills</label>
+        <p class="ki-mic" id="ki-mic" role="status"><i></i><span></span></p>
+        <p class="sub">Say “I got a kill” or “got two kills”, or one of the words below. You need no key. Your station says something short, and everything else is ignored.</p>
+        <p class="ki-said" id="ki-said" hidden>Heard last: <b id="ki-said-text"></b> <em></em> <button id="ki-learn" class="btn small" type="button">Count this too</button></p>
+        <div class="field"><span class="tag">Words that count</span><div id="ki-words" class="ki-words"></div></div>
+        <form id="ki-form" class="org-form"><label>Add your own<input id="ki-new" maxlength="40" autocomplete="off" placeholder="bandit down"></label><div class="row"><button class="btn" type="submit">Add</button></div></form>
+        <label class="check"><input type="checkbox" id="ki-always"> Always listen</label>
+        <p class="note">Otherwise it listens only in the running game, while you track a contract or are in a squad session.</p>
+        <p class="note">The microphone is open while it listens, and some Bluetooth headsets sound worse then. The sound is checked on this PC and thrown away. It needs Moonshine, Parakeet or Nemotron from the <a href="/copilot/">Copilot page</a>, not Windows speech. How often you are praised is under “When” in Spoken alerts there.</p>
+      </section>
+        </div>
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>Press a key</h2></div>
+        <div class="field"><span class="tag">A key only for kills</span>
+          <div class="row"><button type="button" id="ki-key" class="btn small ra-key">Set key</button><span class="sub">Counts one kill. Nobody else hears it.</span></div></div>
+        <div class="field"><span class="tag">Calls that count a kill too</span>
+          <p class="sub">Your squad hears the call, and the kill is counted with the same press.</p>
+          <div id="ki-calls" class="ki-calls"></div></div>
+        <p class="note">Say it and press it within a few seconds, and it counts once.</p>
+      </section>
+        </div>
       </div>
     </section>
 

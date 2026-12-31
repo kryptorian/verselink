@@ -5,7 +5,6 @@ import { mountVoiceBar } from "../voicebar.js";
 import { setupAi } from "./ai.js";
 import { setupTeach } from "./teach.js";
 import { setupMusic } from "./playlists.js";
-import { setupKills } from "./kills.js";
 import { ask } from "/dialog.js";
 
 const $ = (id) => document.getElementById(id);
@@ -24,9 +23,9 @@ const ALERTS = [
   ["lag", "Lag: when it's the server or your connection, not your PC (needs the game's debug info on)"],
   ["contracts", "Contracts: new objective"],
   ["cheers", "Cheers: \"another one bites the dust\" when a kill objective counts up, a summary of finished objectives, contracts, payments"],
-  ["killWords", "Kill words: praise when you call out a kill, and \"save clip\". Keeps the microphone open while you track a contract"],
+  ["killWords", "Kills you call out, on the Squad page. Keeps the microphone open while you track a contract or are in a squad"],
 ];
-let messages = [], limits = [], renderKills = null;
+let messages = [], limits = [];
 let settings = null;
 // Linux has no built-in speech engine: other texts, and only the app's own recogniser.
 let linux = false;
@@ -79,7 +78,6 @@ function render() {
     box.appendChild(row);
   }
   if (focus) box.querySelector(`[data-id="${focus}"]`)?.focus();
-  renderKills?.();
   $("limits-reset").hidden = !Object.keys(settings.alerts.limits ?? {}).length;
   renderWords();
   $("voice-show").checked = settings.voiceShow;
@@ -412,7 +410,6 @@ async function main() {
   setupTeach({ api, recordMic, isDesktop: () => !!pttInfo?.desktop, phrases: () => info.phrases.map((p) => p.phrase) });
   setupMusic({ api, linux: () => linux });
   setupAi({ api, save, settings: () => settings });
-  renderKills = setupKills({ api, save, settings: () => settings });
 
   connectTelemetry({ onSay: addLog });
   setupPttCheck();

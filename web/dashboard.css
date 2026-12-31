@@ -2211,7 +2211,7 @@ html.touch-l .navv-dbar button { padding: 10px 14px; font-size: 14px; }
 html.perf *:not(.flash, .flash *, .alert-text), html.perf *:not(.flash, .flash *)::before, html.perf *:not(.flash, .flash *)::after { animation-duration: .001s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; }
 html.perf *, html.perf *::before, html.perf *::after, html.perf dialog::backdrop { backdrop-filter: none !important; }
 
-/* Kill words (Copilot page) and the count on the Contract panel */
+/* Kills (Squad page) and the count on the Contract panel */
 .ki-mic, .d-called { display: flex; align-items: center; gap: 10px; }
 .ki-mic { margin: 12px 0; font-size: 14px; }
 .ki-mic i, .d-called > i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }

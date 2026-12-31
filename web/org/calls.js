@@ -1,5 +1,5 @@
 // Calls and keys: a list of all calls, a drawn keyboard, and the words of the one that is picked.
-import { $, v, make, onRender, api, put, putCall, say, hear, linesBox, setTo, taken, waitFor, waits, SPECIAL, pretty, cap } from "./radio.js";
+import { $, v, make, onRender, api, put, putCall, say, hear, linesBox, countsKill, setTo, taken, waitFor, waits, SPECIAL, pretty, cap } from "./radio.js";
 import { ask } from "/dialog.js";
 
 export const GROUPS = [["fight", "Fight"], ["answers", "Answers"], ["flight", "Flight"], ["roleplay", "Roleplay"]];
@@ -8,6 +8,7 @@ const ABOUT = {
   hold: "Answers the open call for support: they should wait for you.",
   no: "Answers the open call for support, or turns a direct call down.",
   direct: "Accepts a direct call. Without one it asks whoever comes to you, or whom you come to. In a call it hangs up.",
+  kill: "Counts one kill for you. Nobody else hears it. To tell your squad too, use “Target down”.",
   talk: "Hold it and talk with your real voice. Let go to send it. In a direct call the other one hears you live.",
   place: "Switches your radio sound between in ship and on foot. Only you know which it is, so VerseLink doesn't guess.",
 };
@@ -29,6 +30,7 @@ function rows(g) {
     if (mine.length) for (const c of mine) out.push({ id: c.id, name: c.name, key: c.key, c: colour(c), has: true });
     else out.push({ id: `k:${k.id}`, name: k.name, key: "", c: colour({ kind: k.id }), has: false });
   }
+  if (g === "fight") { const [name, at] = SPECIAL.kill, [o, k] = at(v.settings); out.push({ id: "kill", name, key: o[k], c: "say", has: true }); }
   if (g === "answers") for (const id of ["talk", "place"]) { const [name, at] = SPECIAL[id], [o, k] = at(v.settings); out.push({ id, name, key: o[k], c: "say", has: true }); }
   return out;
 }
@@ -77,12 +79,15 @@ function panel() {
   const lines = linesBox(c, { words: "words", own: "lines", ai: "ai" }, v.examples[c.id] ?? [], c.name, !!c.kind);
   const tick = make("input", { type: "checkbox", checked: !c.hidden });
   tick.onchange = () => putCall(c.id, (x) => { x.hidden = !tick.checked; });
+  const kill = make("input", { type: "checkbox", checked: countsKill(c) });
+  kill.onchange = () => putCall(c.id, (x) => { x.kill = kill.checked; });
   const answer = v.settings.station.on ? linesBox(c, { words: "reply", own: "replies", ai: "ai_replies" }, v.answers[c.id] ?? [], `the answer to ${c.name}`, true) : null;
   box.replaceChildren(make("h2", { textContent: "This call" }), name,
     make("p", { className: "sq-soft", textContent: c.kind === "support" || c.kind === "medic" ? "Opens a call for support, and everybody can answer." : "Your squad hears one of these lines. A press picks one." }), keyline,
     make("div", { className: "ck-words" }, lines.lines), lines.tools,
     make("div", { className: "row" }, b("Listen", (e) => hear(c.id, e)), b("Send it now", () => api("press", { id: c.id }).then((x) => say("msg", `Said: ${x.said}`, true)).catch((e) => say("msg", e.message)))),
     make("label", { className: "check" }, tick, " Show it on Talk and over the game"),
+    make("label", { className: "check" }, kill, " Each press also counts a kill for me"),
     ...(answer ? [make("div", { className: "ra-answer" }, make("span", { className: "tag", textContent: `${v.settings.station.name} answers` }), answer.lines, answer.tools)] : []),
     b("Remove this call", async () => { if (await ask(`Remove “${c.name}”? A ready-made call can come back later, your own words can't.`, { ok: "Remove", danger: true })) { pick = null; put((s) => { s.calls = s.calls.filter((x) => x.id !== c.id); }); } }, "bad"));
 }

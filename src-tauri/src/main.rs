@@ -338,7 +338,7 @@ fn start_listener(running: Arc<Running>) -> Arc<Voice> {
 }
 
 /// Keeps the microphone open for the player's kill words, only while that is wanted (switched on, and a contract is
-/// tracked). What isn't one of the words is dropped at once. Push-to-talk goes first.
+/// tracked or a squad session is open). What isn't one of the words is dropped at once. Push-to-talk goes first.
 fn start_kill_listener(running: Arc<Running>, busy: Arc<AtomicBool>) {
     let listen = running.listener();
     let run = move || loop {
@@ -713,6 +713,7 @@ fn watch_push_to_talk(app: &AppHandle, running: Arc<Running>, voice: Arc<Voice>)
                 let r = r.clone();
                 tauri::async_runtime::spawn(async move { r.radio_direct().await });
             }
+            Some(scdash_core::RadioKey::Kill) => r.radio_kill(),
             Some(scdash_core::RadioKey::Place) => r.radio_switch_place(),
             Some(scdash_core::RadioKey::Talk(_)) => talk_on_radio(r.clone(), Some(p.vk)),
             None => {}

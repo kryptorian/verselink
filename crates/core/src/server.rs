@@ -399,7 +399,7 @@ impl Running {
     }
 
     /// Whether the microphone should be open for the player's kill words: switched on, the recogniser is there, and a
-    /// contract is tracked in a running game (or the player wants it always).
+    /// contract is tracked or a squad session is open in a running game (or the player wants it always).
     pub fn kills_wanted(&self) -> bool {
         kills_wanted(&self.app).is_ok()
     }
@@ -2495,7 +2495,7 @@ fn kills_wanted(app: &App) -> Result<(), &'static str> {
     if !matches!(app.hub.status()["state"].as_str(), Some("live" | "mock")) {
         return Err("Waiting for the game.");
     }
-    if app.hub.kills.lock().unwrap().on_contract() { Ok(()) } else { Err("Waiting for a tracked contract.") }
+    if app.hub.kills.lock().unwrap().on_contract() || radio::in_squad(app) { Ok(()) } else { Err("Waiting for a tracked contract or a squad session.") }
 }
 
 fn kills_view(app: &App) -> Value {
@@ -2517,19 +2517,25 @@ async fn overheard(app: &Arc<App>, said: &str, ms: i64) {
             app.hub.kills_changed();
             voice_command(app, "save the last minute").await;
         }
-        Heard::Kill { row, total } => {
-            let mut line = Vec::new();
-            if app.hub.killed(row) && total % lim.count("kill_praise") == 0 {
-                line.extend(s.alerts.wording.line("kill_called", &[]));
-            }
-            let every = lim.get("clip_offer") as u32;
-            if every > 0 && total % every == 0 {
-                line.extend(clip_how(app).and_then(|how| s.alerts.wording.line("clip_offer", &[("how", &how)])));
-            }
-            if !line.is_empty() {
-                app.hub.say(&line.join(" "), "alert");
-            }
-        }
+        Heard::Kill { n, row, total } => cheer(app, &s, n, row, total),
+    }
+}
+
+/// The player got `n` kills, told aloud or with a key.
+fn cheer(app: &Arc<App>, s: &crate::copilot::CopilotSettings, n: u32, row: u32, total: u32) {
+    let lim = &s.alerts.limits;
+    let mut line = Vec::new();
+    let fresh = (0..n).rev().fold(true, |_, i| app.hub.killed(row.saturating_sub(i).max(1)));
+    if fresh && total % lim.count("kill_praise") == 0 {
+        line.extend(s.alerts.wording.line("kill_called", &[]));
+    }
+    let every = lim.get("clip_offer") as u32;
+    if every > 0 && total % every == 0 {
+        line.extend(clip_how(app).and_then(|how| s.alerts.wording.line("clip_offer", &[("how", &how)])));
+    }
+    if !line.is_empty() {
+        // It belongs to the squad: the station says it, on this PC only. Without its voice, the copilot does.
+        if radio::speaks(app) { app.hub.squad(&line.join(" ")) } else { app.hub.say(&line.join(" "), "alert") }
     }
 }
 
@@ -2582,7 +2588,7 @@ async fn kills_do(State(app): State<St>, Path(action): Path<String>, headers: He
 async fn voice_attempt(app: &Arc<App>, a: VoiceAttempt) {
     // Called out after push-to-talk: counts as well.
     let s = app.hub.settings.read().unwrap().clone();
-    if let Some(said) = a.said.as_deref().filter(|w| s.alerts.kill_words && a.heard.is_none() && crate::kills::called(w, &s.kill_calls).is_some()) {
+    if let Some(said) = a.said.as_deref().filter(|w| s.alerts.kill_words && a.heard.is_none() && crate::kills::counted(w, &s.kill_calls) > 0) {
         set_ptt(app, "heard", said);
         overheard(app, said, 0).await;
         return;
