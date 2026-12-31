@@ -5,6 +5,8 @@ import { groupOf, colour } from "./calls.js";
 import { discord } from "/discord.js";
 import { voices } from "/command/voices.js";
 import * as speech from "/command/speech.js";
+import { sleep } from "/command/alive.js";
+import { openMoves } from "/command/moves.js";
 
 const SET = "scdash.squad.set.v1", SAY = { coming: "On the way", hold: "Hold on", no: "Can't come" };
 const SETS = [["fight", "Fight"], ["flight", "Flight"], ["roleplay", "Roleplay"], ["own", "My own"]];
@@ -57,12 +59,6 @@ function face(p, me) {
   const m = v.settings.matesPics && v.mates.find((m) => low(m.handle) === low(p.name) && !m.blocked);
   return m ? m.image : "";
 }
-/** With animations off the player can still let the voices move, here and on the command screen. */
-function letMove() {
-  const b = make("button", { type: "button", className: "tk-b small", textContent: "Let the voices move", title: "Animations are switched off in the settings. This lets only the waves of speech move." });
-  b.onclick = () => speech.letMove();
-  return b;
-}
 /** The squad around its station: the same table as the command screen's Roleplay look, with larger pictures. */
 function table(m) {
   const el = $("tk-scene"), ring = $("tk-ring"), mid = ring.parentElement, all = el.parentElement;
@@ -85,14 +81,14 @@ function table(m) {
   for (const [a, b] of pairs) if (!(inCall.includes(a) && inCall.includes(b))) routes.push([a, b, "dir"]);
   const has = (k, soft) => routes.some((r) => r[2] === k && !!r[3] === soft);
   const key = [["link", "var(--hi)", `Pilot to ${m.station}`], has("coming", false) && ["way", "var(--ans)", "Comes to help"], has("hold", true) && ["hold", "var(--hold)", "Asks to hold on"], has("dir", true) && ["wait", "var(--gold)", "Waits for a direct call"], has("dir", false) && ["dir", "var(--gold)", "Pilot to pilot"]].filter(Boolean);
-  const still = speech.moves() === "still";
-  if ($("tk-key").dataset.is !== `${key}${still}`) { $("tk-key").dataset.is = `${key}${still}`; $("tk-key").replaceChildren(...key.map(([k, color, t]) => { const e = make("span", { className: `k-${k}`, textContent: t }); e.style.setProperty("--c", color); return e; }), ...(still ? [letMove()] : [])); }
+  if ($("tk-key").dataset.is !== String(key)) { $("tk-key").dataset.is = String(key); $("tk-key").replaceChildren(...key.map(([k, color, t]) => { const e = make("span", { className: `k-${k}`, textContent: t }); e.style.setProperty("--c", color); return e; })); }
   voices(el, {
     v: { pilots: m.pilots, station: m.station }, c: inCall.length ? null : c, state, hole: [x, y, w, h], box: [W, H], rem, small, initials, routes,
     face: (p) => face(p, me), big: m.pilots.length > 10 ? 1.2 : 1.7, name: (p) => `${p.name}${p.id === me ? " (you)" : ""}`,
     label: (p) => p.id === me ? "You. Press to change your picture" : "",
   });
 }
+$("tk-moves").onclick = openMoves;
 $("tk-scene").addEventListener("click", (e) => { if (e.target.closest("button.v-seat")) location.hash = "#character"; });
 
 // ---------------------------------------------------------------- what is going on, and what the player can do
@@ -243,7 +239,7 @@ new ResizeObserver(refit).observe($("tk-ring"));
 new ResizeObserver(refit).observe($("tk-scene").parentElement);
 document.fonts?.ready.then(refit);
 
-export function showTalk(yes) { on = yes; if (yes) { load(); draw(); } else speech.place($("tk-scene"), null); }
+export function showTalk(yes) { on = yes; if (yes) { load(); draw(); } else { speech.place($("tk-scene"), null); sleep($("tk-scene")); } }
 onRender(draw);
 load(); // the name of the squad stands on every tab
 setInterval(() => { if (!document.hidden) load(); }, 10_000);

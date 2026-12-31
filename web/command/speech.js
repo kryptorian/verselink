@@ -2,6 +2,7 @@
 // the seat to the middle, and rings around the badge. It moves only while somebody is heard. The radio's own calls
 // and the player's talk key come with their loudness; so does the channel on the PC with the bot. Squadmates' PCs
 // know only that somebody speaks, so there the wave keeps an even rhythm. No sound and no words come through here.
+import { onPick, part, picked } from "./moves.js";
 const RAD = Math.PI / 180, STEP = 40, KEEP = 40;
 const now = () => performance.now();
 /** Rows of bars around the station: how far out, and how many. */
@@ -67,19 +68,18 @@ export function mine(m, who) {
 }
 export function hush() { on.clear(); watch(); }
 
-const WAVES = "scdash.command.waves.v1", LIGHT = .75;
+const LIGHT = .75;
 /** Points for waiting on pictures. From SLOW on it stays light, until the page loads again. */
 const SLOW = 6;
 let slow = 0, last = 0;
-/** "full"; "light" in Performance Mode, or where the full picture came too slowly: fewer pictures, only the bars and the
-    wave; "still" with animations off, unless the player let the waves move. */
+/** "full"; "light" in Performance Mode unless the player picked their own, or where the full picture came too slowly:
+    fewer pictures, only the bars and the wave; "still" where the player doesn't want the voices to move. */
 export function moves() {
+  if (!part("voice")) return "still";
   const c = document.documentElement.classList;
-  if (c.contains("perf")) return "light";
-  if (c.contains("hud-off")) return localStorage.getItem(WAVES) === "on" ? "light" : "still";
-  return slow >= SLOW ? "light" : "full";
+  return slow >= SLOW || (!picked() && (c.contains("perf") || c.contains("hud-off"))) ? "light" : "full";
 }
-export function letMove() { localStorage.setItem(WAVES, "on"); changed(); }
+onPick(() => { if (el && geo && still()) { stop(); mark(); } changed(); run(); });
 const still = () => moves() === "still";
 /** For a recorded test: how many pictures the waves got, and how long somebody spoke. */
 const shown = { n: 0, ms: 0, light: 0 };
@@ -103,7 +103,7 @@ function stop() {
   el.classList.remove("talking", "light");
   before = 0;
   const c = el.querySelector(".k-voice");
-  c.getContext("2d")?.clearRect(0, 0, c.width, c.height);
+  c.width = c.width; // empties it, whatever its scale was
 }
 let drawn = 0, before = 0;
 function run() { if (!frame && geo && on.size && !still()) { drawn = 0; frame = requestAnimationFrame(step); } }

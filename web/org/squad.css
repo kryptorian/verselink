@@ -68,6 +68,7 @@
 .sq-talk > .tk-mid { pointer-events: none; } .tk-mid > :not(.tk-ring) { pointer-events: auto; }
 .sq-talk > .k-scene { inset: 0 0 auto; }
 .tk-ring { flex: 1; min-height: 420px; }
+.tk-under { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 20px; }
 .tk-key { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 18px; font-size: 15px; color: #b9d8e6; text-shadow: 0 0 6px #000, 0 0 3px #000; }
 .tk-key span::before { content: ""; display: inline-block; width: 26px; margin-right: 7px; vertical-align: middle; border-top: 3px solid var(--c); } .tk-key .k-link::before { border-width: 2px; } .tk-key :is(.k-hold, .k-wait)::before { border-top-style: dotted; }
 .s-coming { --c: var(--ans); } .s-hold { --c: var(--hold); } .s-no { --c: var(--no); } .s-ask, .s-own { --c: var(--ask); } .s-dir { --c: var(--gold); } .s-none { --c: var(--soft); }

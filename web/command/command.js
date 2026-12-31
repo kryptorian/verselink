@@ -8,6 +8,8 @@ import { sample, sampleLoad, sampleLoads } from "./sample.js";
 import { deck, bridge, radar, show } from "./map.js";
 import { voices } from "./voices.js";
 import * as speech from "./speech.js";
+import { sleep } from "./alive.js";
+import { openMoves } from "./moves.js";
 
 const $ = (id) => document.getElementById(id);
 const LOOK = "scdash.command.look.v1", WHERE = "scdash.command.where.v1";
@@ -74,6 +76,7 @@ function newCalls() {
 }
 /** One button for each star system, with how many share a place there. Amber: somebody there needs support. */
 function renderSystems(c) {
+  $("moves").hidden = !talk();
   const box = $("systems"), now = shownSystem(c), all = [...new Set([...v.systems, ...v.pilots.map((p) => p.share?.system), ...open().map(inSystem)])].filter(Boolean);
   box.hidden = talk();
   if (box.hidden) return;
@@ -250,7 +253,6 @@ function renderSay(c, rows) {
     if (c.who !== v.me) btn("Close call", async () => { if (await ask(`End ${c.name}'s call for support? Everybody hears that they no longer need it.`, { ok: "Close call", danger: true })) act("close", { call: c.id }); });
   }
   if (v.talkKey) b.push(h("span", { class: "hint" }, `Hold ${v.talkKey} to talk`));
-  if (talk() && speech.moves() === "still") b.push(h("button", { type: "button", class: "btn", title: "Animations are switched off in the settings. This lets only the waves of speech move.", onclick: () => { speech.letMove(); render(); } }, "Let the waves move"));
   $("acts").replaceChildren(...b);
   $("say").hidden = !v.commands;
   const to = $("say-to"), was = to.value;
@@ -400,7 +402,7 @@ function scene(W, H, rem, zoom, size) {
     if (table) { hole[1] += d; hole[3] -= d; }
   }
   if (el.dataset.system !== system && !talk()) { if (el.dataset.system) { el.classList.remove("jump"); void el.offsetWidth; el.classList.add("jump"); } el.dataset.system = system; }
-  if (!talk()) speech.place(el, null);
+  if (!talk()) { speech.place(el, null); sleep(el); }
   if (talk()) voices(el, { routes: routes(c), v, c, state, hole, box: [W, H], rem, small: size === "small", initials, said: lastSaid(c), face, big: faces.size ? 1.35 : 1 });
   else if (table) deck(el, { v, c, system, state, distance, hole, box: [W, H], rem, zoom });
   else { bridge(el, { v, c: elsewhere(c) ? null : c, system: inSystem(c), hole, box: [W, H], rem, small: size === "small" }); show($("radar"), radar(v, c, rows, elsewhere(c) ? `No call from ${sys}` : "")); }
@@ -495,6 +497,7 @@ function look(l) {
   render();
 }
 for (const b of document.querySelectorAll(".looks button")) b.onclick = () => look(b.dataset.look);
+$("moves").onclick = openMoves;
 $("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("cmd").requestFullscreen?.().catch(() => note("Full screen isn't possible here. Press F11 instead.", true));
 document.addEventListener("fullscreenchange", () => { refit(); $("full").textContent = document.fullscreenElement ? "Leave full screen" : "Full screen"; });
 

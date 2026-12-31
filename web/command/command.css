@@ -38,7 +38,7 @@ body:not(.in-room) .cmd-note { position: static; transform: none; margin: 0 auto
 .stage .calls button[aria-pressed="true"] { border-color: var(--s-ask); background: color-mix(in srgb, var(--s-ask) 20%, #060a0c); }
 .calls .over { opacity: .65; }
 .calls.one > button:not(.leave-demo) { display: none; }
-.k-load, .share, #full { color: var(--soft) !important; }
+.k-load, .share, .k-moves, #full { color: var(--soft) !important; }
 .k-load b { margin-left: .5rem; color: var(--ink); }
 .share::before { content: ""; display: inline-block; width: .65rem; height: .65rem; margin-right: .45rem; border-radius: 50%; background: #5b7085; }
 .share.on { color: var(--ink) !important; }

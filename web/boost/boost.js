@@ -1,4 +1,5 @@
 // Boost page: power plan, heavy apps (close on press), Windows game settings, shader cache.
+import { inWords, onPick, openMoves } from "/command/moves.js";
 import { connectTelemetry } from "../common.js";
 import { onFrame, onStatus, setSettings } from "./perf.js";
 import { ask } from "/dialog.js";
@@ -107,6 +108,12 @@ $("perf-mode").onchange = async (e) => {
   try { await window.scdashSetPerf(e.target.checked); }
   catch (err) { e.target.checked = perfOn; $("perf-msg").textContent = err.message; $("perf-msg").dataset.ok = false; }
 };
+
+// What moves on the squad's table is picked on its own.
+const movesNow = () => { $("table-moves-now").textContent = inWords(); };
+$("table-moves").onclick = openMoves;
+onPick(movesNow);
+movesNow();
 
 // This PC and the settings that suit it.
 function recRows(tbody, list) {

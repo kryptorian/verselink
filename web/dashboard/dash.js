@@ -1,5 +1,6 @@
 // Dashboard: the important things from every page on one screen. Panels collapse, move, hide and
 // widen; the layout is saved as named profiles in the app's settings (this PC only).
+import { inWords, onPick, openMoves } from "/command/moves.js";
 import { span } from "../when.js";
 import { connectTelemetry } from "../common.js";
 import { setIconText, fillIcons } from "../icons.js";
@@ -768,6 +769,12 @@ $("perf-mode").addEventListener("change", async (e) => {
   try { history.replaceState(null, "", "#settings"); await window.scdashSetPerf(e.target.checked); }
   catch (err) { e.target.checked = perfOn; $("perf-note").textContent = err.message; }
 });
+{
+  const say = () => { $("table-moves-now").textContent = inWords(); };
+  $("table-moves").onclick = openMoves;
+  onPick(say);
+  say();
+}
 if (perfOn) for (const id of ["motion", "vital-style", "vital-motion", "qt-popup"]) { $(id).disabled = true; $(id).title = "Set by Performance Mode"; }
 $("motion").value = perfOn ? "off" : localStorage.getItem("scdash.motion") || "auto";
 $("motion").addEventListener("change", () => {

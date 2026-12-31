@@ -4,6 +4,7 @@
 import { view } from "./deck.js";
 import { esc, show, markOf, MARK } from "./map.js";
 import { ROWS, place, speaks } from "./speech.js";
+import { wake } from "./alive.js";
 const f1 = (n) => n.toFixed(1), RAD = Math.PI / 180, ORDER = ["dir", "coming", "hold", "no", "none", "own"];
 
 /** Who sits where, in degrees: the caller in front, the others around from the left, grouped by their answer. */
@@ -66,7 +67,7 @@ export function voices(el, { v, c, state, hole, box, rem, small, initials, said,
   const [x0, y0, k0] = cam.at(0, 1.7, 0);
   s += `<circle cx="${f1(x0)}" cy="${f1(y0)}" r="${f1(k0 * 2.9)}" fill="url(#vc)"/>`;
   const hoop = (r, x, z) => { let d = ""; for (let i = 0; i <= 48; i++) { const t = i * Math.PI / 24, a = r * Math.cos(t), b = r * Math.sin(t), y = b * Math.cos(x), q = -b * Math.sin(x); d += `${i ? "L" : "M"}${P(cam.at(a * Math.cos(z) - y * Math.sin(z), 1.7 + a * Math.sin(z) + y * Math.cos(z), q))}`; } return d; };
-  s += `<g fill="none" stroke="#ffd59a" stroke-width="1.6"><path d="${hoop(1.3, .2, 0)}" opacity=".95"/><path d="${hoop(1.3, 1.2, .5)}${hoop(1.3, 1.2, -.5)}${hoop(1.3, 1.5, 1.4)}" opacity=".6"/><path d="${hoop(.85, .9, 0)}${hoop(.85, 1.2, 1.1)}${hoop(.85, 1.2, 2.1)}" opacity=".75"/></g>`;
+  s += `<g class="v-core" fill="none" stroke="#ffd59a" stroke-width="1.6"><path d="${hoop(1.3, .2, 0)}" opacity=".95"/><path d="${hoop(1.3, 1.2, .5)}${hoop(1.3, 1.2, -.5)}${hoop(1.3, 1.5, 1.4)}" opacity=".6"/><path d="${hoop(.85, .9, 0)}${hoop(.85, 1.2, 1.1)}${hoop(.85, 1.2, 2.1)}" opacity=".75"/></g>`;
   s += wall(bars.front);
 
   // The seats, and a line to the station for everybody who answered.
@@ -77,13 +78,14 @@ export function voices(el, { v, c, state, hole, box, rem, small, initials, said,
     return [at(a.r - .9, a.a + side * .8, .1), ...Array.from({ length: n + 1 }, (_, i) => at(r, a0 + (a1 - a0) * i / n, .1)), at(b.r - .9, b.a - side * .8, .1)];
   };
   // Whose voice goes straight to another pilot, and on which way.
-  const ways = new Map();
+  const ways = new Map(), lines = [];
   let paths = "";
   for (const [i, j, k, soft] of routes) {
     const a = seat(i), b = seat(j);
     if (!a || !b) continue;
     const w = way(a, b, k === "dir" ? 8.1 : k === "hold" ? 6.8 : 7.4);
     going.add(i);
+    lines.push({ way: w, k, soft: !!soft, to: b });
     if (k === "dir") { going.add(j); if (!soft) { ways.set(a.p.name.trim().toLowerCase(), w); ways.set(b.p.name.trim().toLowerCase(), [...w].reverse()); } }
     paths += `<path class="v-route${soft ? " soft" : ""}" style="color:var(--s-${k})" d="M${w.map(P).join("L")}"/>`;
     const [q, z] = [w.at(-1), w.at(-2)], l = Math.hypot(q[0] - z[0], q[1] - z[1]) || 1, ux = (q[0] - z[0]) / l, uy = (q[1] - z[1]) / l, t = q[2] * .42;
@@ -118,8 +120,8 @@ export function voices(el, { v, c, state, hole, box, rem, small, initials, said,
     const pic = face(x.p), press = label(x.p, x.p.away ? "Away" : x.s[1]), tag = press ? "button" : "div";
     o += `<${tag}${press ? ` type="button" aria-label="${esc(press)}"` : ""} class="v-seat s-${x.s[0]}${x.p.away ? " far" : ""}" data-pilot="${esc(x.p.id)}" data-name="${esc(x.p.name)}" style="left:${f1(best.cx)}px;top:${f1(best.y)}px;--a:${f1(size)}px"><i class="k-av${pic ? " pic" : ""}">${esc(initials(x.p.name))}${pic ? `<img src="/api/radio/picture/${esc(pic)}" alt="">` : ""}</i>${best.lines ? `<b>${esc(name(x.p))}${markOf(x.p)}</b>` : ""}${best.lines > 1 ? `<span>${esc(q)}</span>` : ""}</${tag}>`;
   }
-  { const [x, y] = cam.at(0, 1.7, 0); el.querySelector(".fx").style.cssText = `--x:${f1(x)}px;--y:${f1(y)}px;--w:${f1(cam.f * 18 / cam.D)}px;--s:${cam.S.toFixed(3)};--sun:#ffbe6e`; }
   show(el.querySelector("svg"), s);
   show(el.querySelector(".words"), o);
-  place(el, { cam, list, rem, box, ways });
+  place(el, { cam, list, rem, box, ways, lines });
+  wake(el, { cam, list, rem, box, lines });
 }

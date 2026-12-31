@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.245
+  The squad's round table moves now: a radar beam, the station's globe, calm sound rings, sparks along the lines and orange
+  rings from whoever asks for support. Pick what you want with the "Animations" button under the table: On, Only voices or
+  Off, and with On each part by itself. The same settings are under Settings, Performance, and on the Boost page.
+  Your choice counts also in Performance Mode. Until you pick, the table follows your other settings.
+
 New in 0.4.244
   Squad page, Talk: your squad sits around the round table of the command screen's Roleplay look, with everybody's own
   picture, larger than before. Lines show who talks to whom: blue from each pilot to Command, gold from pilot to pilot in a

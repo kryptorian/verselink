@@ -2234,3 +2234,18 @@ html.perf *, html.perf *::before, html.perf *::after, html.perf dialog::backdrop
 #rp-lead-box[hidden], #rp-own-box[hidden], #rp-over[hidden] { display: none; }
 .rp-ex { margin: 16px 0; max-width: 560px; } .rp-ex .rk { font-size: 17px; } .rp-ex .rk .rk-say { font-size: 24px; } .rp-ex .rk :is(.rk-why, .rk-tip), .rp-ex .rk-top em { font-size: 16px; }
 .rp-opts { margin: 0; } .rp-ask .btn:disabled { opacity: .45; }
+
+/* The settings of the squad table's animations (command/moves.js), the same window on every page. */
+dialog.mv { width: min(520px, calc(100vw - 24px)); max-height: calc(100vh - 24px); box-sizing: border-box; overflow: auto; margin: auto; padding: 20px 22px; border: 1px solid #2b7da5; background: #04141f; color: #dff4ff; font: 400 16px/1.35 var(--sans); }
+dialog.mv::backdrop { background: #000a; }
+.mv h2 { margin: 0 0 14px; font: 600 22px/1.2 var(--sans); letter-spacing: 0; text-transform: none; color: #fff; }
+.mv button { font: inherit; font-weight: 600; letter-spacing: 0; text-transform: none; color: inherit; cursor: pointer; }
+.mv-modes { display: flex; } .mv-modes button { flex: 1; min-height: 46px; margin-right: -1px; border: 1px solid #2b7da5; background: #061b28; }
+.mv-modes button[aria-pressed="true"] { background: #0d3a52; color: #fff; box-shadow: inset 0 -3px #5fd4ff; }
+.mv-note { margin: 12px 0; color: #b9d8e6; }
+.mv-parts { margin: 0; padding: 0; border: 0; min-width: 0; } .mv-parts legend { padding: 0; font-weight: 600; color: #9cc4d6; } .mv-parts:disabled { opacity: .5; }
+.mv-parts label { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 0; border-top: 1px solid #1d4a63; cursor: pointer; } .mv-parts legend + label { margin-top: 6px; } .mv-parts:disabled label { cursor: default; }
+.mv-parts input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: #5fd4ff; } .mv-parts b, .mv-parts small { display: block; } .mv-parts b { font-weight: 600; } .mv-parts small { font-size: 14px; color: #b9d8e6; }
+.mv-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; } .mv-b { min-height: 44px; padding: 6px 18px; border: 1px solid #2b7da5; background: none; } .mv-b.go { background: #0d3a52; } .mv-b[hidden] { display: none; }
+.mv button:hover { filter: brightness(1.25); } .mv :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.mv-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
