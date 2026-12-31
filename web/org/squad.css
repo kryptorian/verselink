@@ -12,7 +12,7 @@
 .sq [hidden] { display: none !important; }
 .sq :is(button, input, select, textarea) { font-family: inherit; letter-spacing: 0; text-transform: none; }
 .sq :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.sq :is(kbd, .tk-hex b, .tk-b, .btn) { text-shadow: none; }
+.sq :is(kbd, .tk-b, .btn) { text-shadow: none; }
 .sq h2 { margin: 0; font: 600 18px/1.25 var(--sans); color: var(--soft); letter-spacing: 0; text-transform: none; }
 .sq b, .sq strong { font-weight: 600; }
 .sq-soft { margin: 0; color: var(--soft); }
@@ -62,31 +62,17 @@
 .tk-says { min-height: 64px; text-align: center; }
 .tk-says strong { display: block; font-size: 28px; line-height: 1.15; color: #fff; text-wrap: balance; } .tk-says .h-ok { color: var(--ans); } .tk-says .h-ask { color: var(--ask); } .tk-says .h-dir { color: var(--gold); }
 .tk-says span { font-size: 17px; color: #b9d8e6; text-wrap: balance; }
-.tk-ring { position: relative; flex: 1; width: 100%; max-width: 1150px; min-height: 420px; max-height: 880px; margin: 0 auto; }
-.tk-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.tk-ring :is(ellipse, line) { vector-effect: non-scaling-stroke; }
-.tk-out { fill: #06233a; fill-opacity: .5; stroke: #2f6f92; stroke-width: 1; }
-.tk-in { fill: #2f6f92; fill-opacity: .1; stroke: #2f6f92; stroke-width: 2; transition: stroke .5s, fill .5s; }
-.tk-ring[data-now="ask"] .tk-in { fill: var(--ans); stroke: var(--ans); }
-.tk-ring line { stroke-width: 3; } .tk-ring .coming { stroke: var(--ans); } .tk-ring .hold { stroke: var(--hold); stroke-dasharray: 6 8; } .tk-ring .dir { stroke: var(--gold); stroke-dasharray: 10 6; }
-#tk-inner { position: absolute; left: 50%; top: 77%; transform: translateX(-50%); padding: 1px 10px; color: var(--ans); background: #031018; font-weight: 600; white-space: nowrap; }
-#tk-wave { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); max-width: 26%; overflow: hidden; display: flex; justify-content: center; }
-#tk-seats { list-style: none; margin: 0; padding: 0; }
-.tk-seat { --c: var(--soft); --z: 54px; position: absolute; width: 136px; margin: calc(var(--z) / -2 - 10px) 0 0 -68px; display: flex; flex-direction: column; align-items: center; gap: 2px; text-align: center; transition: left .7s cubic-bezier(.3, .8, .3, 1), top .7s cubic-bezier(.3, .8, .3, 1), opacity .5s; }
-.tk-seat.lead { --z: 74px; z-index: 1; } .many .tk-seat { --z: 42px; width: 104px; margin-left: -52px; } .many .tk-seat.lead { --z: 62px; }
-.s-coming { --c: var(--ans); } .s-hold { --c: var(--hold); } .s-no { --c: var(--no); } .s-ask { --c: var(--ask); } .s-dir, .s-st { --c: var(--gold); }
-.tk-seat.far { opacity: .6; }
-.tk-hex { position: relative; width: var(--z); height: var(--z); display: grid; place-items: center; }
-.tk-hex > * { grid-area: 1 / 1; }
-.tk-hex b, .tk-hex i, .tk-hex img { clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); width: 100%; height: 100%; }
-.tk-hex b { display: grid; place-items: center; font-size: calc(var(--z) * .35); color: #04121c; background: var(--c); }
-.tk-hex img { width: 88%; height: 88%; object-fit: cover; }
-.tk-hex i { background: var(--c); opacity: 0; }
-.talks .tk-hex i { opacity: .4; transform: scale(1.28); animation: tk-talk .5s ease-in-out infinite alternate; }
-@keyframes tk-talk { from { transform: scale(1.08); } to { transform: scale(1.36); } }
-.tk-seat strong { max-width: 100%; font-size: 18px; line-height: 1.1; color: #fff; text-shadow: 0 0 6px #000; overflow-wrap: anywhere; } .many .tk-seat strong { font-size: 15px; }
-.tk-seat em { white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis; padding: 0 8px; font-size: 15px; font-style: normal; font-weight: 600; color: var(--c); background: #01070dcc; } .many .tk-seat em { font-size: 14px; padding: 0 4px; }
-.tk-seat .dc { padding: 0 6px; font-size: 14px; font-weight: 600; color: #d5d9ff; background: #01070dcc; } .tk-feed .dc { color: #d5d9ff; }
+/* The squad's table lies behind everything here; .tk-ring only keeps its place free. */
+.sq-talk { position: relative; --s-ask: var(--ask); --s-own: var(--ask); --s-coming: var(--ans); --s-hold: var(--hold); --s-no: var(--no); --s-none: var(--soft); --s-dir: var(--gold); }
+.sq-talk > :not(.k-scene) { position: relative; z-index: 1; }
+.sq-talk > .tk-mid { pointer-events: none; } .tk-mid > :not(.tk-ring) { pointer-events: auto; }
+.sq-talk > .k-scene { inset: 0 0 auto; }
+.tk-ring { flex: 1; min-height: 420px; }
+.tk-key { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 18px; font-size: 15px; color: #b9d8e6; text-shadow: 0 0 6px #000, 0 0 3px #000; }
+.tk-key span::before { content: ""; display: inline-block; width: 26px; margin-right: 7px; vertical-align: middle; border-top: 3px solid var(--c); } .tk-key .k-link::before { border-width: 2px; } .tk-key :is(.k-hold, .k-wait)::before { border-top-style: dotted; }
+.s-coming { --c: var(--ans); } .s-hold { --c: var(--hold); } .s-no { --c: var(--no); } .s-ask, .s-own { --c: var(--ask); } .s-dir { --c: var(--gold); } .s-none { --c: var(--soft); }
+.words .v-seat { margin: 0; padding: 0; border: 0; background: none; } .words button.v-seat { cursor: pointer; } .words .far { opacity: .6; }
+.v-seat .k-av { flex: none; width: var(--a); height: var(--a); display: grid; place-items: center; font-size: calc(var(--a) * .4); font-weight: 600; line-height: 1; color: #04090d; background: var(--c); text-shadow: none; clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); }
 .tk-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; } .tk-acts:empty { display: none; }
 .tk-acts .tk-b, .tk-ask .tk-b { min-height: 54px; padding: 8px 22px; font-size: 18px; }
 .tk-ask { display: flex; justify-content: center; gap: 10px; }
@@ -147,14 +133,11 @@
 .sq .members li, .sq .nets { border-radius: 0; } .sq .members .kick { min-height: 34px; }
 .sq .org-form .row2 { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 
-@media (prefers-reduced-motion: reduce) { .tk-seat { transition: none; } }
-html:is(.perf, .hud-off, .hud-still) .tk-seat { transition: none; }
-html:is(.perf, .hud-off) .talks .tk-hex i { animation: none; opacity: .6; }
 @container (max-width: 1350px) { .ck-cols { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); } #ck-one { grid-column: 1 / -1; } }
 @container (max-width: 1120px) { .sq-talk { grid-template-columns: minmax(0, 1fr) minmax(280px, 340px); } .tk-mid { grid-column: 1 / -1; order: -1; } .tk-ring { flex: none; height: 480px; } .sq-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) { .sq { padding: 10px 12px 80px; } }
 @container (max-width: 760px) { .sq-talk, .sq-cols, .ck-cols { grid-template-columns: minmax(0, 1fr); } .sq .sq-tabs a { padding: 0 11px; font-size: 16px; } #sq-name { margin-left: 0; }
-  .tk-ring { height: 440px; min-height: 0; } .tk-seat { width: 92px; margin-left: -46px; } .tk-seat strong { font-size: 15px; } .tk-seat em { font-size: 14px; padding: 0 4px; } .tk-seat.lead { --z: 60px; } .tk-ask { flex-wrap: wrap; } .tk-ask input { flex: 1 1 100%; min-height: 46px; } .tk-says strong { font-size: 24px; } }
+  .tk-ring { height: 440px; min-height: 0; } .tk-ask { flex-wrap: wrap; } .tk-ask input { flex: 1 1 100%; min-height: 46px; } .tk-says strong { font-size: 24px; } }
 .sq .card :is(p:empty, .ra-msg:empty) { display: none; }
 .sq .ra-people .mate { grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; } .sq .ra-people .mate .btn { grid-column: 3; margin: 0; }
 /* Four pages in one: changing between them is a click, so nothing fades in late. */

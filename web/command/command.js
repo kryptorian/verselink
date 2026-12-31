@@ -92,6 +92,20 @@ function lastSaid(c) {
   return o;
 }
 
+/** The pictures that pilots picked for themselves: name -> picture. Only what the player lets this PC show. */
+const faces = new Map(), low = (t) => (t ?? "").trim().toLowerCase();
+const face = (p) => demo ? "" : faces.get(p.id === v.me ? "" : low(p.name)) ?? "";
+async function pictures() {
+  if (demo || document.hidden) return;
+  try {
+    const d = await (await fetch("/api/radio")).json(), was = JSON.stringify([...faces]);
+    faces.clear();
+    if (d.settings.look.image) faces.set("", d.settings.look.image);
+    if (d.settings.matesPics) for (const m of d.mates) if (m.image && !m.blocked) faces.set(low(m.handle), m.image);
+    if (v && was !== JSON.stringify([...faces])) fit();
+  } catch { /* restarting */ }
+}
+
 /** What this pilot is to the chosen call. */
 function state(p, c) {
   const own = open().find((x) => x.who === p.id);
@@ -362,6 +376,15 @@ function fit() {
   root.style.fontSize = `${rem.toFixed(2)}px`;
   scene(W, H, rem, zoom, size);
 }
+/** Who comes to whom, and who talks directly with whom, as lines from pilot to pilot. */
+function routes(c) {
+  const id = (n) => v.pilots.find((p) => p.name === n)?.id, o = c && !c.done ? c.answers.filter((a) => a.what !== "no").map((a) => [a.who, c.who, a.what, a.what === "hold"]) : [];
+  const l = [...(v.lines ?? []).map((x) => [...x.names.map(id), "dir", !x.on]), ...(v.pairs ?? []).map(([a, b]) => [a, b, "dir", false])];
+  if (v.line) l.push([v.me, id(v.line.with), "dir", !v.line.on]);
+  // One line between two is enough, and the direct call says more.
+  const two = (r) => [r[0], r[1]].sort().join(), seen = new Set(l.map(two));
+  return [...o.filter((r) => !seen.has(two(r))), ...new Map(l.map((r) => [two(r), r])).values()];
+}
 function scene(W, H, rem, zoom, size) {
   const m = $("cmd"), c = chosen(), base = m.getBoundingClientRect(), k = base.width / m.offsetWidth || 1, table = m.dataset.look !== "bridge";
   const box = (s) => { const e = m.querySelector(s); if (!e || getComputedStyle(e).display === "none") return null; const r = e.getBoundingClientRect(); return { l: (r.left - base.left) / k, t: (r.top - base.top) / k, r: (r.right - base.left) / k, b: (r.bottom - base.top) / k }; };
@@ -378,7 +401,7 @@ function scene(W, H, rem, zoom, size) {
   }
   if (el.dataset.system !== system && !talk()) { if (el.dataset.system) { el.classList.remove("jump"); void el.offsetWidth; el.classList.add("jump"); } el.dataset.system = system; }
   if (!talk()) speech.place(el, null);
-  if (talk()) voices(el, { v, c, state, hole, box: [W, H], rem, small: size === "small", initials, said: lastSaid(c) });
+  if (talk()) voices(el, { routes: routes(c), v, c, state, hole, box: [W, H], rem, small: size === "small", initials, said: lastSaid(c), face, big: faces.size ? 1.35 : 1 });
   else if (table) deck(el, { v, c, system, state, distance, hole, box: [W, H], rem, zoom });
   else { bridge(el, { v, c: elsewhere(c) ? null : c, system: inSystem(c), hole, box: [W, H], rem, small: size === "small" }); show($("radar"), radar(v, c, rows, elsewhere(c) ? `No call from ${sys}` : "")); }
   last = sizes();
@@ -531,5 +554,7 @@ es.addEventListener("nav", () => { if (!demo && !document.hidden && v?.waypoint)
 look(["bridge", "voices"].find((l) => l === localStorage.getItem(LOOK)) ?? "table");
 start().then(() => { measure(); setTimeout(measure, 1500); });
 setInterval(measure, 5000);
+pictures();
+setInterval(pictures, 10_000);
 // "2 min ago" goes on by itself.
 setInterval(() => { if (!document.hidden && !document.querySelector("dialog[open]")) (demo ? render() : start()); }, 15_000);

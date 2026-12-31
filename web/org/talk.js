@@ -2,8 +2,8 @@
 // Everything here comes from what players typed, picked, pressed or said, never from the game.
 import { $, v, make, onRender, es, api, put, say, hail, took, cap, pretty } from "./radio.js";
 import { groupOf, colour } from "./calls.js";
-import { VoiceWave } from "/wave.js";
 import { discord } from "/discord.js";
+import { voices } from "/command/voices.js";
 import * as speech from "/command/speech.js";
 
 const SET = "scdash.squad.set.v1", SAY = { coming: "On the way", hold: "Hold on", no: "Can't come" };
@@ -37,7 +37,7 @@ function model() {
   const s = v.settings, inSquad = room && room.role !== "none" && room.ready && room.me;
   const pilots = inSquad ? room.pilots.filter((p) => p.app || p.voice) : [{ id: "me", name: s.callsign || "Pilot", app: true }];
   const me = inSquad ? room.me : "me", calls = inSquad ? room.calls.map((c) => ({ ...c })) : [];
-  const known = (name) => { const p = pilots.find((p) => low(p.name) === low(name)) ?? { id: `n:${low(name)}`, name, guest: true }; if (!pilots.includes(p)) pilots.push(p); return p.id; };
+  const known = (name) => { const p = pilots.find((p) => low(p.name) === low(name)) ?? { id: `n:${low(name)}`, name, guest: true, voice: true }; if (!pilots.includes(p)) pilots.push(p); return p.id; };
   for (const h of v.hails.hails) {
     const c = calls.find((c) => c.id === h.id && !h.test);
     if (c) { Object.assign(c, { spot: h.spot, where: h.where, voice: h.voice }); continue; }
@@ -50,83 +50,50 @@ function model() {
   return { inSquad, pilots, me, open, mine, c, my: c && my(c), line, pairs, station: (inSquad && room.station) || v.place.speaks, commands: inSquad && room.commands, name: (id) => pilots.find((p) => p.id === id)?.name ?? "Somebody" };
 }
 
-// ---------------------------------------------------------------- the ring
-const at = (rx, ry, a) => [50 + rx * Math.cos(a * Math.PI / 180), 48 - ry * Math.sin(a * Math.PI / 180)];
-/** `n` places from one angle to another, not on the ends. */
-const spread = (n, a0, a1) => Array.from({ length: n }, (_, i) => a0 + (a1 - a0) * (i + .5) / n);
-function places(m) {
-  const { pilots, c, line } = m, pos = new Map(), what = new Map(), out = [];
-  const inCall = line?.on ? [m.me, pilots.find((p) => low(p.name) === low(line.with))?.id] : [];
-  for (const p of pilots) {
-    const a = c?.answers.findLast((a) => a.who === p.id)?.what;
-    what.set(p.id, inCall.includes(p.id) ? "dir" : c && p.id === c.who ? "ask" : a ?? (c ? "none" : "quiet"));
-  }
-  if (inCall.length) { pos.set(inCall[0], [31, 47]); if (inCall[1]) pos.set(inCall[1], [69, 47]); }
-  else if (c) pos.set(c.who, [50, 50]);
-  const rest = pilots.filter((p) => !pos.has(p.id)), come = inCall.length ? [] : rest.filter((p) => what.get(p.id) === "coming"), others = rest.filter((p) => !come.includes(p));
-  // Command stands on top while something is going on, so that place stays free.
-  const quiet = !c && !inCall.length;
-  // From the left, all around: straight below stands what the inner ring means.
-  come.map((_, i) => 200 + i * 360 / come.length).forEach((a, i) => pos.set(come[i].id, at(25, 27, a)));
-  const many = others.length > 9;
-  (quiet ? Array.from({ length: others.length }, (_, i) => 270 - i * 360 / others.length) : spread(others.length, 122, 418)).forEach((a, i) => pos.set(others[i].id, at(many && i % 2 ? 33 : what.get(others[i].id) === "hold" ? 39 : 44, many && i % 2 ? 31 : what.get(others[i].id) === "hold" ? 36 : 41, a)));
-  pos.set("*", quiet ? [50, 48] : [50, 8]);
-  if (inCall.length) for (const p of others) out.push(p.id);
-  return { pos, what, away: out, quiet, inCall };
-}
-const seats = new Map();
-function seat(id) {
-  if (!seats.has(id)) {
-    const li = make("li", { className: "tk-seat" }, make("span", { className: "tk-hex" }, make("i"), make("b"), make("img", { alt: "", hidden: true })), make("strong"), make("em"), discord());
-    seats.set(id, li);
-    $("tk-seats").append(li);
-  }
-  return seats.get(id);
-}
+// ---------------------------------------------------------------- the table
+/** The picture a pilot picked for themselves, if this PC shows it. */
 function face(p, me) {
   if (p.id === me) return v.settings.look.image;
   const m = v.settings.matesPics && v.mates.find((m) => low(m.handle) === low(p.name) && !m.blocked);
   return m ? m.image : "";
 }
-let wave = null, waveOff = 0;
-function ring(m) {
-  const { pos, what, away, quiet, inCall } = places(m), { c, line, pairs } = m, speaks = (p) => p === "*" ? speech.speaks(true) : speech.speaks(false, p.name);
-  const all = [...m.pilots, "*"], used = new Set();
-  $("tk-ring").classList.toggle("many", m.pilots.length > 10);
-  $("tk-ring").dataset.now = inCall.length ? "dir" : c ? "ask" : "quiet";
-  for (const p of all) {
-    const id = p === "*" ? "*" : p.id, e = seat(id), [x, y] = pos.get(id), k = p === "*" ? "st" : what.get(id), [hex, strong, em, dc] = e.children, talks = speaks(p);
-    const pair = pairs.find((q) => q.includes(id)), withWhom = pair && !inCall.includes(id) ? m.name(pair.find((q) => q !== id)) : "";
-    used.add(id);
-    e.style.left = `${x}%`; e.style.top = `${y}%`;
-    e.className = `tk-seat s-${withWhom ? "dir" : k}${(p === "*" ? quiet : k === "ask" || k === "dir") ? " lead" : ""}${talks ? " talks" : ""}${away.includes(id) || p.away ? " far" : ""}`;
-    setText(hex.children[1], initials(p === "*" ? m.station : p.name));
-    const pic = p === "*" ? "" : face(p, m.me), img = hex.children[2];
-    if (img.dataset.is !== (pic || "")) { img.dataset.is = pic || ""; img.hidden = !pic; if (pic) img.src = `/api/radio/picture/${pic}`; }
-    dc.hidden = p === "*" || !!p.app;
-    setText(strong, p === "*" ? m.station : `${p.name}${id === m.me ? " (you)" : ""}`);
-    setText(em, talks ? "Speaking" : p === "*" ? (line && !line.on && !line.asks ? "Connecting" : c ? "Coordinates" : inCall.length ? "Stays in the loop" : "Listening") : p.away ? "Away" : withWhom ? `Talks with ${withWhom}` : k === "dir" ? "Listening" : k === "ask" ? "Needs support" : SAY[k] ?? (c ? "No answer yet" : "Ready"));
-  }
-  for (const [id, e] of seats) if (!used.has(id)) { e.remove(); seats.delete(id); }
-  const l = [], draw = (a, b, k) => { const p = pos.get(a), q = pos.get(b); if (p && q) l.push(`<line class="${k}" x1="${p[0]}" y1="${p[1] - 2}" x2="${q[0]}" y2="${q[1] - 2}"/>`); };
-  if (c && !inCall.length) for (const [id, k] of what) if (k === "coming" || k === "hold") draw(id, c.who, k);
-  if (line && !line.on) { const o = m.pilots.find((p) => low(p.name) === low(line.with)); if (o) { if (line.asks || !m.c || line.yes) draw(m.me, o.id, "dir"); else { draw("*", m.me, "dir"); draw("*", o.id, "dir"); } } }
-  for (const [a, b] of pairs) if (!inCall.includes(a)) draw(a, b, "dir");
-  const links = l.join("");
-  if ($("tk-links").dataset.is !== links) { $("tk-links").dataset.is = links; $("tk-links").innerHTML = links; }
-  $("tk-inner").hidden = !c || !!inCall.length;
-  $("tk-wave").hidden = !inCall.length;
-  if (inCall.length) wave ??= new VoiceWave($("tk-wave"), { width: 210, height: 70, color: "#ffcf7d", gap: document.documentElement.classList.contains("perf") ? 80 : 33 });
-  else wave?.stop();
+/** With animations off the player can still let the voices move, here and on the command screen. */
+function letMove() {
+  const b = make("button", { type: "button", className: "tk-b small", textContent: "Let the voices move", title: "Animations are switched off in the settings. This lets only the waves of speech move." });
+  b.onclick = () => speech.letMove();
+  return b;
 }
-/** The wave between two in a call moves only while one of them speaks. */
-function loud(level) {
-  if (!wave || $("tk-wave").hidden || !on) return;
-  wave.start();
-  wave.speakNow(level ?? .4);
-  clearTimeout(waveOff);
-  waveOff = setTimeout(() => { wave?.speakNow(0); waveOff = setTimeout(() => wave?.stop(), 900); }, 600);
+/** The squad around its station: the same table as the command screen's Roleplay look, with larger pictures. */
+function table(m) {
+  const el = $("tk-scene"), ring = $("tk-ring"), mid = ring.parentElement, all = el.parentElement;
+  if (!ring.offsetWidth) return;
+  const { c, line, pairs, me } = m, alone = all.offsetWidth - mid.offsetWidth < 40, W = all.offsetWidth, H = alone ? mid.offsetTop + mid.offsetHeight : all.offsetHeight;
+  const x = mid.offsetLeft, y = mid.offsetTop + ring.offsetTop - (ring.offsetParent === mid ? 0 : mid.offsetTop), w = ring.offsetWidth, h = ring.offsetHeight, small = w < 560;
+  const rem = Math.max(14, Math.min(24, Math.min(w * .02, h * .026)));
+  el.style.height = `${H}px`;
+  el.style.setProperty("--r", `${rem.toFixed(1)}px`);
+  const other = line && m.pilots.find((p) => low(p.name) === low(line.with))?.id, inCall = line?.on ? [me, other] : [], pairOf = (id) => pairs.find((q) => q.includes(id));
+  const talks = (p) => speech.speaks(false, p.name);
+  const state = (p) => {
+    const a = c?.answers.findLast((a) => a.who === p.id)?.what, q = pairOf(p.id);
+    const k = inCall.includes(p.id) ? "dir" : c && p.id === c.who ? "ask" : q ? "dir" : a ?? (m.open.some((o) => o.who === p.id) ? "own" : "none");
+    return [k, talks(p) ? "Speaking" : p.away ? "Away" : inCall.includes(p.id) ? "Listening" : q ? `Talks with ${m.name(q.find((x) => x !== p.id))}` : k === "ask" ? "Needs support" : k === "own" ? "Own call" : SAY[k] ?? (c ? "No answer yet" : "Ready")];
+  };
+  const routes = [];
+  if (c) for (const p of m.pilots) { const a = c.answers.findLast((a) => a.who === p.id)?.what; if (p.id !== c.who && !(inCall.includes(p.id) && inCall.includes(c.who)) && !(pairOf(p.id)?.includes(c.who)) && (a === "coming" || a === "hold")) routes.push([p.id, c.who, a, a === "hold"]); }
+  if (other) routes.push([me, other, "dir", !line.on]);
+  for (const [a, b] of pairs) if (!(inCall.includes(a) && inCall.includes(b))) routes.push([a, b, "dir"]);
+  const has = (k, soft) => routes.some((r) => r[2] === k && !!r[3] === soft);
+  const key = [["link", "var(--hi)", `Pilot to ${m.station}`], has("coming", false) && ["way", "var(--ans)", "Comes to help"], has("hold", true) && ["hold", "var(--hold)", "Asks to hold on"], has("dir", true) && ["wait", "var(--gold)", "Waits for a direct call"], has("dir", false) && ["dir", "var(--gold)", "Pilot to pilot"]].filter(Boolean);
+  const still = speech.moves() === "still";
+  if ($("tk-key").dataset.is !== `${key}${still}`) { $("tk-key").dataset.is = `${key}${still}`; $("tk-key").replaceChildren(...key.map(([k, color, t]) => { const e = make("span", { className: `k-${k}`, textContent: t }); e.style.setProperty("--c", color); return e; }), ...(still ? [letMove()] : [])); }
+  voices(el, {
+    v: { pilots: m.pilots, station: m.station }, c: inCall.length ? null : c, state, hole: [x, y, w, h], box: [W, H], rem, small, initials, routes,
+    face: (p) => face(p, me), big: m.pilots.length > 10 ? 1.2 : 1.7, name: (p) => `${p.name}${p.id === me ? " (you)" : ""}`,
+    label: (p) => p.id === me ? "You. Press to change your picture" : "",
+  });
 }
+$("tk-scene").addEventListener("click", (e) => { if (e.target.closest("button.v-seat")) location.hash = "#character"; });
 
 // ---------------------------------------------------------------- what is going on, and what the player can do
 function words(m) {
@@ -236,7 +203,6 @@ export function draw() {
   const [k, head, sub] = words(m);
   $("tk-head").className = k ? `h-${k}` : "";
   setText($("tk-head"), head); setText($("tk-sub"), sub);
-  ring(m);
   const several = m.open.length > 1 && !m.line;
   $("tk-calls").hidden = !several;
   if (several) $("tk-calls").replaceChildren(...m.open.map((c) => { const b = make("button", { type: "button", className: c === m.c ? "on" : "", ariaPressed: String(c === m.c), textContent: c.who === m.me ? "Your call" : `${c.name} needs support` }); b.onclick = () => { picked = c.id; draw(); }; return b; }));
@@ -249,6 +215,7 @@ export function draw() {
   b.classList.toggle("hot", !m.c);
   side(m);
   feed(m);
+  table(m);
 }
 $("tk-ask").onsubmit = async (e) => { e.preventDefault(); await hail({ do: "ask", words: $("tk-words").value }, e.submitter); if (!$("msg").textContent) $("tk-words").value = ""; load(); };
 
@@ -262,15 +229,21 @@ addEventListener("blur", () => talk(false));
 
 es.addEventListener("command", (e) => { room = JSON.parse(e.data); draw(); });
 es.addEventListener("hail", () => load());
-for (const [kind, f] of [["radio_speaker", speech.line], ["radio_live", (m) => { speech.live(m); if (m.on) loud(m.level); }], ["radio_talk", (m) => {
+for (const [kind, f] of [["radio_speaker", speech.line], ["radio_live", speech.live], ["radio_talk", (m) => {
   if (!v) return;
   const x = model();
   speech.mine(m, x.name(x.me));
-  if (m.phase === "level") { $("tk-talk").lastElementChild.style.width = `${m.level * 100}%`; loud(m.level); } else setTimeout(() => side(model()), 0);
+  if (m.phase === "level") { $("tk-talk").lastElementChild.style.width = `${m.level * 100}%`; } else setTimeout(() => side(model()), 0);
 }]]) es.addEventListener(kind, (e) => f(JSON.parse(e.data)));
-speech.onChange(() => { if (v && on) ring(model()); });
+speech.onChange(() => { if (v && on) table(model()); });
+// The table follows the window and everything around it.
+let soon = 0;
+const refit = () => { cancelAnimationFrame(soon); soon = requestAnimationFrame(() => { if (v && on) table(model()); }); };
+new ResizeObserver(refit).observe($("tk-ring"));
+new ResizeObserver(refit).observe($("tk-scene").parentElement);
+document.fonts?.ready.then(refit);
 
-export function showTalk(yes) { on = yes; if (yes) { load(); draw(); } }
+export function showTalk(yes) { on = yes; if (yes) { load(); draw(); } else speech.place($("tk-scene"), null); }
 onRender(draw);
 load(); // the name of the squad stands on every tab
 setInterval(() => { if (!document.hidden) load(); }, 10_000);

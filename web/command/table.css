@@ -1,0 +1,40 @@
+/* The round table with the squad around it, drawn by voices.js and speech.js: the Roleplay look of the command screen
+   and the Squad page's Talk. The page around it sets the colours --s-…, and --r if a letter isn't 1rem there. */
+.k-scene { position: absolute; inset: 0; overflow: hidden; }
+.k-scene > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.k-scene > svg { overflow: hidden; }
+.words { pointer-events: none; }
+.words > * { position: absolute; margin: 0; white-space: nowrap; line-height: 1.15; text-shadow: 0 0 6px #000, 0 0 3px #000, 0 1px 2px #000; }
+.k-voice { pointer-events: none; }
+.v-l { fill: none; stroke-width: 1.2; }
+.words .v-seat { pointer-events: auto; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .1rem; text-align: center; }
+.v-seat.on-air b { text-decoration: underline; text-decoration-color: var(--c); text-decoration-thickness: .14em; text-underline-offset: .16em; }
+.v-seat.on-air .k-av { background: #fff; color: #04121c; }
+.words div.v-seat { pointer-events: none; }
+.v-seat .k-av { --a: inherit; font-style: normal; }
+.v-seat b { font-weight: 600; font-size: var(--r, 1rem); color: #fff; }
+.v-seat span { padding: .05rem .4rem; font-size: calc(var(--r, 1rem) * .88); color: var(--c); background: #01070db8; }
+/* The bars that move take the place of the drawn ones. */
+.talking .fx-bar { visibility: hidden; }
+.fx { display: none; pointer-events: none; }
+.v-seat .pic { position: relative; }
+.v-seat .pic img { position: absolute; inset: 5%; width: 90%; height: 90%; object-fit: cover; clip-path: polygon(50% 0, 95% 25%, 95% 75%, 50% 100%, 5% 75%, 5% 25%); }
+.v-link { fill: none; stroke: #5fd4ff; stroke-width: 1.8; opacity: .75; }
+.v-route { fill: none; stroke: currentColor; stroke-width: 3.4; stroke-dasharray: 9 6; stroke-linejoin: round; }
+.v-route.soft { stroke-width: 2.2; stroke-dasharray: 3 8; }
+
+/* What moves: never in Performance Mode or with animations off. While somebody speaks only the waves move: big
+   see-through layers that turn under them can hold them up for seconds. */
+html:not(.perf, .hud-off) {
+  & .fx { display: block; }
+  & .fx i { position: absolute; left: var(--x); top: var(--y); }
+  & .fx-beam { width: calc(var(--w) * 2); height: calc(var(--w) * 2); margin: calc(var(--w) * -1); transform: scaleY(var(--s)) rotate(0); border-radius: 50%; background: conic-gradient(#5fd4ff00 0 290deg, #5fd4ff30 359deg, #5fd4ff00); -webkit-mask: radial-gradient(closest-side, #000 35%, transparent 94%); mask: radial-gradient(closest-side, #000 35%, transparent 94%); animation: fx-turn 14s steps(280) infinite; will-change: transform; }
+  & .fx-sun { --r: calc(var(--w) * .26); width: calc(var(--r) * 2); height: calc(var(--r) * 2); margin: calc(var(--r) * -1); border-radius: 50%; background: radial-gradient(closest-side, var(--sun), transparent); animation: fx-breathe 5s steps(60) infinite alternate; will-change: opacity, transform; }
+  & .talking .fx { display: none; }
+  & .on-air .k-av { transform: scale(calc(1 + .16 * var(--lv, 0))); }
+  & .v-route { animation: fx-flow 1.2s steps(10) infinite; }
+  & .talking .v-route { animation: none; }
+}
+@keyframes fx-turn { to { transform: scaleY(var(--s)) rotate(-360deg); } }
+@keyframes fx-breathe { from { opacity: .25; transform: scale(.92); } to { opacity: .6; transform: scale(1.12); } }
+@keyframes fx-flow { to { stroke-dashoffset: -30; } }

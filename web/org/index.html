@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="../dashboard.css">
   <link rel="stylesheet" href="/rolecard.css">
   <link rel="stylesheet" href="radio.css">
+  <link rel="stylesheet" href="/command/table.css">
   <link rel="stylesheet" href="squad.css">
   <script src="/hud.js" defer></script>
 </head>
@@ -25,6 +26,7 @@
       <a id="sq-command" class="sq-link" href="/command/">Command screen</a>
     </div>
     <section class="sq-tab sq-talk" id="tab-talk" aria-label="Talk">
+      <div id="tk-scene" class="k-scene"><canvas hidden aria-hidden="true"></canvas><div class="fx" aria-hidden="true"><i class="fx-beam"></i><i class="fx-sun"></i></div><svg aria-hidden="true"></svg><canvas class="k-voice" aria-hidden="true"></canvas><div class="words"></div></div>
       <div class="sq-p tk-quick">
         <div class="sq-head"><h2>Quick calls</h2><a href="#calls">Change keys</a></div>
         <div id="tk-sets" class="sq-sets" role="group" aria-label="Kind of call"></div>
@@ -43,12 +45,8 @@
       <div class="tk-mid">
         <div id="tk-calls" class="tk-calls" role="group" aria-label="Calls for support" hidden></div>
         <div class="tk-says" aria-live="polite"><strong id="tk-head"></strong><span id="tk-sub"></span></div>
-        <div id="tk-ring" class="tk-ring">
-          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><ellipse class="tk-out" cx="50" cy="48" rx="44" ry="41"/><ellipse class="tk-in" cx="50" cy="48" rx="25" ry="27"/><g id="tk-links"></g></svg>
-          <span id="tk-inner" hidden>Inner ring: on the way</span>
-          <div id="tk-wave" aria-hidden="true" hidden></div>
-          <ul id="tk-seats"></ul>
-        </div>
+        <div id="tk-ring" class="tk-ring"></div>
+        <p id="tk-key" class="tk-key"></p>
         <div id="tk-acts" class="tk-acts"></div>
         <form id="tk-ask" class="tk-ask" hidden><input id="tk-words" maxlength="160" autocomplete="off" placeholder="What you need, if you like: engine is dead, near Daymar" aria-label="What you need"><button class="tk-b hot" type="submit"><span>I need support</span></button></form>
       </div>

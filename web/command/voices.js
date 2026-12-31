@@ -4,7 +4,7 @@
 import { view } from "./deck.js";
 import { esc, show, markOf, MARK } from "./map.js";
 import { ROWS, place, speaks } from "./speech.js";
-const f1 = (n) => n.toFixed(1), RAD = Math.PI / 180, ORDER = ["coming", "hold", "no", "none", "own"];
+const f1 = (n) => n.toFixed(1), RAD = Math.PI / 180, ORDER = ["dir", "coming", "hold", "no", "none", "own"];
 
 /** Who sits where, in degrees: the caller in front, the others around from the left, grouped by their answer. */
 function seats(v, c, state) {
@@ -12,7 +12,9 @@ function seats(v, c, state) {
   const groups = ORDER.map((k) => ({ k, l: rest.filter((x) => x.s[0] === k) })).filter((g) => g.l.length), gap = 5;
   if (from) { from.a = 270; from.r = 11.4; }
   // Without a call the first group sits in front: behind the station its name would cover them.
-  const start = from ? 238 : 90, whole = from ? 296 : 360, each = (whole - gap * (groups.length + (from ? 1 : 0))) / Math.max(1, rest.length), two = rest.length > 9;
+  const whole = from ? 296 : 360, each = (whole - gap * (groups.length + (from ? 1 : 0))) / Math.max(1, rest.length), two = rest.length > 9;
+  // Those in a direct call sit in front, next to each other.
+  const talk = groups[0]?.k === "dir" ? groups[0].l.length : 0, start = from ? 238 : talk ? 270 + (each * talk + gap) / 2 : 90;
   let a = start - gap / 2, n = 0;
   const arcs = from ? [{ k: "ask", a0: 241, a1: 299 }] : [];
   for (const g of groups) {
@@ -26,9 +28,11 @@ function seats(v, c, state) {
   return { list: from ? [from, ...rest] : rest, arcs };
 }
 
-export function voices(el, { v, c, state, hole, box, rem, small, initials, said }) {
+/** `face` gives a pilot's own picture or nothing, `big` is how much larger the badges are, `routes` are lines on the table
+    from one pilot to another as [from, to, colour, soft], and `label` is what a badge does when it is pressed: "" for nothing. */
+export function voices(el, { v, c, state, hole, box, rem, small, initials, said, face = () => "", big = 1, routes = [], label = (p, s) => `${p.name}: ${s}`, name = (p) => p.name }) {
   el.querySelector("canvas").hidden = true;
-  const up = (small ? 2.2 : 4.2) * rem, cam = view([hole[0], hole[1] + up, hole[2], Math.max(60, hole[3] - up)]);
+  const up = (small ? 2.2 : 4.2) * rem * (big > 1 ? 1.25 : 1), cam = view([hole[0], hole[1] + up, hole[2], Math.max(60, hole[3] - up)]);
   const at = (r, a, y = 0) => cam.at(r * Math.cos(a * RAD), y, -r * Math.sin(a * RAD)), P = (q) => `${f1(q[0])} ${f1(q[1])}`;
   const arc = (r, a0, a1, back) => { const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / 4)); let d = ""; for (let i = 0; i <= n; i++) d += `${i || back ? "L" : "M"}${P(at(r, a0 + (a1 - a0) * i / n))}`; return d; };
   const band = (r0, r1, a0, a1) => `${arc(r0, a0, a1)}${arc(r1, a1, a0, true)}Z`;
@@ -66,33 +70,56 @@ export function voices(el, { v, c, state, hole, box, rem, small, initials, said 
   s += wall(bars.front);
 
   // The seats, and a line to the station for everybody who answered.
+  const seat = (id) => list.find((x) => x.p.id === id), going = new Set();
+  // In from one seat, around the bars, and out to the other: the shorter way. It leaves beside the line to the station.
+  const way = (a, b, r) => {
+    const d = (b.a - a.a + 540) % 360 - 180, side = Math.min(8, Math.abs(d) / 3) * Math.sign(d || 1), a0 = a.a + side, a1 = a.a + d - side, n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / 4));
+    return [at(a.r - .9, a.a + side * .8, .1), ...Array.from({ length: n + 1 }, (_, i) => at(r, a0 + (a1 - a0) * i / n, .1)), at(b.r - .9, b.a - side * .8, .1)];
+  };
+  // Whose voice goes straight to another pilot, and on which way.
+  const ways = new Map();
+  let paths = "";
+  for (const [i, j, k, soft] of routes) {
+    const a = seat(i), b = seat(j);
+    if (!a || !b) continue;
+    const w = way(a, b, k === "dir" ? 8.1 : k === "hold" ? 6.8 : 7.4);
+    going.add(i);
+    if (k === "dir") { going.add(j); if (!soft) { ways.set(a.p.name.trim().toLowerCase(), w); ways.set(b.p.name.trim().toLowerCase(), [...w].reverse()); } }
+    paths += `<path class="v-route${soft ? " soft" : ""}" style="color:var(--s-${k})" d="M${w.map(P).join("L")}"/>`;
+    const [q, z] = [w.at(-1), w.at(-2)], l = Math.hypot(q[0] - z[0], q[1] - z[1]) || 1, ux = (q[0] - z[0]) / l, uy = (q[1] - z[1]) / l, t = q[2] * .42;
+    if (!soft && k !== "dir") paths += `<path style="color:var(--s-${k})" fill="currentColor" d="M${P([q[0] + ux * t, q[1] + uy * t])}L${P([q[0] - uy * t * .7, q[1] + ux * t * .7])}L${P([q[0] + uy * t * .7, q[1] - ux * t * .7])}Z"/>`;
+  }
+  // Everybody's own line to the station.
+  for (const x of list) if (!x.p.away) s += `<path class="v-link" d="M${P(at(x.r - 1.3, x.a, .1))}L${P(at(6.3, x.a, .1))}"${ways.has(x.p.name.trim().toLowerCase()) ? ' opacity=".3"' : ""}/>`;
+  s += paths;
   const hex = (x, r) => { const q = [x.r * Math.cos(x.a * RAD), -x.r * Math.sin(x.a * RAD)]; let d = ""; for (let i = 0; i < 6; i++) d += `${i ? "L" : "M"}${P(cam.at(q[0] + r * Math.cos(i * 60 * RAD), .05, q[1] + r * Math.sin(i * 60 * RAD)))}`; return `${d}Z`; };
   const tight = list.length > 10 ? .72 : 1;
   for (const x of [...list].sort((a, b) => Math.sin(b.a * RAD) - Math.sin(a.a * RAD))) {
     const [px, py, k] = at(x.r, x.a), on = x.s[0] !== "none";
-    s += `<g style="color:var(--s-${x.s[0]})"${x.p.away ? ' opacity=".45"' : ""}><ellipse cx="${f1(px)}" cy="${f1(py)}" rx="${f1(k * .85 * tight)}" ry="${f1(k * .55 * tight)}" fill="currentColor" opacity=".6" filter="url(#vb)"/><path d="${hex(x, .95 * tight)}" fill="none" stroke="currentColor" stroke-width="2"/><path d="${hex(x, 1.28 * tight)}${hex(x, 1.6 * tight)}" class="v-l" stroke="currentColor" opacity=".35"/>${on && x.s[0] !== "own" ? `<path d="M${P(at(8.7, x.a, .2))}Q${P(at(7.5, x.a, 1.5))} ${P(at(6.3, x.a, .2))}" class="v-l" stroke="currentColor" style="stroke-width:2.4;stroke-dasharray:6 4" data-flow=""/>` : ""}</g>`;
+    s += `<g style="color:var(--s-${x.s[0]})"${x.p.away ? ' opacity=".45"' : ""}><ellipse cx="${f1(px)}" cy="${f1(py)}" rx="${f1(k * .85 * tight)}" ry="${f1(k * .55 * tight)}" fill="currentColor" opacity=".6" filter="url(#vb)"/><path d="${hex(x, .95 * tight)}" fill="none" stroke="currentColor" stroke-width="2"/><path d="${hex(x, 1.28 * tight)}${hex(x, 1.6 * tight)}" class="v-l" stroke="currentColor" opacity=".35"/>${on && x.s[0] !== "own" && !going.has(x.p.id) ? `<path d="M${P(at(8.7, x.a, .2))}Q${P(at(7.5, x.a, 1.5))} ${P(at(6.3, x.a, .2))}" class="v-l" stroke="currentColor" style="stroke-width:2.4;stroke-dasharray:6 4" data-flow=""/>` : ""}</g>`;
   }
 
   // The words: where two would cover each other, the later one gets shorter.
   const taken = [], [W0, W1, H0] = [hole[0] + 2, hole[0] + hole[2] - 2, hole[1]];
   const hit = (q) => taken.some((e) => q[0] < e[2] && q[2] > e[0] && q[1] < e[3] && q[3] > e[1]);
-  const size = Math.max(1.45 * rem, Math.min((small ? 2 : 3) * rem, cam.at(0, 0, 0)[2] * 1.75 * tight)), wOf = (t, k) => t.length * k * rem;
+  const size = big * Math.max(1.45 * rem, Math.min((small ? 2 : 3) * rem, cam.at(0, 0, 0)[2] * 1.75 * tight)), wOf = (t, k) => t.length * k * rem;
   const cut = (t) => t.length > 32 ? `${t.slice(0, 31).trimEnd()}…` : t;
   let o = "";
   const core = said?.command ? cut(said.command) : "";
   { const w = Math.max(wOf(v.station, .62), wOf(core, .5)) + .8 * rem, two = core && !small, hh = (two ? 2.6 : 1.4) * rem, y = list.length > 10 ? y0 + k0 * 1.45 : y0 - k0 * 1.5 - hh; taken.push([x0 - w / 2, y, x0 + w / 2, y + hh]); o += `<div class="v-seat s-ask" data-station="" style="left:${f1(x0)}px;top:${f1(y)}px"><b>${esc(v.station)}</b>${two ? `<span>“${esc(core)}”</span>` : ""}</div>`; }
   for (const x of [...list].sort((a, b) => (b.s[0] === "ask") - (a.s[0] === "ask") || ORDER.indexOf(a.s[0]) - ORDER.indexOf(b.s[0]))) {
-    const [px, py] = at(x.r, x.a), q = said?.[x.p.id] ? `“${cut(said[x.p.id])}”` : x.p.away ? "Away" : x.s[1];
+    const [px, y1] = at(x.r, x.a), py = y1 + Math.max(0, -Math.sin(x.a * RAD)) * size * .42, q = said?.[x.p.id] ? `“${cut(said[x.p.id])}”` : x.p.away ? "Away" : x.s[1];
     let best = null;
     for (const lines of small ? [1, 0] : [2, 1, 0]) {
-      const w = Math.max(size, lines ? wOf(x.p.name + (markOf(x.p) && MARK), .62) : 0, lines > 1 ? wOf(q, .5) + .8 * rem : 0), hh = size + [0, 1.25, 2.5][lines] * rem, cx = Math.min(W1 - w / 2, Math.max(W0 + w / 2, px)), y = Math.max(H0, py - .5 * rem - hh), b = [cx - w / 2, y, cx + w / 2, y + hh];
+      const w = Math.max(size, lines ? wOf(name(x.p) + (markOf(x.p) && MARK), .62) : 0, lines > 1 ? wOf(q, .5) + .8 * rem : 0), hh = size + [0, 1.25, 2.5][lines] * rem, cx = Math.min(W1 - w / 2, Math.max(W0 + w / 2, px)), y = Math.max(H0, py - .5 * rem - hh), b = [cx - w / 2, y, cx + w / 2, y + hh];
       if (!hit(b) || !lines) { best = { b, lines, cx, y }; break; }
     }
     taken.push(best.b);
-    o += `<button type="button" class="v-seat s-${x.s[0]}" data-pilot="${esc(x.p.id)}" data-name="${esc(x.p.name)}" aria-label="${esc(`${x.p.name}: ${x.p.away ? "Away" : x.s[1]}`)}" style="left:${f1(best.cx)}px;top:${f1(best.y)}px;--a:${f1(size)}px"><i class="k-av">${esc(initials(x.p.name))}</i>${best.lines ? `<b>${esc(x.p.name)}${markOf(x.p)}</b>` : ""}${best.lines > 1 ? `<span>${esc(q)}</span>` : ""}</button>`;
+    const pic = face(x.p), press = label(x.p, x.p.away ? "Away" : x.s[1]), tag = press ? "button" : "div";
+    o += `<${tag}${press ? ` type="button" aria-label="${esc(press)}"` : ""} class="v-seat s-${x.s[0]}${x.p.away ? " far" : ""}" data-pilot="${esc(x.p.id)}" data-name="${esc(x.p.name)}" style="left:${f1(best.cx)}px;top:${f1(best.y)}px;--a:${f1(size)}px"><i class="k-av${pic ? " pic" : ""}">${esc(initials(x.p.name))}${pic ? `<img src="/api/radio/picture/${esc(pic)}" alt="">` : ""}</i>${best.lines ? `<b>${esc(name(x.p))}${markOf(x.p)}</b>` : ""}${best.lines > 1 ? `<span>${esc(q)}</span>` : ""}</${tag}>`;
   }
   { const [x, y] = cam.at(0, 1.7, 0); el.querySelector(".fx").style.cssText = `--x:${f1(x)}px;--y:${f1(y)}px;--w:${f1(cam.f * 18 / cam.D)}px;--s:${cam.S.toFixed(3)};--sun:#ffbe6e`; }
   show(el.querySelector("svg"), s);
   show(el.querySelector(".words"), o);
-  place(el, { cam, list, rem, box });
+  place(el, { cam, list, rem, box, ways });
 }

@@ -125,6 +125,18 @@ function step(t) {
   paint(now(), how === "light");
 }
 
+/** `n` + 1 places evenly along a line of points [x, y, size], each with the direction across it. */
+function along(pts, n) {
+  const at = [0];
+  for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  let j = 1;
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const d = at.at(-1) * i / n;
+    while (j < pts.length - 1 && at[j] < d) j++;
+    const a = pts[j - 1], b = pts[j], l = at[j] - at[j - 1] || 1, f = Math.min(1, (d - at[j - 1]) / l);
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, (a[1] - b[1]) / l, (b[0] - a[0]) / l];
+  });
+}
 const noise = (i, n) => { const x = Math.sin(i * 127.1 + n * 311.7) * 43758.5453; return x - Math.floor(x); };
 function paint(t, light) {
   const { cam, list, rem, box } = geo, c = el.querySelector(".k-voice"), q = Math.min(light ? LIGHT : 1.25, (devicePixelRatio || 1) * (Number(document.documentElement.style.zoom) || 1));
@@ -150,7 +162,7 @@ function paint(t, light) {
     k.n = n;
     k.past.length = Math.min(k.past.length, KEEP);
     now_.set(id, k.sm);
-    who.push({ k, x, c: k.station ? "*" : x.s[0], a: x?.a });
+    who.push({ k, x, c: k.station ? "*" : x.s[0], a: x?.a, way: geo.ways?.get(id) });
   }
   if (!light) mark(now_);
   const P = (r, a, y = 0) => cam.at(r * Math.cos(a * RAD), y, -r * Math.sin(a * RAD)), path = (pts) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); };
@@ -163,7 +175,9 @@ function paint(t, light) {
     geo.bars.forEach((row, r) => row.forEach(([a, b, u], i) => {
       if (a < 180 !== back) return;
       let tall = .13, top = .1, col = "";
-      for (const { k, c, a: from } of who) {
+      for (const { k, c, a: from, way } of who) {
+        // A direct call goes past the station.
+        if (way) continue;
         const d = from == null ? 0 : Math.abs((a - from + 540) % 360 - 180);
         if (d > 80) continue;
         const past = k.past[from == null ? 1 + r * 3 : Math.floor(d / 7) + (2 - r) * 2] ?? 0;
@@ -195,7 +209,16 @@ function paint(t, light) {
   }
   rows(false);
 
-  for (const { k, x, c: s } of who) {
+  // The station's voice on its way out to everybody.
+  if (st) {
+    g.strokeStyle = colors("*"); g.lineWidth = 3;
+    for (const x of list) if (!x.p.away) for (let i = 0; i < 2; i++) {
+      const f = ((t - st.k.start) / 900 + i / 2) % 1, p = st.k.past[Math.floor(f * 14)] ?? 0, r = 6.3 + (x.r - 7.8) * f;
+      g.globalAlpha = Math.min(1, p * 1.8) * (1 - f * .5);
+      path([P(r, x.a, .1), P(r + .55, x.a, .1)]); g.stroke();
+    }
+  }
+  for (const { k, x, c: s, way } of who) {
     if (!x) continue;
     const color = colors(s), l = k.sm, [sx, sy, sk] = P(x.r, x.a);
     // Rings on the floor around the seat.
@@ -207,11 +230,11 @@ function paint(t, light) {
       path(Array.from({ length: 7 }, (_, j) => cam.at(o[0] + r * Math.cos(j * 60 * RAD), .05, o[1] + r * Math.sin(j * 60 * RAD)))); g.stroke();
     }
     if (!light) glow(sx, sy - sk * .4, sk * (1.6 + l), color, .12 + .4 * l);
-    // The voice on its way from the seat to the station.
-    const N = 44, R0 = x.r - 1.2, R1 = 6.2, e0 = P(R0, x.a, .3), e1 = P(R1, x.a, .3), far = Math.hypot(e1[0] - e0[0], e1[1] - e0[1]) || 1, ux = (e0[1] - e1[1]) / far, uy = (e1[0] - e0[0]) / far;
+    // The voice on its way from the seat to the station, or to the other pilot of a direct call.
+    const N = way ? 90 : 44, line = along(way ?? [P(x.r - 1.2, x.a, .3), P(6.2, x.a, .3)], N);
     for (const [m, al, lw] of [[1, .95, 2.4], [-.6, .4, 1.4]]) {
       g.globalAlpha = al * Math.min(1, .25 + l * 1.4); g.lineWidth = lw;
-      path(Array.from({ length: N + 1 }, (_, i) => { const f = i / N, p = k.past[Math.floor(f * 12)] ?? 0; const b = P(R0 + (R1 - R0) * f, x.a, .3), d = m * p * .8 * b[2] * Math.sin(Math.PI * f) * Math.sin(f * 26 - t / 55); return [b[0] + ux * d, b[1] + uy * d]; }));
+      path(Array.from({ length: N + 1 }, (_, i) => { const f = i / N, p = k.past[Math.floor(f * 12)] ?? 0, b = line[i], d = m * p * .8 * b[2] * Math.sin(Math.PI * f) * Math.sin(f * (way ? 60 : 26) - t / 55); return [b[0] + b[3] * d, b[1] + b[4] * d]; }));
       g.stroke();
     }
     if (light) continue;

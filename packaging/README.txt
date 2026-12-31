@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.244
+  Squad page, Talk: your squad sits around the round table of the command screen's Roleplay look, with everybody's own
+  picture, larger than before. Lines show who talks to whom: blue from each pilot to Command, gold from pilot to pilot in a
+  direct call, green arrows from those who come to the one who needs help. A voice runs along its line while somebody speaks.
+  The command screen's Roleplay look has the same lines and the pictures too. Press your own picture to change it.
+
 New in 0.4.242
   Roleplay cards: let your chosen voice say the card to your squad. Press "Send with my voice" on the Squad page, a key you
   set, or say "send card" after push-to-talk. It goes where your calls go: only you, VerseLink, Discord or both.
