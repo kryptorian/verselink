@@ -2919,6 +2919,17 @@ mod tests {
         speak(5004, "am_puck", "Command, I don't need support any more.").await;
         wait("relay", 8, 40).await;
         assert_eq!(seen("relay")[0], "All wings, this is Command: Marcus no longer needs support. Thank you.");
+        // What people call any station counts too, and "relay comment" is a misheard "relay command". A comment alone isn't.
+        speak(5004, "am_puck", "Comment, radio check.").await;
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert_eq!(seen("relay").len(), 8);
+        speak(5004, "am_puck", "Station, radio check.").await;
+        wait("relay", 9, 40).await;
+        println!("{:?} {}", seen("relay")[0], log()[0]);
+        speak(5004, "am_puck", "Relay comment, radio check.").await;
+        wait("relay", 10, 40).await;
+        println!("{:?} {}", seen("relay")[0], log()[0]);
+        assert!(seen("relay").len() == 10 && log()[0]["words"].as_str().unwrap().to_lowercase().contains("comment"), "{:?}", log());
         std::fs::write("/tmp/radio-relay.wav", scdash_tts::wav(&f.seen.lock().unwrap().sound, 48_000)).unwrap();
         assert_eq!(f.seen.lock().unwrap().sent.iter().find(|v| v["op"] == 4).unwrap()["d"]["self_deaf"], false);
         send(format!("{a}/api/radio/leave"), json!({})).await;

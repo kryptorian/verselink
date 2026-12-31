@@ -461,8 +461,8 @@ pub(super) fn then(app: &St, v: Value, after: Duration) {
 }
 
 /// What the player's own voice said, if it is about support. `names`: what the station is called.
-fn meaning(names: &[String], said: &str, incoming: bool, open: bool) -> Option<Value> {
-    let to = names.iter().filter(|n| !n.is_empty()).find_map(|n| crate::ears::for_station(n, said));
+fn meaning(names: &(Vec<String>, crate::ears::Heed), said: &str, incoming: bool, open: bool) -> Option<Value> {
+    let to = asked::message(names, said);
     if let Some(m) = &to {
         if open && hail::done(m) {
             return Some(json!({ "do": "over" }));
@@ -731,7 +731,7 @@ mod tests {
 
     #[test]
     fn the_own_voice_means_something() {
-        let n = ["Command".to_owned(), String::new()];
+        let n = (vec!["Command".to_owned()], Default::default());
         let m = |t: &str, i, o| meaning(&n, t, i, o).map(|v| format!("{} {}", v["do"].as_str().unwrap(), v["reply"].as_str().unwrap_or("")).trim().to_owned());
         assert_eq!(m("Command, I need support at Daymar.", false, false).as_deref(), Some("ask"));
         // Only to the station, and once.

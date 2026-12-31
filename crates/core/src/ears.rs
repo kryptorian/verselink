@@ -165,23 +165,59 @@ fn bare(w: &str) -> String {
     w.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
 
+/// How exactly the station's name has to be said, or rather understood.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Heed {
+    /// Only the name itself.
+    Exact,
+    /// A letter off, and "relay comment" for "relay command".
+    #[default]
+    Normal,
+    /// "Comment, ..." without "relay" too.
+    Relaxed,
+}
+
+/// What a recogniser makes of "command".
+const MISHEARD: [&str; 9] = ["comment", "comments", "commend", "coment", "comand", "commando", "kommand", "komment", "comet"];
+
 /// The message in what was said, if it begins with the station's name. Empty: only the name.
-pub fn for_station(name: &str, said: &str) -> Option<String> {
+pub fn for_station(name: &str, said: &str, heed: Heed) -> Option<String> {
     let words: Vec<&str> = said.split_whitespace().filter(|w| !bare(w).is_empty()).collect();
     let skip = words.iter().take(2).take_while(|w| ["hey", "ok", "okay", "uh", "um", "hello"].contains(&bare(w).as_str())).count();
-    let words = &words[skip..];
+    let mut words = &words[skip..];
+    // "Relay, Command", and "Relay comment", which recognisers often write for it. Without "relay" a comment is a comment.
+    let mut relay = false;
+    if words.first().is_some_and(|w| bare(w) == "relay" || heed != Heed::Exact && ["relays", "relaying", "rely", "really", "replay", "relate"].contains(&bare(w).as_str())) {
+        words = &words[1..];
+        relay = true;
+        if words.first().is_some_and(|w| ["to", "for"].contains(&bare(w).as_str())) {
+            words = &words[1..];
+        }
+    }
     let want: Vec<String> = name.split_whitespace().map(bare).filter(|w| !w.is_empty()).collect();
     if want.is_empty() || words.len() < want.len() {
         return None;
     }
+    let sure = match heed {
+        Heed::Exact => false,
+        Heed::Normal => relay,
+        Heed::Relaxed => true,
+    };
+    let alike = |a: &str, b: &str| sure && a == "command" && MISHEARD.contains(&b);
     let fits = want.iter().zip(words).all(|(a, w)| {
         let b = bare(w);
         // Longer names may be a letter or so off.
-        *a == b || b == format!("{a}er") || (a.len() >= 6 && b.chars().next() == a.chars().next() && crate::listen::apart(a, &b) <= 0.2)
+        *a == b || heed != Heed::Exact && (b == format!("{a}er") || alike(a, &b) || (a.len() >= 6 && b.chars().next() == a.chars().next() && crate::listen::apart(a, &b) <= 0.2))
     });
     // "Command is quiet today" talks about it, not to it.
     const ABOUT: [&str; 8] = ["is", "was", "has", "said", "says", "and", "s", "of"];
     if !fits || words.get(want.len()).is_some_and(|w| ABOUT.contains(&bare(w).as_str())) || bare(words[want.len() - 1]) == format!("{}s", want[want.len() - 1]) {
+        return None;
+    }
+    // Relaxed, and still really about a comment.
+    const COMMENT: [&str; 9] = ["on", "about", "section", "in", "under", "below", "from", "that", "it"];
+    if !relay && MISHEARD.contains(&bare(words[want.len() - 1]).as_str()) && words.get(want.len()).is_some_and(|w| COMMENT.contains(&bare(w).as_str())) {
         return None;
     }
     let mut rest = &words[want.len()..];
@@ -345,16 +381,39 @@ mod tests {
 
     #[test]
     fn only_messages_to_the_station_count() {
-        let f = |s: &str| for_station("Command", s);
+        let f = |s: &str| for_station("Command", s, Heed::Normal);
+        let exact = |s: &str| for_station("Command", s, Heed::Exact);
+        let relaxed = |s: &str| for_station("Command", s, Heed::Relaxed);
+        assert_eq!(exact("Command, radio check.").as_deref(), Some("radio check."));
+        assert_eq!(exact("Relay command, radio check.").as_deref(), Some("radio check."));
+        for s in ["Relay comment, radio check.", "Really command, radio check.", "Commander, radio check.", "Comand, radio check.", "Comment, radio check."] {
+            assert_eq!(exact(s), None, "{s}");
+        }
+        for s in ["Comment, radio check.", "Relay comment, radio check.", "Command, radio check.", "Commander, radio check."] {
+            assert_eq!(relaxed(s).as_deref(), Some("radio check."), "{s}");
+        }
+        for s in ["Comment on that, please", "Comment section is wild", "Come and help me", "Common sense, really", "Viper, radio check."] {
+            assert_eq!(relaxed(s), None, "{s}");
+        }
         assert_eq!(f("Command, I have three hostiles.").as_deref(), Some("I have three hostiles."));
         assert_eq!(f("Hey command 2 cutlasses from the north").as_deref(), Some("2 cutlasses from the north"));
+        assert_eq!(f("Comand, radio check.").as_deref(), Some("radio check."));
         assert_eq!(f("Command?").as_deref(), Some(""));
         assert_eq!(f("Commander, we are ready").as_deref(), Some("we are ready"));
+        // Misheard, and with "relay" in front.
+        assert_eq!(f("Relay comment, radio check.").as_deref(), Some("radio check."));
+        assert_eq!(f("Relay comment.").as_deref(), Some(""));
+        assert_eq!(f("Relay, Command, I need fuel at Yela").as_deref(), Some("I need fuel at Yela"));
+        assert_eq!(f("Hey, really comment we are ready").as_deref(), Some("we are ready"));
+        assert_eq!(f("Relay to command that we are late").as_deref(), Some("that we are late"));
+        for s in ["Comment, radio check.", "Hey, comment on that, please", "Comment section is wild", "Really?", "Relay this to Viper", "Really good, comment later", "Come and help me"] {
+            assert_eq!(f(s), None, "{s}");
+        }
         for s in ["I don't think he is in command of anything.", "Command is quiet today", "Common sense, please", "A man walks into a bar", "", "The commands are hard"] {
             assert_eq!(f(s), None, "{s}");
         }
-        assert_eq!(for_station("Port Olisar", "Port Olisar, request landing").as_deref(), Some("request landing"));
-        assert_eq!(for_station("Port Olisar", "Port is closed"), None);
+        assert_eq!(for_station("Port Olisar", "Port Olisar, request landing", Heed::Normal).as_deref(), Some("request landing"));
+        assert_eq!(for_station("Port Olisar", "Port is closed", Heed::Normal), None);
         assert!(wants_out("don't listen to me") && wants_out("Please stop listening.") && !wants_out("tell Bob to listen"));
     }
 

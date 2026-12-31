@@ -83,16 +83,17 @@ pub(super) fn called(app: &App) -> String {
 }
 
 /// All that a station answers to: its name, and what people call any station.
-pub(super) fn names(app: &App) -> Vec<String> {
-    let own = [app.radio.settings().station.name, landing::own_station(app).name, app.radio.hails.station.lock().unwrap().clone()];
+pub(super) fn names(app: &App) -> (Vec<String>, ears::Heed) {
+    let set = app.radio.settings().station;
+    let own = [set.name, landing::own_station(app).name, app.radio.hails.station.lock().unwrap().clone()];
     // The longer ones first, or "station" would be left over as the message.
     let long = own.iter().filter(|n| !n.is_empty()).flat_map(|n| [format!("{n} station"), format!("{n} control")]);
-    long.chain(own.clone()).chain(["Station control", "Command", "Station"].map(String::from)).filter(|n| !n.is_empty()).collect()
+    (long.chain(own.clone()).chain(["Station control", "Command", "Station"].map(String::from)).filter(|n| !n.is_empty()).collect(), set.heed)
 }
 
 /// What was said to the station. Empty: only its name.
-pub(super) fn message(names: &[String], said: &str) -> Option<String> {
-    names.iter().find_map(|n| ears::for_station(n, said))
+pub(super) fn message((names, heed): &(Vec<String>, ears::Heed), said: &str) -> Option<String> {
+    names.iter().find_map(|n| ears::for_station(n, said, *heed))
 }
 
 /// The same with the station's name in front, if it isn't there.

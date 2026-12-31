@@ -499,6 +499,12 @@ function render() {
   $("st-chip").className = "chip safe";
   if (here !== $("st-name")) $("st-name").value = s.station.name;
   $("st-role").value = s.station.role;
+  $("st-heed").value = s.station.heed;
+  $("st-heed-now").textContent = {
+    exact: "Only its name counts, or “relay” and its name. If speech recognition writes “relay comment”, it stays quiet.",
+    normal: "“Relay comment” counts as “relay command”, and its name may be a letter off. “Comment” by itself does nothing.",
+    relaxed: "“Comment, …” at the start counts as “Command, …” too, even without “relay”. It may answer when you didn't mean it.",
+  }[s.station.heed] ?? "";
   $("st-all").textContent = `To everybody it opens with “${v.toAll ?? ""} …”`;
   fill($("st-voice"), v.voices, s.station.voice);
   stationLines();
@@ -581,7 +587,7 @@ $("st-words").onchange = async () => {
   try { v = await api("words", { on }); } catch (e) { say("msg", e.message); }
   render();
 };
-for (const k of ["name", "role", "voice"]) $(`st-${k}`).onchange = () => part("station", k, $(`st-${k}`).value);
+for (const k of ["name", "role", "voice", "heed"]) $(`st-${k}`).onchange = () => part("station", k, $(`st-${k}`).value);
 $("ha-spot").onchange = () => part("hails", "spot", $("ha-spot").checked, "ha-msg");
 $("ha-discord").onchange = () => now("discordName", $("ha-discord").value, "ha-msg");
 $("ha-test").onchange = () => hail({ do: "test", on: $("ha-test").checked });

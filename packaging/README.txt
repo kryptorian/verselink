@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.251
+  Talk to your station with "Relay command, ...". It also answers when the speech recogniser writes "relay comment" for it.
+  The word "comment" by itself does nothing.
+  New choice under Squad and setup, Your station: how exactly it wants to hear its name. Exact, Normal or Relaxed.
+  On Discord the listening station now answers to "Command" and "Station" as well as to its own name, as it does in VerseLink.
+
 New in 0.4.250
   Direct calls: once both accept, the microphone is open and you just talk. Only the other pilot hears it, and you can mute
   it any time. Quick calls and typed words go into the call too. Prefer the talk key? Switch the open microphone off under

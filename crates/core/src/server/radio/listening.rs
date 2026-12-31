@@ -409,19 +409,20 @@ impl Desk {
         let name = self.app.radio.settings().station.name;
         let open = self.open.remove(&who).is_some_and(|t| t > Instant::now());
         let listen = self.app.listen.clone();
-        let station = name.clone();
+        // As in VerseLink: its own name, and what people call any station.
+        let names = asked::names(&self.app);
         // What it understood, and the message in it if there is one.
         let heard = tokio::task::spawn_blocking(move || crate::hostcost::work(crate::hostcost::Job::Listen, || -> Result<(Option<String>, Option<String>), String> {
             // Of a longer speech only the beginning is looked at, unless it is for the station.
             let start = ears::RATE as usize * 3;
             if !open && sound.len() > start * 3 / 2 {
                 let first = listen.words_of(&sound[..start], 3)?;
-                if first.as_ref().is_none_or(|t| ears::for_station(&station, t).is_none()) {
+                if first.as_ref().is_none_or(|t| asked::message(&names, t).is_none()) {
                     return Ok((first.map(|t| t + " \u{2026}"), None));
                 }
             }
             let Some(t) = listen.words_of(&sound, LONGEST_S)? else { return Ok((None, None)) };
-            let m = ears::for_station(&station, &t).or_else(|| open.then(|| t.trim().to_owned()));
+            let m = asked::message(&names, &t).or_else(|| open.then(|| t.trim().to_owned()));
             Ok((Some(t), m))
         }))
         .await;

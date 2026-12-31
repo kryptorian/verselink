@@ -251,6 +251,8 @@ pub struct Station {
     pub listen: bool,
     /// While it listens: coordinates that people paste into the channel's chat go to the squad, once they said yes.
     pub chat: bool,
+    /// How exactly its name has to be understood.
+    pub heed: crate::ears::Heed,
     /// The local AI puts what it passes on in other words. Off: it says who said what.
     pub ai: bool,
     /// The player's own lines for what it says most, by their id in STATION_LINES. None: the ready ones.
@@ -268,7 +270,7 @@ pub const STATION_LINES: [(&str, &str, &[&str]); 5] = [
 
 impl Default for Station {
     fn default() -> Self {
-        Self { on: false, name: "Command".into(), role: "command".into(), voice: "bf_emma".into(), listen: false, chat: false, ai: false, lines: Default::default() }
+        Self { on: false, name: "Command".into(), role: "command".into(), voice: "bf_emma".into(), listen: false, chat: false, heed: Default::default(), ai: false, lines: Default::default() }
     }
 }
 
