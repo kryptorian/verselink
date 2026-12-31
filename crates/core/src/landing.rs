@@ -117,18 +117,51 @@ impl Watch {
     }
 }
 
-const ASK: [&str; 3] = ["requesting landing.", "inbound. Requesting a place to land.", "on approach. Request landing."];
-const LEAVE: [&str; 3] = ["requesting takeoff.", "ready to leave. Requesting takeoff.", "all aboard. Request departure."];
-/// The game doesn't tell whether there is a place, so these don't either.
-const COPY: [&str; 3] = ["Copy your request. Follow the markers in, nice and slow.", "Request received. Watch your display for the way in.", "I have you. Check your display, and mind your speed."];
-const GO: [&str; 3] = ["Copy your request. Watch the doors, and fly safe.", "Request received. Wait for the doors, then lift off.", "I have you. Clear skies, and come back in one piece."];
+/// One side of the talk. Pauses come before a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    pub station: bool,
+    pub text: String,
+    pub pause_ms: u64,
+}
 
-/// What the pilot says and what control answers; `n` picks among the lines.
-pub fn lines(place: &str, who: &str, leaving: bool, n: usize) -> (String, String) {
+type Three = [&'static str; 3];
+/// The pilot asks, control checks, control has something, the pilot reads it back.
+const LAND: [Three; 4] = [
+    ["requesting control. We want to land.", "inbound. Requesting landing.", "on approach. Do you have a place for us?"],
+    ["Stand by. We are checking for a landing position.", "I hear you. Checking for a free landing position, one moment.", "Hold your approach. We are checking what is free."],
+    ["Landing position found and granted. Follow the markers in, nice and slow.", "We have a place for you. Landing position granted. Watch your speed.", "Landing position granted. Gear down, and follow your markers."],
+    ["Copy, landing position granted. Coming in.", "Understood. On our way in.", "Copy that. Following the markers."],
+];
+const LEAVE: [Three; 4] = [
+    ["requesting control. We want to leave.", "ready to go. Requesting takeoff.", "all aboard. Requesting departure."],
+    ["Stand by. We are checking the traffic.", "I hear you. Checking the way out, one moment.", "Hold your position. We are checking what is flying."],
+    ["The way is free. You are cleared for takeoff. Wait for the doors.", "Takeoff granted. Watch the doors, and fly safe.", "You are cleared to leave. Clear skies."],
+    ["Copy, cleared for takeoff.", "Understood. Lifting off.", "Copy that. Thanks for having us."],
+];
+const WELCOME: Three = ["Touchdown confirmed. Welcome to {place}.", "You are down. Welcome to {place}.", "Good landing. {place} is yours, enjoy your stay."];
+/// How long control checks. The game's own answer is on the screen by then.
+const CHECK_MS: [u64; 3] = [4_500, 6_000, 5_200];
+
+/// The talk around a request; `n` picks among the lines. It is roleplay: the game doesn't tell apps whether it has
+/// a place, so its own message counts. `again`: the player asked a moment ago already.
+pub fn talk(place: &str, who: &str, leaving: bool, again: bool, n: usize) -> Vec<Line> {
     let (me, them) = (called(place), if who.is_empty() { "Pilot" } else { who });
-    let (ask, copy) = if leaving { (LEAVE, GO) } else { (ASK, COPY) };
     let sign = if who.is_empty() { String::new() } else { format!("{who}, ") };
-    (format!("{me}, {sign}{}", ask[n % ask.len()]), format!("{them}, {me}. {}", copy[n % copy.len()]))
+    let set = if leaving { &LEAVE } else { &LAND };
+    let check = if again { "Stand by. We are checking again." } else { set[1][n % 3] };
+    let line = |station, pause_ms, text| Line { station, text, pause_ms };
+    vec![
+        line(false, 0, format!("{me}, {sign}{}", set[0][n % 3])),
+        line(true, 900, format!("{them}, {me}. {check}")),
+        line(true, CHECK_MS[n % 3], format!("{them}, {me}. {}", set[2][n % 3])),
+        line(false, 700, format!("{}{}", set[3][n % 3].trim_end_matches('.'), if who.is_empty() { ".".into() } else { format!(". {who} out.") })),
+    ]
+}
+
+/// After they landed there.
+pub fn welcome(place: &str, who: &str, n: usize) -> String {
+    format!("{}, {}. {}", if who.is_empty() { "Pilot" } else { who }, called(place), WELCOME[n % 3].replace("{place}", place))
 }
 
 /// The game's answer to the request, if it isn't "done".
@@ -195,9 +228,13 @@ mod tests {
     #[test]
     fn says_who_and_where() {
         for n in 0..3 {
-            let (a, b) = lines("Area18", "Viper", false, n);
-            assert!(a.starts_with("Area18 Control, Viper, ") && b.starts_with("Viper, Area18 Control. "), "{a} {b}");
-            assert!(lines("Area18", "", true, n).1.starts_with("Pilot, "));
+            let t = talk("Area18", "Viper", false, false, n);
+            assert_eq!(t.iter().map(|l| l.station).collect::<Vec<_>>(), [false, true, true, false]);
+            assert!(t[0].text.starts_with("Area18 Control, Viper, ") && t[1].text.starts_with("Viper, Area18 Control. "), "{t:?}");
+            assert!(t[1].text.contains("hecking") && t[2].text.contains("granted") && t[2].pause_ms > 4_000 && t[3].text.ends_with("Viper out."), "{t:?}");
+            assert!(talk("Area18", "", true, false, n)[2].text.starts_with("Pilot, "));
+            assert!(welcome("Area18", "Viper", n).contains("Area18"));
         }
+        assert!(talk("Area18", "Viper", false, true, 1)[1].text.contains("again"));
     }
 }

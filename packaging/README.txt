@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.240
+  Landing is a small conversation now. You request control, the station says it is checking for a landing position, and a few
+  seconds later it grants one. You read it back, and it welcomes you once you are down. Takeoff works the same way.
+  Ask again within a minute and a half, and it checks again. It is roleplay: the game doesn't tell apps whether it really has
+  a place for you, so its own message counts.
+
 New in 0.4.239
   Squad page, new tab "Landing": ask for landing or takeoff with a button or a key you choose. One press sends one request.
   VerseLink never sends it by itself when you arrive. The station you are at answers you, and only you hear it.

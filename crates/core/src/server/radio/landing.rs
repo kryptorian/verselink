@@ -9,6 +9,17 @@ pub(super) struct Place {
     watch: std::sync::Mutex<landing::Watch>,
     asked: std::sync::Mutex<Option<std::time::Instant>>,
     n: AtomicUsize,
+    /// The request that counts: a newer one ends the talk about the last.
+    talk: AtomicUsize,
+    /// A landing was granted there: until when touching down is that landing.
+    granted: std::sync::Mutex<Option<(String, std::time::Instant)>>,
+}
+
+#[cfg(test)]
+impl Place {
+    pub(super) fn asked_for_test(&self) -> std::sync::MutexGuard<'_, Option<std::time::Instant>> {
+        self.asked.lock().unwrap()
+    }
 }
 
 pub(super) fn at(app: &App) -> Option<String> {
@@ -32,11 +43,19 @@ pub(super) fn view(app: &App) -> Value {
     json!({ "at": at(app), "control": at(app).filter(|_| auto).map(|p| landing::called(&p)), "landed": f.as_ref().and_then(landing::landed), "speaks": own_station(app).name })
 }
 
+/// Asked again within this time, control checks again.
+const AGAIN: Duration = Duration::from_secs(90);
+/// From the landing position to the ground.
+const TOUCHDOWN: Duration = Duration::from_secs(10 * 60);
+/// It has to stand that long: a bounce is no landing.
+const STANDS: Duration = Duration::from_secs(4);
+
 /// Follows where the player is, for as long as the app runs.
 pub(in crate::server) fn begin(app: &St) {
     let weak = Arc::downgrade(app);
     tokio::spawn(async move {
         let mut was = None;
+        let mut down: Option<std::time::Instant> = None;
         loop {
             tokio::time::sleep(Duration::from_millis(1_500)).await;
             let Some(app) = weak.upgrade() else { break };
@@ -46,6 +65,14 @@ pub(in crate::server) fn begin(app: &St) {
             if now != was {
                 was = now;
                 changed(&app);
+            }
+            if now == Some(true) { down.get_or_insert_with(std::time::Instant::now); } else { down = None }
+            if down.is_some_and(|t| t.elapsed() >= STANDS) {
+                let g = app.radio.place.granted.lock().unwrap().take();
+                if let Some((place, _)) = g.filter(|g| g.1 > std::time::Instant::now()) {
+                    let n = app.radio.place.n.load(Ordering::SeqCst);
+                    control(&app, &landing::called(&place), &landing::welcome(&place, &app.radio.settings().callsign, n)).await;
+                }
             }
             let Some(m) = app.radio.place.watch.lock().unwrap().tick(&f, app.hub.clock()) else { continue };
             changed(&app);
@@ -68,8 +95,8 @@ async fn control(app: &St, name: &str, text: &str) {
     say(app, true, name, text).await;
 }
 
-/// One side of the talk, heard and shown here only. Without the voices it can still be read.
-async fn say(app: &St, station: bool, name: &str, text: &str) {
+/// One side of the talk, heard and shown here only. Says how long it is. Without the voices it can still be read.
+async fn say(app: &St, station: bool, name: &str, text: &str) -> Duration {
     let s = app.radio.settings();
     let mut c = Sent { callsign: name.into(), text: crate::radio::tidy(text, 300), effect: s.effect, ..Default::default() };
     if station {
@@ -77,17 +104,21 @@ async fn say(app: &St, station: bool, name: &str, text: &str) {
     } else {
         (c.voice, c.speed, c.fx, c.look) = (s.voice.clone(), s.speed, s.places.now(None), s.look.clone());
     }
-    match if voices(app) { sound_of(app, &c).await } else { Err(String::new()) } {
+    let long = match if voices(app) { sound_of(app, &c).await } else { Err(String::new()) } {
         Ok((sound, rate)) => {
             let k = s.app.volume as f32;
-            let pause = if station { BREATH } else { Duration::ZERO };
-            play_here(app, &sound.iter().map(|x| x * k).collect::<Vec<_>>(), rate, pause);
-            face(app, &c, station, &sound, rate, pause, false);
+            play_here(app, &sound.iter().map(|x| x * k).collect::<Vec<_>>(), rate, Duration::ZERO);
+            face(app, &c, station, &sound, rate, Duration::ZERO, false);
+            seconds(&sound, rate)
         }
-        Err(_) => { faces::show(app, &c.callsign, &c.look, json!({ "station": station, "text": c.text, "ms": c.text.len() * 65, "after": 0, "step": 40, "levels": [] })); }
-    }
+        Err(_) => {
+            faces::show(app, &c.callsign, &c.look, json!({ "station": station, "text": c.text, "ms": c.text.len() * 65, "after": 0, "step": 40, "levels": [] }));
+            Duration::from_millis(c.text.len() as u64 * 65)
+        }
+    };
     note(app, &c.callsign, &c.text, if station { "answer" } else { "me" });
     changed(app);
+    long
 }
 
 /// The player asks to land or to leave: with their key, or with the button on the page.
@@ -100,13 +131,15 @@ pub(super) async fn request(app: &St, key: bool) -> Result<Value, String> {
         None if !sends => return Ok(json!({ "ok": false })),
         None => return Err("Sit down in your ship first.".into()),
     };
-    {
+    let again = {
         let mut a = app.radio.place.asked.lock().unwrap();
+        let again = a.is_some_and(|t| t.elapsed() < AGAIN);
         if a.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
             return Err("One request at a time.".into());
         }
         *a = Some(std::time::Instant::now());
-    }
+        again
+    };
     // One press, one request. Nothing else in VerseLink sends it.
     if sends {
         let r = app.source.trigger(landing::ACTION).await;
@@ -117,12 +150,25 @@ pub(super) async fn request(app: &St, key: bool) -> Result<Value, String> {
     }
     // Far from any station nobody answers.
     let Some(place) = at(app) else { return Ok(json!({ "ok": true, "sent": sends, "leaving": leaving })) };
-    let (ask, copy) = landing::lines(&place, &s.callsign, leaving, app.radio.place.n.fetch_add(1, Ordering::SeqCst));
-    let me = app.clone();
+    let lines = landing::talk(&place, &s.callsign, leaving, again, app.radio.place.n.fetch_add(1, Ordering::SeqCst));
+    let (me, mine) = (app.clone(), app.radio.place.talk.fetch_add(1, Ordering::SeqCst) + 1);
+    *app.radio.place.granted.lock().unwrap() = None;
     tokio::spawn(async move {
         let who = if s.callsign.is_empty() { "Pilot".to_owned() } else { s.callsign };
-        say(&me, false, &who, &ask).await;
-        control(&me, &landing::called(&place), &copy).await;
+        let mut landing = Some((place.clone(), std::time::Instant::now() + TOUCHDOWN)).filter(|_| !leaving);
+        for l in lines {
+            tokio::time::sleep(Duration::from_millis(l.pause_ms)).await;
+            // A newer request took over.
+            if me.radio.place.talk.load(Ordering::SeqCst) != mine {
+                return;
+            }
+            // From the first long pause on they may touch down.
+            if l.pause_ms > 2_000 {
+                *me.radio.place.granted.lock().unwrap() = landing.take();
+            }
+            let long = say(&me, l.station, if l.station { landing::called(&place) } else { who.clone() }.as_str(), &l.text).await;
+            tokio::time::sleep(long).await;
+        }
     });
     Ok(json!({ "ok": true, "sent": sends, "leaving": leaving }))
 }

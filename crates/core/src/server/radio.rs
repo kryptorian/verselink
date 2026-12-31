@@ -2053,6 +2053,14 @@ mod tests {
         assert!(landing::request(&r.app, true).await.is_err(), "not twice");
         tokio::time::timeout(Duration::from_secs(5), async { while !said().contains("Viper, Area18 Control.") { tokio::time::sleep(Duration::from_millis(50)).await } }).await.expect("answers");
         assert!(said().contains("Area18 Control, Viper,"), "{}", said());
+        // Coming in: control checks, grants, and says welcome once they stand.
+        r.app.hub.frame(&frame(true, false));
+        *r.app.radio.place.asked_for_test() = None;
+        assert_eq!(landing::request(&r.app, true).await.unwrap()["leaving"], false);
+        tokio::time::timeout(Duration::from_secs(40), async { while !said().contains("granted") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("grants");
+        assert!(said().contains("hecking") && !said().contains("elcome"), "{}", said());
+        r.app.hub.frame(&frame(true, true));
+        tokio::time::timeout(Duration::from_secs(20), async { while !said().contains("Area18.") && !said().contains("Area18 is yours") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("welcomes");
         // In a squad the others would hear where the player is, so their own station stays.
         assert_eq!(send(format!("{base}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await.0, 200);
         assert_eq!(landing::own_station(&r.app).name, "Command");
