@@ -104,7 +104,7 @@ pub(super) async fn room(app: &St, who: &str) -> Value {
     }).collect();
     let (line, lines) = private::view(app, who, commands);
     let pairs: Vec<Value> = private::pairs(app).iter().map(|p| json!([id(&p[0]), id(&p[1])])).collect();
-    let mut v = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": app.radio.settings().app.overheard, "connects": true, "only": true, "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
+    let mut v = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": app.radio.settings().app.overheard, "connects": true, "only": true, "typed": true, "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
     // For everybody: whether people on Discord are part of it, and how.
     v["discord"] = if bot { json!({ "tell": inapp::bridged(app), "chat": pasted::view(app) }) } else { Value::Null };
     if commands {
@@ -240,7 +240,7 @@ fn cleaned(v: Value) -> Value {
     let line = if line["n"].is_u64() { json!({ "n": line["n"], "with": text(&line["with"], 40), "on": line["on"] == true, "yes": line["yes"] == true, "asks": line["asks"] == true }) } else { Value::Null };
     let lines: Vec<Value> = rows(&v["lines"], 40).iter().map(|l| json!({ "n": l["n"].as_u64(), "names": names(&l["names"]), "on": l["on"] == true })).collect();
     let pairs: Vec<Value> = rows(&v["pairs"], 40).iter().map(|p| json!([id(&p[0]), id(&p[1])])).collect();
-    let mut out = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": v["overheard"] == true, "connects": v["connects"] == true, "only": v["only"] == true, "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
+    let mut out = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": v["overheard"] == true, "connects": v["connects"] == true, "only": v["only"] == true, "typed": v["typed"] == true, "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
         "notes": rows(&v["notes"], 60).iter().map(|n| json!({ "n": n["n"].as_u64(), "text": text(&n["text"], 200), "all": n["all"] == true, "atMs": n["atMs"].as_i64() })).collect::<Vec<_>>() });
     if v["discord"].is_object() {
         out["discord"] = json!({ "tell": v["discord"]["tell"] == true, "chat": v["discord"]["chat"].as_str().map(|c| crate::radio::tidy(c, 10)) });

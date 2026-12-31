@@ -500,6 +500,7 @@ function render() {
   $("st-role").value = s.station.role;
   $("st-all").textContent = `To everybody it opens with “${v.toAll ?? ""} …”`;
   fill($("st-voice"), v.voices, s.station.voice);
+  stationLines();
   renderPicture();
   renderMic();
   renderEngine();
@@ -556,6 +557,17 @@ $("st-listen").onchange = async () => {
   if (on && !(await ask("Let your station listen in the voice channel? Everybody there must know and agree. Your bot tells them when it joins and greets everyone who comes later, before it hears them. Anyone can say “" + v.settings.station.name + ", ignore me”.", { ok: "Everybody agrees" }))) { $("st-listen").checked = false; return; }
   part("station", "listen", on);
 };
+/** The station's own sentences: one box for each occasion, with the ready lines in grey until the player writes some. */
+function stationLines() {
+  const box = $("st-lines-in"), l = v.stationLines ?? [];
+  if (box.childElementCount !== l.length) box.replaceChildren(...l.map((x) => {
+    const t = make("textarea", { rows: x.ready.length > 5 ? 5 : 4, placeholder: x.ready.join("\n"), maxLength: 2500 });
+    t.dataset.id = x.id;
+    t.onchange = () => put((s) => { const own = t.value.split("\n").map((r) => r.trim()).filter(Boolean); s.station.lines = { ...s.station.lines, [x.id]: own }; });
+    return make("label", { textContent: x.when }, t);
+  }));
+  for (const t of box.querySelectorAll("textarea")) if (document.activeElement !== t) t.value = (v.settings.station.lines?.[t.dataset.id] ?? []).join("\n");
+}
 $("st-ai").onchange = () => part("station", "ai", $("st-ai").checked);
 $("st-chat").onchange = async () => {
   const on = $("st-chat").checked;

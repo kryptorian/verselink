@@ -3,6 +3,7 @@
 import { inWords, onPick, openMoves } from "/command/moves.js";
 import { span } from "../when.js";
 import { connectTelemetry } from "../common.js";
+import { SQUAD_BODY, mountSquad } from "./squad.js";
 import { setIconText, fillIcons } from "../icons.js";
 import { isDead, mountEcg } from "../ecgtrace.js";
 import { MiniBeat } from "../minibeat.js";
@@ -74,7 +75,7 @@ const PANELS = [
   { id: "session", title: "Session", href: "/recap/", body: `<dl class="d-kv d-kv2" id="d-session"><dt>Played</dt><dd>—</dd></dl>` },
   { id: "perf", title: "Performance", href: "/overlay/", body: `<dl class="d-kv d-kv2"><dt>FPS</dt><dd id="d-fps">—</dd><dt>Server FPS</dt><dd id="d-sfps">—</dd><dt>Ping</dt><dd id="d-ping">—</dd><dt>Packet loss</dt><dd id="d-loss">—</dd></dl><p class="sub" id="d-perf-hint"></p>` },
   { id: "copilot", title: "Copilot", href: "/copilot/", body: `<div id="d-vbar"></div><div id="d-ai" hidden></div><ul class="d-log" id="d-log"></ul><form id="d-cmd-form" class="inline-form"><label>Type a command or question<input id="d-cmd" maxlength="120" placeholder="shields status" autocomplete="off"></label><button class="btn" type="submit">Send</button></form>` },
-  { id: "squad", title: "Squad", href: "/org/", body: `<p class="sub" id="d-squad-role">Not in a squad session.</p><ul class="d-squad" id="d-squad"></ul>` },
+  { id: "squad", title: "Squad", href: "/org/", body: SQUAD_BODY },
   { id: "weapons", title: "Weapons", href: "/engineering/", body: `<div class="wpn-head"><span class="chip" id="d-wpn-group"></span><span class="sub" id="d-wpn-sum"></span></div><ul class="weapons wpn-list" id="d-weapons"></ul><div class="cms" id="d-cms"></div><p class="sub wpn-diag" id="d-wpn-diag"></p>` },
   { id: "planet", title: "Planet & waypoint", href: "/explore/", body: `<div id="d-nav" class="d-nav"></div><label class="d-nav-when"><input type="checkbox" id="d-nav-when"> Globe only while flying to a waypoint</label>` },
   { id: "waypoint", title: "Waypoint", href: "/trip/#locations", body: `<div id="d-way" class="d-way"></div><div class="d-way-foot"><p class="sub" id="d-way-note"></p><div class="d-way-btns"><button class="btn small" type="button" id="d-way-fix">⟳ Update position</button><button class="btn small" type="button" id="d-way-clear" hidden>Clear waypoint</button><a class="btn small" href="/explore/#spots">Pick a place</a></div></div>` },
@@ -369,7 +370,7 @@ const SUMMARY = {
   session: () => [...$("d-session").querySelectorAll("dd")].slice(0, 2).map((d, i) => (i ? `${d.textContent} deaths` : d.textContent)),
   perf: () => [$("d-fps").textContent !== "—" ? `${$("d-fps").textContent} fps` : "no debug info", $("d-ping").textContent !== "—" ? $("d-ping").textContent : ""],
   copilot: () => [$("d-log").firstElementChild?.textContent?.trim() ?? "Quiet"],
-  squad: () => [$("d-squad-role").textContent],
+  squad: () => squadPanel?.summary() ?? [],
   weapons: () => [$("d-wpn-sum").textContent || $("d-wpn-group").textContent],
   preflight: () => [$("d-pf-state").textContent],
   gforce: () => [$("d-gf").textContent !== "—" ? `${$("d-gf").textContent} G` : "No ship"],
@@ -1131,7 +1132,7 @@ function renderStrip() {
 function fitOn() { return (localStorage.getItem("scdash.fit") ?? "fit") === "fit"; }
 
 // Smallest height (px) at which each panel still shows its key values.
-const MIN_PX = { biomon: 212, planet: 200, trip: 150, ship: 260, systems: 120, vitals: 170, location: 90, contract: 110, session: 100, perf: 90, copilot: 140, squad: 80, controls: 170, weapons: 150, preflight: 150, gforce: 150, earnings: 140, waypoint: 200, marks: 200 };
+const MIN_PX = { biomon: 212, planet: 200, trip: 150, ship: 260, systems: 120, vitals: 170, location: 90, contract: 110, session: 100, perf: 90, copilot: 140, squad: 180, controls: 170, weapons: 150, preflight: 150, gforce: 150, earnings: 140, waypoint: 200, marks: 200 };
 // Without the player's own Arrange order, panels are tucked away in this order when space runs out.
 const TUCK_ORDER = ["planet", "waypoint", "marks", "squad", "earnings", "session", "gforce", "preflight", "contract", "perf", "location", "copilot", "weapons", "controls", "systems", "trip", "vitals", "ship"];
 let fitPlan = null; // { boxes: {id: {top, height}}, tucked: [ids] } while fitting
@@ -1153,6 +1154,9 @@ function computeFit() {
   const visible = layout.order.filter((id) => layout.pos[id] && !isOff(id) && !isMin(id));
   const ranked = (layout.arrange ?? []).map((a) => a.id).filter((id) => visible.includes(id));
   const tuckList = [...[...ranked].reverse(), ...TUCK_ORDER.filter((id) => visible.includes(id) && !ranked.includes(id))];
+  // The panel somebody asked for with "Show on the Dashboard" goes last.
+  const asked = tuckList.indexOf(localStorage.getItem("scdash.askedPanel"));
+  if (asked >= 0) tuckList.push(...tuckList.splice(asked, 1));
   const pack = (ids, s) => {
     const sorted = [...ids].sort((a, b) => shown(a).y - shown(b).y || shown(a).x - shown(b).x);
     const boxes = {};
@@ -1732,6 +1736,7 @@ function headingTape(h) {
 }
 
 let marksPanel = null; // quick marks
+let squadPanel = null; // who is in the squad, calls for support and quick calls
 let wayPanel = null; // the Trip page's waypoint guide
 let navPanel = null, nearSeen = { v: false, since: 0 }, planetFrameAt = 0;
 // The game closed: you're not near a planet any more, so the planet panel goes away.
@@ -1760,7 +1765,9 @@ function autoContract(has) {
   if (localStorage.getItem("scdash.contractAuto") === "off" && !layout.autoSwap) return;
   if (has && !layout.autoSwap && localStorage.getItem("scdash.contractAuto") !== "off" && isOff("contract") && !layout.hidden.includes("contract")) {
     const base = layout.cur.startsWith("walk") ? "walk" : "fly";
-    const victim = VICTIMS[base].find((id) => !isOff(id) && layout.pos[id] && !panelEls[id].hidden);
+    // The Squad panel stays while there is a squad, or when the player asked for it.
+    const squad = squadPanel?.busy() || localStorage.getItem("scdash.askedPanel") === "squad";
+    const victim = VICTIMS[base].filter((id) => id !== "squad" || !squad).find((id) => !isOff(id) && layout.pos[id] && !panelEls[id].hidden);
     if (!victim) return;
     if (flyId === "contract") closeFly(false);
     const vp = layout.pos[victim];
@@ -2139,23 +2146,6 @@ async function pollEarnings() {
   } catch { /* offline */ }
 }
 
-async function pollSquad() {
-  try {
-    const v = await api("/api/squad");
-    $("d-squad-role").textContent = v.role === "none" ? "Not in a squad session." : v.role === "host" ? `Hosting · code ${v.code}` : `Member of ${v.name || "a squad"}`;
-    const ul = $("d-squad");
-    ul.replaceChildren();
-    for (const m of v.members ?? []) {
-      const li = document.createElement("li");
-      const b = document.createElement("b");
-      b.textContent = m.handle;
-      li.append(b, document.createTextNode(` ${[m.activity, m.condition && m.condition !== "OK" ? m.condition : ""].filter(Boolean).join(" · ")}`));
-      if (m.condition && m.condition !== "OK") li.className = "needs-help";
-      ul.appendChild(li);
-    }
-  } catch { /* offline */ }
-}
-
 // Shield faces as small bars that empty and change colour.
 function renderFaces(faces, names) {
   const box = $("d-faces");
@@ -2263,6 +2253,7 @@ if (migrated) { committed = migrated; record(); scheduleSave(); $("saved-note").
 renderProfiles();
 const dashEs = connectTelemetry({ onFrame, onSay, onFlight, calm: true });
 navPanel = mountNav($("d-nav"), { es: dashEs, globeWhen: localStorage.getItem("scdash.globeWhen") || "planet", controls: true, mapKey: "dash", onPick: (id) => fetch("/api/nav/target", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) }) });
+squadPanel = mountSquad(dashEs);
 // The waypoint guide of the Trip page, as a panel of its own (in More until you put it out).
 wayPanel = mountNav($("d-way"), { es: dashEs, globe: false });
 marksPanel = mountMarks($("d-marks"), { es: dashEs, nav: wayPanel.state });
@@ -2287,24 +2278,28 @@ function wayNote(problem = "") {
 $("d-way-fix").addEventListener("click", () => wayPost("fix"));
 $("d-way-clear").addEventListener("click", () => wayPost("target", { id: null }));
 setInterval(() => { if (!document.hidden) wayNote(); }, 1000);
-// "Show on the Dashboard" on the Trip page.
-if (location.hash === "#waypoint") {
+// "Show on the Dashboard" on the Trip and Squad pages.
+const wanted = { "#waypoint": "waypoint", "#squad": "squad" }[location.hash];
+if (wanted) {
   history.replaceState(null, "", location.pathname + location.search);
-  if (isOff("waypoint") || layout.hidden.includes("waypoint")) {
-    layout.docked = layout.docked.filter((x) => x !== "waypoint");
-    layout.hidden = layout.hidden.filter((x) => x !== "waypoint");
-    delete layout.pos.waypoint;
+  if (isOff(wanted) || layout.hidden.includes(wanted)) {
+    layout.docked = layout.docked.filter((x) => x !== wanted);
+    layout.hidden = layout.hidden.filter((x) => x !== wanted);
+    delete layout.pos[wanted];
   }
-  layout.collapsed = layout.collapsed.filter((x) => x !== "waypoint");
+  layout.collapsed = layout.collapsed.filter((x) => x !== wanted);
+  localStorage.setItem("scdash.askedPanel", wanted);
+  if (layout.autoSwap?.victim === wanted) layout.autoSwap = null;
   apply();
+  // Tall enough for a call for support and the quick calls.
+  if (wanted === "squad" && layout.pos.squad?.h < 30) { layout.pos.squad.h = 30; apply(); }
   record();
   scheduleSave();
-  requestAnimationFrame(() => panelEls.waypoint.scrollIntoView({ block: "center" }));
+  requestAnimationFrame(() => panelEls[wanted].scrollIntoView({ block: "center" }));
 }
 refreshActions();
 setInterval(refreshActions, 10000);
 pollSession();
-pollSquad();
 if (perfOn) {
   const el = document.createElement("span");
   el.className = "bm-mini";
@@ -2318,7 +2313,7 @@ if (perfOn) {
 setInterval(pollSession, 10000);
 pollEarnings();
 setInterval(pollEarnings, 15000);
-setInterval(pollSquad, 10000);
+setInterval(() => { if (!document.hidden) squadPanel.load(); }, 10000);
 
 // Game actions the Controls panel can press (each press sends one action; nothing is automatic).
 async function refreshActions() {

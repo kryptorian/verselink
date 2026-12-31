@@ -172,6 +172,7 @@ function side(m) {
   b.dataset.phase = t ?? "";
   setText(b.firstElementChild, live ?? (s.out === "mic" ? "Your friends hear you live" : !v.desktop ? "Talking works in the VerseLink program" : `Hold ${s.talkKey ? `${pretty(s.talkKey)} or this button` : "this button"} to talk to ${to}`));
   if (t !== "open") b.lastElementChild.style.width = "0";
+  $("tk-words").placeholder = `Type it, and your character says it to ${s.out === "me" ? "you alone" : to}`;
   const how = $("tk-how"), want = [app || dir ? "" : v.settings.out === "me" ? "Nobody else hears your calls now." : "", !s.talkKey && v.desktop && s.out !== "mic" ? "To talk while you fly, give “Hold to talk” a key." : "", app && v.inApp.no && !v.only ? v.inApp.no : ""].filter(Boolean).join(" ");
   if (how.dataset.is !== want) { how.dataset.is = want; how.replaceChildren(want, ...(want && !app ? [" ", make("a", { href: "#setup", textContent: "Change it" })] : [])); }
   how.hidden = !want;
@@ -205,15 +206,34 @@ export function draw() {
   // Only anew when something changed, so that a click never hits a button that is being replaced.
   const now = JSON.stringify([m.c && [m.c.id, m.c.who, m.c.answers, m.c.test, m.c.voice], m.line, m.pairs, m.commands, m.me, v.settings.hails, m.pilots.map((p) => p.name)]);
   if (now !== shown) { shown = now; $("tk-acts").replaceChildren(...actions(m)); }
-  $("tk-ask").hidden = !!m.mine || !!m.line;
-  const b = $("tk-ask").querySelector("button"), sup = v.settings.calls.find((c) => c.kind === "support" && c.key)?.key ?? "";
+  $("tk-ask").hidden = !!m.line;
+  const b = $("tk-sup"), sup = v.settings.calls.find((c) => c.kind === "support" && c.key)?.key ?? "";
   if (b.dataset.key !== sup) { b.dataset.key = sup; b.replaceChildren(make("span", { textContent: "I need support" }), ...(sup ? [make("kbd", { textContent: cap(sup), title: pretty(sup) })] : [])); }
   b.classList.toggle("hot", !m.c);
+  b.hidden = !!m.mine;
   side(m);
   feed(m);
   table(m);
 }
-$("tk-ask").onsubmit = async (e) => { e.preventDefault(); await hail({ do: "ask", words: $("tk-words").value }, e.submitter); if (!$("msg").textContent) $("tk-words").value = ""; load(); };
+// Typed words: the player's character says them. With the other button they are a call for support too.
+let saying = false;
+$("tk-ask").onsubmit = async (e) => {
+  e.preventDefault();
+  const i = $("tk-words"), words = i.value.trim(), support = e.submitter === $("tk-sup");
+  if (saying || !words && !support) return i.focus();
+  saying = true;
+  for (const b of [$("tk-say"), $("tk-sup")]) b.disabled = true;
+  say("msg", words ? "Your character gets ready to say it…" : "", true);
+  try {
+    const r = await api("say", { words, do: support ? "support" : "" });
+    say("msg", r.said ? `Said: ${r.said}` : "Your call for support is out, in writing.", true);
+    if (i.value.trim() === words) i.value = "";
+  } catch (x) { say("msg", x.message); }
+  for (const b of [$("tk-say"), $("tk-sup")]) b.disabled = false;
+  saying = false;
+  i.focus();
+  load();
+};
 
 // The talk button: held down like the key. Its microphone is the program's, not the browser's.
 const talk = (yes) => { if (yes === holding) return; holding = yes; api("mouth", { on: yes }).then((x) => { if (x?.settings) took(x); }).catch((e) => say("msg", e.message)); };

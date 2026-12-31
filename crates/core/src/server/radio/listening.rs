@@ -465,7 +465,7 @@ impl Desk {
         };
         self.became(who, what, Some(&words));
         let r = if message.is_empty() {
-            let r = self.say(&format!("Go ahead, {}.", p.name), "relay").await;
+            let r = self.say(&hails::station_line(&self.app, "go", &p.name), "relay").await;
             self.open.insert(who, Instant::now() + OPEN);
             r
         } else if ears::wants_out(&message) {
@@ -481,7 +481,7 @@ impl Desk {
             self.open.insert(who, Instant::now() + OPEN);
             r
         } else if ears::check(&message) {
-            self.say(&format!("{}, {name}. I read you loud and clear.", p.name), "relay").await
+            self.say(&hails::station_line(&self.app, "check", &p.name), "relay").await
         } else {
             let t = relay(&self.app, &p.name, &message).await;
             self.say_for(&format!("{} {t}", self.app.radio.settings().station.to_all()), &p).await

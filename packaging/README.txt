@@ -8,6 +8,16 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.248
+  Squad, Talk: type something in the box under the table and press Enter or "Say it". Your character says it in your chosen
+  voice, to whoever hears your calls. With "I need support" they say it together with your call for help. Command answers
+  typed words just like spoken ones. In a squad, the host needs this version for that.
+  Command says that nobody else is here only once. It says it again only after somebody was there and everybody has left.
+  Its short answers vary now, and you can write your own: Squad and setup, Your station, "What it says".
+  Dashboard: the Squad panel shows who is there, who needs support and who comes, with your answers as buttons, your quick
+  calls with their keys, and a box to type what your character says. "Show on the Dashboard" on the Squad page brings it
+  back and makes it large enough. It keeps its place while you are in a squad, also when you take a contract.
+
 New in 0.4.247
   Exploration, Nyx I: ground you haven't been to shows an estimate of its seas, red highlands and green areas through the
   mist. It is our own rough drawing after the look of the planet on the game's star map and covers a bit under half of it.

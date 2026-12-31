@@ -251,15 +251,37 @@ pub struct Station {
     pub chat: bool,
     /// The local AI puts what it passes on in other words. Off: it says who said what.
     pub ai: bool,
+    /// The player's own lines for what it says most, by their id in STATION_LINES. None: the ready ones.
+    pub lines: std::collections::BTreeMap<String, Vec<String>>,
 }
+
+/// What a station says again and again: its id, when, and the ready lines. The first one comes first.
+pub const STATION_LINES: [(&str, &str, &[&str]); 5] = [
+    ("copy", "It got your message, and nothing else is to do", &["Copy that.", "Understood.", "Roger that.", "Acknowledged.", "Received.", "Copy, noted.", "Got it.", "Message received, carry on."]),
+    ("alone", "The same, but nobody else is there. Said once, and again only after somebody came and everybody left", &["Nobody else is here.", "It's only the two of us for now.", "No other pilot is on this channel yet.", "You are the only one out there right now."]),
+    ("go", "You said only its name. Your callsign comes after it", &["Go ahead", "Send your message", "Listening", "I'm here", "Go for it"]),
+    ("check", "You asked whether it hears you", &["I read you loud and clear.", "You come in loud and clear.", "Your signal is loud and clear."]),
+    ("nobody", "You ask for support and nobody can come. After the first time", &["I hear you. I can't send anybody yet.", "I hear you. There is still nobody I could send.", "Understood. I have nobody to send right now."]),
+];
 
 impl Default for Station {
     fn default() -> Self {
-        Self { on: false, name: "Command".into(), role: "command".into(), voice: "bf_emma".into(), listen: false, chat: false, ai: false }
+        Self { on: false, name: "Command".into(), role: "command".into(), voice: "bf_emma".into(), listen: false, chat: false, ai: false, lines: Default::default() }
     }
 }
 
 impl Station {
+    /// One of its lines for this, another one than last time.
+    pub fn line(&self, id: &str, last: Option<&str>) -> String {
+        let own = self.lines.get(id).filter(|l| !l.is_empty());
+        let ready = || STATION_LINES.iter().find(|x| x.0 == id).map_or(&[][..], |x| x.2);
+        match (own, last) {
+            (Some(l), _) => one_of(l, last).unwrap_or_default(),
+            (None, None) => ready().first().map(|t| t.to_string()).unwrap_or_default(),
+            _ => one_of(&ready().iter().map(|t| t.to_string()).collect::<Vec<_>>(), last).unwrap_or_default(),
+        }
+    }
+
     /// How it opens what is for everybody: who is speaking, and what that is.
     pub fn to_all(&self) -> String {
         let n = self.name.to_lowercase();
@@ -384,6 +406,12 @@ impl Settings {
         if self.station.name.is_empty() {
             self.station.name = Station::default().name;
         }
+        self.station.lines = std::mem::take(&mut self.station.lines)
+            .into_iter()
+            .filter(|(id, _)| STATION_LINES.iter().any(|x| x.0 == id))
+            .map(|(id, l)| (id, l.iter().map(|t| tidy(&strip(t), MAX_LINE)).filter(|t| !t.is_empty()).take(MAX_LINES).collect::<Vec<_>>()))
+            .filter(|(_, l)| !l.is_empty())
+            .collect();
         self.mic.level = if self.mic.level.is_finite() { self.mic.level.clamp(0.1, 1.0) } else { 0.5 };
         if [&self.mic.input, &self.mic.output].iter().any(|s| s.len() > 300 || s.chars().any(char::is_control)) {
             return Err("Pick your microphone and the cable from the lists.".into());
@@ -705,6 +733,9 @@ pub struct Sent {
     /// Such a voice is for the host's station alone: nobody else hears it, and it needs no name at the start.
     #[serde(default)]
     pub only: bool,
+    /// The player typed it: the station reads it like a message they said.
+    #[serde(default)]
+    pub typed: bool,
 }
 
 impl Sent {

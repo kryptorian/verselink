@@ -685,7 +685,7 @@ pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
     let (call, out) = next(app, &s, id)?;
     // Asking for support, or answering: the station answers as always, and then passes that on.
     let line = app.radio.last.lock().unwrap().get(&id.to_string()).map(|l| crate::expressive::strip(l)).unwrap_or_default();
-    go(app, &s, call, out, line).await
+    go(app, &s, call, out, line).await.map(|r| r.0)
 }
 
 /// Not two at once.
@@ -703,12 +703,96 @@ pub(super) async fn say_card(app: &St, kind: &str, text: &str, line: &str) -> Re
     let s = app.radio.settings();
     let call = Call { kind: kind.into(), ..Default::default() };
     let out = s.card(&call, text)?;
-    go(app, &s, call, out, line.to_owned()).await
+    go(app, &s, call, out, line.to_owned()).await.map(|r| r.0)
+}
+
+/// Of what the player types, this many characters are spoken.
+const TYPED_LONGEST: usize = 160;
+
+/// The player typed something: their character says it, to whoever hears their calls. Exactly those words, once.
+/// `support`: it asks for support too, and then the words may be empty.
+async fn say_typed(app: &St, words: &str, support: bool) -> Result<String, String> {
+    let words = crate::radio::tidy(&crate::expressive::strip(words), TYPED_LONGEST);
+    if words.is_empty() && !support {
+        return Err("Type what your character should say first.".into());
+    }
+    may_press(app)?;
+    let s = app.radio.settings();
+    if support {
+        let ask = async || hails::act(app, json!({ "do": "ask", "words": words, "on": hail_place::named(app, &words) })).await;
+        // A test stays with the player, so nothing of it is spoken to the squad.
+        if hails::testing(app) {
+            return ask().await.map(|_| String::new());
+        }
+        let call = s.calls.iter().find(|c| c.kind == "support").cloned().unwrap_or_else(|| Call { kind: "support".into(), ..Default::default() });
+        let line = match words.as_str() {
+            "" => s.pick(&call, None)?,
+            w if crate::hail::wants_support(w) => w.to_owned(),
+            w => format!("I need support. {w}"),
+        };
+        // Only the player would hear it: then the squad gets it in writing, as the station's words.
+        if s.out != Out::Me {
+            match go(app, &s, call.clone(), s.sent(&call, &line)?, words.clone()).await {
+                Ok(t) => return Ok(t.0),
+                Err(e) => println!("[radio] a typed call for support wasn't spoken: {e}"),
+            }
+        }
+        return ask().await.map(|_| String::new());
+    }
+    let call = Call::default();
+    let mut out = s.sent(&call, &words)?;
+    out.typed = true;
+    *app.radio.talking.lock().unwrap() = json!({});
+    if s.out.in_app() && app.radio.only.load(Ordering::SeqCst) {
+        return typed_only(app, out, &words).await;
+    }
+    let (text, after) = go(app, &s, call, out, words.clone()).await?;
+    // Whoever hears it as a message answers it: the host's station reads it there, and over a microphone the bot listens.
+    let elsewhere = s.out == Out::Mic || s.out.in_app() && matches!(&*app.squad.lock().await, Squad::Member(_)) && command::knows(app, "typed");
+    if !elsewhere {
+        let app = app.clone();
+        tokio::spawn(async move { hails::understood(&app, &words, after).await });
+    }
+    Ok(text)
+}
+
+/// Typed words for the station alone. The player hears their character, the squad hears the station's answer.
+async fn typed_only(app: &St, c: Sent, words: &str) -> Result<String, String> {
+    let (sound, rate) = sound_of(app, &c).await?;
+    let long = seconds(&sound, rate);
+    let text = c.text.clone();
+    let member = match inapp::way(app).await {
+        Ok(inapp::Way::Member(l)) => Some(l),
+        _ => None,
+    };
+    if let Some(l) = &member {
+        if !asked::there(app).await || !command::knows(app, "only") {
+            return Err("The station of your squad's host can't take a message for it alone now. Pick “Everybody” instead.".into());
+        }
+        // The host's station listens to it like to a voice, so it goes without effects and
+        // without who speaks, which would only be in the way of what was asked.
+        let (plain, r) = sound_of(app, &Sent { effect: false, text: words.to_owned(), ..c.clone() }).await?;
+        let b = crate::clip::pack(&crate::listen::to_16k(&plain, r, 1), TALK_RATE).ok_or("That sound can't be sent.")?;
+        let head = Sent { callsign: c.callsign.clone(), effect: c.effect, fx: c.fx, look: c.look.clone(), raw: true, only: true, ..Default::default() };
+        l.voice(&head, &b).await?;
+    }
+    play_here(app, &sound, rate, Duration::ZERO);
+    face(app, &c, false, &sound, rate, Duration::ZERO, false);
+    note(app, &c.callsign, &text, "voice only");
+    changed(app);
+    if member.is_none() {
+        let (app, said) = (app.clone(), asked::with_name(app, words));
+        tokio::spawn(async move { hails::understood(&app, &said, long).await });
+    }
+    Ok(text)
 }
 
 /// A call goes where the player's calls go. `line`: without who calls whom.
-async fn go(app: &St, s: &Settings, call: Call, mut out: Sent, line: String) -> Result<String, String> {
+async fn go(app: &St, s: &Settings, call: Call, mut out: Sent, line: String) -> Result<(String, Duration), String> {
     let text = out.text.clone();
+    // What the player typed gets an answer to its words, not to its kind.
+    let typed = out.typed;
+    let answer = |s: &Settings, hail: bool| if typed { None } else { answer(app, s, &call, &s.callsign, hail) };
     let hail = if s.out == Out::Me && !hails::view(app)["test"].as_bool().unwrap_or(false) { None } else { hails::of_call(app, &call, &line).await };
     out.hail = hail.is_some();
     let mut heard_here = Duration::ZERO;
@@ -724,7 +808,7 @@ async fn go(app: &St, s: &Settings, call: Call, mut out: Sent, line: String) -> 
             changed(app);
             // Only the player hears it, so at a station its control may answer.
             let here = Settings { station: landing::own_station(app), ..s.clone() };
-            if let Some(r) = answer(app, &here, &call, &s.callsign, hail.is_some()) {
+            if let Some(r) = answer(&here, hail.is_some()) {
                 let (sound, rate) = sound_of(app, &r).await?;
                 heard_here += BREATH + seconds(&sound, rate);
                 play_here(app, &sound, rate, BREATH);
@@ -736,12 +820,12 @@ async fn go(app: &St, s: &Settings, call: Call, mut out: Sent, line: String) -> 
         Out::App | Out::Both => {
             let way = inapp::way(app).await?;
             let (sound, rate) = sound_of(app, &out).await?;
-            let r = if matches!(way, inapp::Way::Host { .. }) { answer(app, s, &call, &s.callsign, hail.is_some()) } else { None };
+            let r = if matches!(way, inapp::Way::Host { .. }) { answer(s, hail.is_some()) } else { None };
             heard_here = seconds(&sound, rate);
             inapp::send(app, way, out, sound, rate, false, None, r).await?;
         }
         Out::Mic => {
-            let r = answer(app, s, &call, &s.callsign, hail.is_some());
+            let r = answer(s, hail.is_some());
             speak(app, out, Way::Mic, r).await?;
         }
         Out::Squad => {
@@ -759,7 +843,7 @@ async fn go(app: &St, s: &Settings, call: Call, mut out: Sent, line: String) -> 
                     changed(app);
                 }
                 None => {
-                    let r = answer(app, s, &call, &s.callsign, hail.is_some());
+                    let r = answer(s, hail.is_some());
                     speak(app, out, Way::Bot, r).await?;
                 }
             }
@@ -768,7 +852,7 @@ async fn go(app: &St, s: &Settings, call: Call, mut out: Sent, line: String) -> 
     if let Some(v) = hail {
         hails::then(app, v, heard_here);
     }
-    Ok(text)
+    Ok((text, heard_here))
 }
 
 /// The player's own voice into the channel, after the calls before it.
@@ -1159,7 +1243,7 @@ async fn view(app: &St) -> Value {
     };
     let ptt = app.ptt.lock().unwrap()["method"].clone();
     json!({
-        "settings": s, "only": app.radio.only.load(Ordering::SeqCst), "toAll": s.station.to_all(), "examples": examples, "answers": answers, "ears": *app.radio.ears.lock().unwrap(), "hearing": listening::hearing(app), "chat": pasted::view(app), "earsNeed": listening::missing(app), "recogniser": app.listen.active().map(|m| m.id), "mic": *app.radio.mic.lock().unwrap(), "talking": *app.radio.talking.lock().unwrap(), "kinds": kinds, "characters": characters,
+        "settings": s, "only": app.radio.only.load(Ordering::SeqCst), "toAll": s.station.to_all(), "stationLines": crate::radio::STATION_LINES.iter().map(|(id, when, l)| json!({ "id": id, "when": when, "ready": l })).collect::<Vec<_>>(), "examples": examples, "answers": answers, "ears": *app.radio.ears.lock().unwrap(), "hearing": listening::hearing(app), "chat": pasted::view(app), "earsNeed": listening::missing(app), "recogniser": app.listen.active().map(|m| m.id), "mic": *app.radio.mic.lock().unwrap(), "talking": *app.radio.talking.lock().unwrap(), "kinds": kinds, "characters": characters,
         "voices": crate::voice::VOICES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
         "voiceReady": voices(app), "engine": *app.radio.engine.lock().unwrap(), "ai": roleplay::ai_ready(app), "writing": app.radio.writing.load(Ordering::SeqCst),
         "hails": hails::view(app), "canHail": hails::can(app).await, "inApp": inapp::view(app).await, "mates": faces::mates(app), "place": landing::view(app), "bot": bot, "hasKey": has_key, "keeps": crate::secret::available(),
@@ -1365,6 +1449,11 @@ pub(super) async fn act(State(app): State<St>, Path(action): Path<String>, heade
                 let text = press(&app, b.id).await?;
                 return Ok(json!({ "said": text }));
             }
+            // Typed on the page, spoken by the player's character.
+            "say" => {
+                let text = say_typed(&app, &b.words, b.what == "support").await?;
+                return Ok(json!({ "said": text }));
+            }
             "landing" => return landing::request(&app, false).await,
             // Shows what the bot hears people say, once it has told them.
             "words" => listening::show_words(&app, b.on),
@@ -1504,6 +1593,15 @@ mod tests {
     async fn send(url: String, body: Value) -> (u16, Value) {
         let r = reqwest::Client::new().post(url).json(&body).send().await.unwrap();
         (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    /// Like `until`, for what a slow PC has to speak first.
+    async fn spoken(what: &str, ok: impl Fn() -> bool) {
+        let t = std::time::Instant::now();
+        while !ok() {
+            assert!(t.elapsed() < Duration::from_secs(60), "{what}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     #[tokio::test]
@@ -2786,6 +2884,7 @@ mod tests {
             let mut s = json!(r.app.radio.settings());
             (s["callsign"], s["out"], s["station"]["on"]) = (json!(sign), json!("app"), json!(true));
             s["station"]["name"] = json!(if sign == "Viper" { "Outpost" } else { "Terra Gateway" });
+            s["station"]["lines"] = json!({ "check": ["I read you loud and clear."] });
             assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
         }
         let said = |r: &Running| r.app.radio.seen.lock().unwrap().iter().rev().filter(|n| ["answer", "relay"].contains(&n["how"].as_str().unwrap())).map(|n| n["text"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
@@ -2856,10 +2955,102 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         assert!(said(&host).iter().filter(|t| t.contains("loud and clear")).count() > m && voices(&host) == n, "{:?}", said(&host));
+        // Typed for the station alone: the same, and the words stay with the pilot.
+        // Emptied first: the list keeps only its newest entries, so a count in it doesn't always grow.
+        host.app.radio.seen.lock().unwrap().clear();
+        let m = 0;
+        let (code, v) = send(format!("{b}/api/radio/say"), json!({ "words": "Radio check, do you hear me?" })).await;
+        assert_eq!(code, 200, "{v}");
+let t = std::time::Instant::now();
+        while said(&host).iter().filter(|t| t.contains("loud and clear")).count() <= m {
+            assert!(t.elapsed() < Duration::from_secs(60), "{:?} {} mate {:?}", said(&host), host.app.radio.talking.lock().unwrap(), said(&mate));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(voices(&host) == 0 && !host.app.radio.seen.lock().unwrap().iter().any(|n| n["text"].as_str().unwrap().contains("do you hear me")));
         println!("{:#?}\n{:#?}", said(&host), said(&mate));
         for r in [mate, host] {
             r.stop().await;
         }
+    }
+
+    /// What a player types is said in their character's voice, once, to whoever hears their calls, and the station reads it.
+    #[tokio::test]
+    #[ignore]
+    async fn typed_words_are_spoken() {
+        let ((host, a), (mate, b)) = (app("typed").await, app("typed-mate").await);
+        for (base, r, sign) in [(&a, &host, "Eagle One"), (&b, &mate, "Viper")] {
+            let mut s = json!(r.app.radio.settings());
+            (s["callsign"], s["out"], s["station"]["on"]) = (json!(sign), json!("app"), json!(true));
+            s["station"]["name"] = json!(if sign == "Viper" { "Outpost" } else { "Terra Gateway" });
+            s["station"]["lines"] = json!({ "check": ["I read you loud and clear."] });
+            assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        }
+        let seen = |r: &Running| r.app.radio.seen.lock().unwrap().iter().rev().map(|n| format!("{}|{}|{}", n["who"].as_str().unwrap_or(""), n["how"].as_str().unwrap(), n["text"].as_str().unwrap())).collect::<Vec<_>>();
+        let say = async |base: &str, words: &str, what: &str| {
+            tokio::time::sleep(GAP).await;
+            let r = send(format!("{base}/api/radio/say"), json!({ "words": words, "do": what })).await;
+            assert_eq!(r.0, 200, "{words}: {}", r.1);
+            r.1["said"].as_str().unwrap().to_owned()
+        };
+        let sees = async |r: &Running, what: &str| {
+            let t = std::time::Instant::now();
+            while !seen(r).iter().any(|t| t.contains(what)) {
+                assert!(t.elapsed() < Duration::from_secs(60), "no \"{what}\": {:#?}", seen(r));
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        assert_eq!(send(format!("{a}/api/radio/say"), json!({ "words": "  " })).await.0, 400);
+        // Alone, the station answers whatever it is, and only once.
+        assert!(say(&a, "Landing at the outpost now.", "").await.ends_with("Landing at the outpost now."));
+        sees(&host, "Copy that. Nobody else is here.").await;
+        assert_eq!(seen(&host).len(), 2, "{:#?}", seen(&host));
+        // That nobody is here, only the first time.
+        for t in ["Landing gear is down.", "Going for a walk.", "It is cold out here."] {
+            let n = seen(&host).len();
+            say(&a, t, "").await;
+            spoken("the station is silent", || seen(&host).len() == n + 2).await;
+        }
+        assert_eq!(seen(&host).iter().filter(|t| t.contains("Nobody else") || t.contains("two of us") || t.contains("No other pilot") || t.contains("only one out")).count(), 1, "{:#?}", seen(&host));
+        let quiet = seen(&host).iter().filter(|t| t.contains("|answer|")).count();
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
+        assert_eq!(send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Vip" })).await.0, 200);
+        until("nobody listens", || inapp_ready(&host, 1)).await;
+        until("the host isn't known yet", || command::knows(&mate.app, "typed")).await;
+        // Both ways, with the words. To the squad only: the station stays out of it.
+        say(&b, "Eagle One, I am behind you.", "").await;
+        sees(&host, "Viper|app|").await;
+        assert!(seen(&host).iter().any(|t| t.starts_with("Viper|app|") && t.ends_with("I am behind you.")));
+        say(&a, "Good to see you, Viper.", "").await;
+        sees(&mate, "Good to see you, Viper.").await;
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        assert_eq!(seen(&host).iter().filter(|t| t.contains("|answer|") || t.contains("|relay|")).count(), quiet, "{:#?}", seen(&host));
+        // To the station by its name, and support asked for in words.
+        say(&b, "Command, do you hear me?", "").await;
+        sees(&mate, "Viper, Terra Gateway. I read you loud and clear.").await;
+        assert_eq!(seen(&host).iter().filter(|t| t.contains("loud and clear")).count(), 1);
+        say(&a, "Command, everybody meet at the landing pad.", "").await;
+        sees(&mate, "Eagle One says").await;
+        let said = say(&b, "Engine is dead, near Daymar", "support").await;
+        assert!(said.ends_with("I need support. Engine is dead, near Daymar"), "{said}");
+        sees(&host, "I need support. Engine is dead").await;
+        until("the call isn't open", || hails::view(&host.app)["hails"].as_array().unwrap().len() == 1).await;
+        let c = hails::view(&host.app)["hails"][0].clone();
+        assert!(c["words"] == "Engine is dead, near Daymar" && c["on"] == "Daymar", "{c}");
+        sees(&mate, "Viper requests support").await;
+        // The answer to it, typed without the station's name.
+        say(&a, "I am on my way.", "").await;
+        sees(&mate, "Eagle One is on the way").await;
+        println!("{:#?}\n{:#?}", seen(&host), seen(&mate));
+        // They leave: it says once more that nobody is here, in other words.
+        mate.stop().await;
+        assert_eq!(send(format!("{a}/api/squad/leave"), json!({})).await.0, 200);
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        host.app.radio.seen.lock().unwrap().clear();
+        say(&a, "Quiet again out here.", "").await;
+        spoken("the station is silent", || seen(&host).len() == 2).await;
+        println!("{}", seen(&host).last().unwrap());
+        assert!(seen(&host).last().unwrap().split(". ").count() >= 3, "{:#?}", seen(&host));
+        host.stop().await;
     }
 
     /// Can words still be understood through the effects? Writes what it hears, and a sample of each.

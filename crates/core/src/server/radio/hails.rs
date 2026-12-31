@@ -32,6 +32,10 @@ pub(super) struct Hails {
     /// The host's VerseLink can keep a test to itself.
     host_tests: AtomicBool,
     pub cmd: command::Local,
+    /// The station said that nobody else is here. It says so again only after somebody was.
+    told_alone: AtomicBool,
+    /// For how many seconds somebody else has been here.
+    company: std::sync::atomic::AtomicU32,
 }
 
 /// A forgotten test mode would keep a real call from the others.
@@ -474,23 +478,50 @@ fn meaning(names: &[String], said: &str, incoming: bool, open: bool) -> Option<V
 /// After "Command" alone, this long the next words count without the name.
 const NEXT: Duration = Duration::from_secs(20);
 
-/// What the station says to the player's own words that it has nothing else to do with. It always
-/// answers. True: it waits for what they want.
-fn reply_to(who: &str, me: &str, message: &str, open: bool, reach: bool) -> (String, bool) {
-    let who = if who.is_empty() { "Pilot" } else { who };
+/// One of the station's own lines for `who`, never the same twice in a row.
+pub(super) fn station_line(app: &App, id: &str, who: &str) -> String {
+    let s = landing::own_station(app);
+    let k = format!("station {id}");
+    let last = app.radio.last.lock().unwrap().get(&k).cloned();
+    let l = s.line(id, last.as_deref());
+    app.radio.last.lock().unwrap().insert(k, l.clone());
+    said_to(id, &l, who, &s.name)
+}
+
+/// Who is meant and who speaks, around one of those lines.
+fn said_to(id: &str, l: &str, who: &str, me: &str) -> String {
+    match id {
+        "go" => format!("{}, {who}.", l.trim_end_matches(['.', '!', '?', ',', ' '])),
+        _ => format!("{who}, {me}. {l}"),
+    }
+}
+
+/// What the station says to the player's own words that it has nothing else to do with, as the ids of
+/// its lines. It always answers. True: it waits for what they want.
+/// `reach`: somebody else is there. `told`: it said already that nobody is.
+fn reply_to(message: &str, open: bool, reach: bool, told: bool) -> (&'static [&'static str], bool) {
     if message.is_empty() {
-        return (format!("Go ahead, {who}."), true);
+        return (&["go"], true);
     }
-    if hail::wants_support(message) {
-        let t = if open { "Your call is still open." } else { "I hear you, but nobody else is here." };
-        return (format!("{who}, {me}. {t}"), false);
-    }
-    let line = match () {
-        _ if crate::ears::check(message) => "I read you loud and clear.",
-        _ if reach => "Copy that.",
-        _ => "Copy that. Nobody else is here.",
+    let l: &[&str] = match () {
+        _ if hail::wants_support(message) && open => &["open"],
+        _ if hail::wants_support(message) && told => &["nobody"],
+        _ if hail::wants_support(message) => &["first"],
+        _ if crate::ears::check(message) => &["check"],
+        _ if reach || told => &["copy"],
+        _ => &["copy", "alone"],
     };
-    (format!("{who}, {me}. {line}"), false)
+    (l, false)
+}
+
+/// Notes who is there, once a second. A short gap in a squadmate's connection isn't somebody leaving.
+async fn company(app: &App) {
+    let h = &app.radio.hails;
+    let n = if can(app).await && !asked::alone(app).await { h.company.load(Ordering::SeqCst) + 1 } else { 0 };
+    h.company.store(n, Ordering::SeqCst);
+    if n >= 3 {
+        h.told_alone.store(false, Ordering::SeqCst);
+    }
 }
 
 /// The player held their talk key: are they talking to the station? It understands them on this PC, and keeps nothing.
@@ -541,8 +572,22 @@ pub(super) async fn understood(app: &St, said: &str, after: Duration) {
     let waited = app.radio.hails.open.lock().unwrap().take().is_some_and(|t| t.elapsed() < NEXT);
     let Some(message) = asked::message(&names, said).or_else(|| (waited || alone).then(|| said.trim().to_owned())) else { return asked::was(app, said, "no") };
     asked::was(app, said, "yes");
-    let me = asked::called(app);
-    let (mut line, more) = reply_to(&s.callsign, &me, &message, own_open(app), can && s.out != Out::Me && !alone);
+    let told = app.radio.hails.told_alone.load(Ordering::SeqCst);
+    let (ids, more) = reply_to(&message, own_open(app), can && !alone, told);
+    let who = if s.callsign.is_empty() { "Pilot" } else { &s.callsign };
+    let mut line = match ids[0] {
+        "open" => said_to("", "Your call is still open.", who, &asked::called(app)),
+        "first" => said_to("", "I hear you, but nobody else is here.", who, &asked::called(app)),
+        id => station_line(app, id, who),
+    };
+    if ids.contains(&"alone") {
+        // Only the line itself: it was said already who speaks to whom.
+        let l = station_line(app, "alone", "");
+        line = format!("{line} {}", l.split_once(". ").map_or(l.as_str(), |x| x.1));
+    }
+    if ids == ["first"] || ids.contains(&"alone") {
+        app.radio.hails.told_alone.store(true, Ordering::SeqCst);
+    }
     let since = std::time::Instant::now();
     // The squad hears the player and the station here: a message for it is passed on, as in the voice channel.
     if s.out.in_app() && !alone && asked::for_all(&message) && matches!(&*app.squad.lock().await, Squad::Host(_)) {
@@ -619,6 +664,7 @@ pub(in crate::server) fn begin(app: &St) {
             tick.tick().await;
             let Some(app) = weak.upgrade() else { break };
             asked::tell(&app).await;
+            company(&app).await;
             if !matches!(&*app.squad.lock().await, Squad::None) {
                 command::tick(&app).await;
             }
@@ -667,13 +713,20 @@ mod tests {
 
     #[test]
     fn the_station_always_has_an_answer() {
-        let r = |m: &str, open, reach| reply_to("Eagle One", "Command", m, open, reach);
-        assert_eq!(r("", false, true), ("Go ahead, Eagle One.".into(), true));
-        assert!(r("radio check", false, true).0.contains("loud and clear"));
-        assert!(r("I need support", true, true).0.contains("still open"));
-        assert!(r("I need support", false, false).0.contains("nobody else is here"));
-        assert!(r("landing", false, true).0.starts_with("Eagle One, Command. Copy that."));
-        assert!(!reply_to("", "Command", "hello", false, false).0.is_empty());
+        assert_eq!(reply_to("", false, true, false), (&["go"][..], true));
+        assert_eq!(reply_to("radio check", false, true, false).0, ["check"]);
+        assert_eq!(reply_to("I need support", true, true, false).0, ["open"]);
+        assert_eq!(reply_to("landing", false, true, false).0, ["copy"]);
+        // That nobody is here, it says once.
+        assert_eq!((reply_to("landing", false, false, false).0, reply_to("landing", false, false, true).0), (&["copy", "alone"][..], &["copy"][..]));
+        assert_eq!((reply_to("I need support", false, false, false).0, reply_to("I need support", false, false, true).0), (&["first"][..], &["nobody"][..]));
+        let mut s = crate::radio::Station::default();
+        assert_eq!(said_to("go", &s.line("go", None), "Eagle One", "Command"), "Go ahead, Eagle One.");
+        assert_eq!(said_to("copy", &s.line("copy", None), "Eagle One", "Command"), "Eagle One, Command. Copy that.");
+        // Never the same twice, and the player's own lines instead of the ready ones.
+        assert!((0..50).all(|_| s.line("copy", Some("Copy that.")) != "Copy that."));
+        s.lines.insert("copy".into(), vec!["Aye.".into()]);
+        assert_eq!((s.line("copy", None), s.line("copy", Some("Aye."))), ("Aye.".into(), "Aye.".into()));
     }
 
     #[test]

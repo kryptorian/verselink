@@ -268,9 +268,12 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnVoice {
             };
             let hear = s.app_wants() >= Wants::App && !s.app.muted(&handle);
             let how = if c.text.is_empty() { "voice app" } else { "app" };
+            let typed = (c.typed && c.kind.is_empty()).then(|| Settings::bare_line(&c.callsign, &c.text).to_owned());
             queue(&app, Say { c, station: false, sound, rate, from: id, by: handle, clip: Some(b), play: hear, how, words: true }, reply)?;
             if let Some(s) = clear {
                 asked::heard(&app, who, s);
+            } else if let Some(t) = typed {
+                asked::read(&app, who, t);
             }
             Ok(())
         })

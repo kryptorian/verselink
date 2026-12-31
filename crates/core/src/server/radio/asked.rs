@@ -167,6 +167,25 @@ pub(super) fn heard(app: &St, who: (String, String), sound: Vec<f32>) {
     });
 }
 
+/// A squadmate typed this and their character says it now: the station answers it as if they had said it.
+pub(super) fn read(app: &St, (id, name): (String, String), t: String) {
+    let s = app.radio.settings().station;
+    if !(s.on || s.listen) || !voices(app) {
+        return;
+    }
+    let open = app.radio.asked.open.lock().unwrap().remove(&id).is_some_and(|t| t > Instant::now());
+    let asked = app.radio.hails.board.lock().unwrap().anything_for(&id);
+    let Some(m) = message(&names(app), &t).or_else(|| (open || asked && hail::answer_in(&t).is_some()).then_some(t)) else { return };
+    let app = app.clone();
+    tokio::spawn(async move {
+        // Their own words are queued first.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        if let Err(e) = answer_to(&app, id, name, &m).await {
+            println!("[radio] the station couldn't answer in VerseLink: {e}");
+        }
+    });
+}
+
 async fn understand(app: &St, (id, name): (String, String), sound: Vec<f32>) -> Result<(), String> {
     let open = app.radio.asked.open.lock().unwrap().remove(&id).is_some_and(|t| t > Instant::now());
     // Whoever is asked for support may answer without the name.
@@ -202,7 +221,7 @@ pub(super) async fn answer_to(app: &St, id: String, name: String, message: &str)
         app.radio.asked.open.lock().unwrap().insert(id.clone(), Instant::now() + OPEN);
     }
     if message.is_empty() {
-        return station_says(app, &format!("Go ahead, {name}."), "answer").await;
+        return station_says(app, &hails::station_line(app, "go", &name), "answer").await;
     }
     if ears::wants_out(message) {
         return station_says(app, &format!("Copy, {name}. I only answer when you say my name."), "answer").await;
@@ -217,7 +236,7 @@ pub(super) async fn answer_to(app: &St, id: String, name: String, message: &str)
         return station_says(app, &format!("{name}, {me}. I hear you. Say again?"), "answer").await;
     }
     if ears::check(message) {
-        return station_says(app, &format!("{name}, {me}. I read you loud and clear."), "answer").await;
+        return station_says(app, &hails::station_line(app, "check", &name), "answer").await;
     }
     let t = listening::relay(app, &name, message).await;
     station_says(app, &format!("{} {t}", station.to_all()), "relay").await

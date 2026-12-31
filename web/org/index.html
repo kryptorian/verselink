@@ -23,6 +23,7 @@
     <div class="sq-bar">
       <nav class="sq-tabs" aria-label="Squad pages"><a href="#talk">Talk</a><a href="#calls">Calls and keys</a><a href="#kills">Kills</a><a href="#landing">Landing</a><a href="#me">My character</a><a href="#setup">Squad and setup</a></nav>
       <span id="sq-name"></span>
+      <a class="sq-link" href="/dashboard/#squad" title="Puts the squad, calls for support and quick calls on the Dashboard">Show on the Dashboard</a>
       <a id="sq-command" class="sq-link" href="/command/">Command screen</a>
     </div>
     <section class="sq-tab sq-talk" id="tab-talk" aria-label="Talk">
@@ -48,7 +49,7 @@
         <div id="tk-ring" class="tk-ring"></div>
         <div class="tk-under"><p id="tk-key" class="tk-key"></p><button type="button" id="tk-moves" class="tk-b small">Animations</button></div>
         <div id="tk-acts" class="tk-acts"></div>
-        <form id="tk-ask" class="tk-ask" hidden><input id="tk-words" maxlength="160" autocomplete="off" placeholder="What you need, if you like: engine is dead, near Daymar" aria-label="What you need"><button class="tk-b hot" type="submit"><span>I need support</span></button></form>
+        <form id="tk-ask" class="tk-ask" hidden><input id="tk-words" maxlength="160" autocomplete="off" aria-label="What your character says"><button id="tk-say" class="tk-b" type="submit"><span>Say it</span></button><button id="tk-sup" class="tk-b hot" type="submit"><span>I need support</span></button></form>
       </div>
       <div class="sq-p tk-side">
         <h2>Who hears your voice</h2>
@@ -466,6 +467,7 @@
             </div>
             <p class="sub" id="st-all"></p>
             <label>Its voice<select id="st-voice"></select></label>
+            <details id="st-lines"><summary>What it says</summary><p class="note">One line per row, and it picks a different one each time. An empty box brings the ready lines back. Your callsign and its name are put in front by themselves.</p><div id="st-lines-in" class="org-form"></div></details>
             <label class="check"><input type="checkbox" id="st-ai"> Let the local AI put messages it passes on into other words</label>
             <p class="note">Off, it says who said what. On, it uses the AI from the <a href="/copilot/">Copilot page</a>, best Gemma, and may change a detail.</p>
           </div>
