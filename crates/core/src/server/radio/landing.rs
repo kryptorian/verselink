@@ -2,12 +2,13 @@
 //! answers on this PC. Arriving never sends anything. Where the player is goes to nobody else.
 
 use super::*;
-use crate::landing::{self, Move};
+use crate::landing::{self, Ask, Move};
 
 #[derive(Default)]
 pub(super) struct Place {
     watch: std::sync::Mutex<landing::Watch>,
-    asked: std::sync::Mutex<Option<std::time::Instant>>,
+    ground: std::sync::Mutex<landing::Ground>,
+    asked: std::sync::Mutex<Option<(std::time::Instant, Ask)>>,
     n: AtomicUsize,
     /// The request that counts: a newer one ends the talk about the last.
     talk: AtomicUsize,
@@ -17,7 +18,7 @@ pub(super) struct Place {
 
 #[cfg(test)]
 impl Place {
-    pub(super) fn asked_for_test(&self) -> std::sync::MutexGuard<'_, Option<std::time::Instant>> {
+    pub(super) fn asked_for_test(&self) -> std::sync::MutexGuard<'_, Option<(std::time::Instant, Ask)>> {
         self.asked.lock().unwrap()
     }
 }
@@ -39,8 +40,14 @@ pub(super) fn own_station(app: &App) -> crate::radio::Station {
 
 pub(super) fn view(app: &App) -> Value {
     let auto = app.radio.settings().landing.auto;
-    let f = app.hub.last_frame_value();
-    json!({ "at": at(app), "control": at(app).filter(|_| auto).map(|p| landing::called(&p)), "landed": f.as_ref().and_then(landing::landed), "speaks": own_station(app).name })
+    let ask = wants(app);
+    json!({ "at": at(app), "control": at(app).filter(|_| auto).map(|p| landing::called(&p)), "ask": ask.map(|a| a.0), "stoodMs": ask.and_then(|a| a.1), "speaks": own_station(app).name })
+}
+
+/// Down, out or off the dock: what the player would ask for now.
+fn wants(app: &App) -> Option<(Ask, Option<i64>)> {
+    let f = app.hub.last_frame_value()?;
+    app.radio.place.ground.lock().unwrap().ask(&f, app.hub.clock())
 }
 
 /// Asked again within this time, control checks again.
@@ -62,8 +69,10 @@ pub(in crate::server) fn begin(app: &St) {
             let Some(f) = app.hub.last_frame_value() else { continue };
             // The pages offer landing or takeoff.
             let now = landing::landed(&f);
-            if now != was {
-                was = now;
+            app.radio.place.ground.lock().unwrap().tick(&f, app.hub.clock());
+            let ask = wants(&app).map(|a| a.0);
+            if ask != was {
+                was = ask;
                 changed(&app);
             }
             if now == Some(true) { down.get_or_insert_with(std::time::Instant::now); } else { down = None }
@@ -75,6 +84,9 @@ pub(in crate::server) fn begin(app: &St) {
                 }
             }
             let Some(m) = app.radio.place.watch.lock().unwrap().tick(&f, app.hub.clock()) else { continue };
+            if matches!(m, Move::Left(_)) {
+                app.radio.place.ground.lock().unwrap().gone();
+            }
             changed(&app);
             let s = app.radio.settings();
             // Only pilots are greeted, and only if they want the station to take over.
@@ -121,25 +133,26 @@ async fn say(app: &St, station: bool, name: &str, text: &str) -> Duration {
     long
 }
 
-/// The player asks to land or to leave: with their key, or with the button on the page.
-pub(super) async fn request(app: &St, key: bool) -> Result<Value, String> {
+/// The player asks to land or to leave: with their key, or with a button on the page, where they can also say which.
+pub(super) async fn request(app: &St, key: bool, said: Option<Ask>) -> Result<Value, String> {
     let s = app.radio.settings();
     let sends = !key || s.landing.sends();
-    let leaving = match app.hub.last_frame_value().as_ref().and_then(landing::landed) {
-        Some(l) => l,
+    let ask = match wants(app) {
+        Some(a) => said.unwrap_or(a.0),
         // The key is the game's too, and there it may do something else on foot.
         None if !sends => return Ok(json!({ "ok": false })),
         None => return Err("Sit down in your ship first.".into()),
     };
     let again = {
         let mut a = app.radio.place.asked.lock().unwrap();
-        let again = a.is_some_and(|t| t.elapsed() < AGAIN);
-        if a.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+        let again = a.is_some_and(|(t, was)| was == ask && t.elapsed() < AGAIN);
+        if a.is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(2)) {
             return Err("One request at a time.".into());
         }
-        *a = Some(std::time::Instant::now());
+        *a = Some((std::time::Instant::now(), ask));
         again
     };
+    let leaving = ask != Ask::Land;
     // One press, one request. Nothing else in VerseLink sends it.
     if sends {
         let r = app.source.trigger(landing::ACTION).await;
@@ -149,8 +162,8 @@ pub(super) async fn request(app: &St, key: bool) -> Result<Value, String> {
         }
     }
     // Far from any station nobody answers.
-    let Some(place) = at(app) else { return Ok(json!({ "ok": true, "sent": sends, "leaving": leaving })) };
-    let lines = landing::talk(&place, &s.callsign, leaving, again, app.radio.place.n.fetch_add(1, Ordering::SeqCst));
+    let Some(place) = at(app) else { return Ok(json!({ "ok": true, "sent": sends, "ask": ask })) };
+    let lines = landing::talk(&place, &s.callsign, ask, again, app.radio.place.n.fetch_add(1, Ordering::SeqCst));
     let (me, mine) = (app.clone(), app.radio.place.talk.fetch_add(1, Ordering::SeqCst) + 1);
     *app.radio.place.granted.lock().unwrap() = None;
     tokio::spawn(async move {
@@ -170,5 +183,5 @@ pub(super) async fn request(app: &St, key: bool) -> Result<Value, String> {
             tokio::time::sleep(long).await;
         }
     });
-    Ok(json!({ "ok": true, "sent": sends, "leaving": leaving }))
+    Ok(json!({ "ok": true, "sent": sends, "ask": ask }))
 }

@@ -5,16 +5,21 @@ import { $, v, api, put, say, onRender, keyButton, setKey, pretty } from "./radi
 const GAME = "Alt+N";
 /** Whether the game lets apps send it. Only the running game knows. */
 let offered = null;
+const WHAT = { land: "landing", takeoff: "takeoff", undock: "undocking" };
 const look = () => fetch("/api/actions").then((r) => r.json()).then((x) => { offered = x.error || !x.actions.length ? null : x.actions.some((a) => a.action_name === "v_atc_request"); draw(); }).catch(() => {});
 
 function draw() {
   if (!v) return;
-  const l = v.settings.landing, p = v.place, own = l.key.toLowerCase() === GAME.toLowerCase(), ship = p.landed !== null, inSquad = v.squad.role !== "none";
+  const l = v.settings.landing, p = v.place, own = l.key.toLowerCase() === GAME.toLowerCase(), ship = p.ask !== null, inSquad = v.squad.role !== "none";
   $("la-at").textContent = p.at ?? "Not at a station";
   $("la-who").textContent = !p.at ? `${p.speaks} is on your radio.` : p.control ? p.speaks === p.control || !inSquad ? `${p.speaks} is on your radio until you leave.` : `${p.control} answers your landing request. ${v.settings.station.name} stays the voice of your squad, because the others don't get to know where you are.` : `${p.speaks} is on your radio. Tick the box below to hear the station instead.`;
   $("la-auto").checked = l.auto;
-  $("la-now").textContent = $("tk-la-now").textContent = p.landed ? "Request takeoff" : "Request landing";
-  $("la-now").disabled = $("tk-la-now").disabled = !ship || offered === false;
+  $("la-now").textContent = $("tk-la-now").textContent = `Request ${WHAT[p.ask ?? "land"]}`;
+  $("la-other").textContent = p.ask === "land" ? "I want to leave instead" : "I want to land instead";
+  $("la-other").hidden = !ship;
+  $("la-why").textContent = !ship ? "" : p.ask === "undock" ? "Your ship hasn't moved since you got in, so it looks docked. You want to leave."
+    : p.ask === "land" ? "You are flying, so you want to land." : p.stoodMs === null ? "You stand on your gear, so you want to leave." : "You stood on your gear less than 3 minutes ago, so you want to leave.";
+  $("la-now").disabled = $("tk-la-now").disabled = $("la-other").disabled = !ship || offered === false;
   $("la-no").textContent = !ship ? "Sit down in your ship first." : offered === false ? "The game doesn't let apps send this request, so this button can't. Use the game's own key." : "";
   keyButton($("la-key"), "landing", l.key, "the landing request");
   $("la-bound").checked = l.bound || own;
@@ -29,12 +34,13 @@ function draw() {
   $("tk-la-key").textContent = l.key ? pretty(l.key) : "";
 }
 export const showLanding = (on) => { if (on) look(); };
-const ask = async (e) => {
+const ask = async (e, what = "") => {
   e.target.disabled = true;
-  try { const r = await api("landing", {}); say("msg", r.leaving ? "Takeoff requested. The game shows its answer." : "Landing requested. The game shows its answer.", true); } catch (x) { say("msg", x.message); }
+  try { const r = await api("landing", { what }), w = WHAT[r.ask]; say("msg", `${w[0].toUpperCase()}${w.slice(1)} requested. The game shows its answer.`, true); } catch (x) { say("msg", x.message); }
   draw();
 };
-$("la-now").onclick = $("tk-la-now").onclick = ask;
+$("la-now").onclick = $("tk-la-now").onclick = (e) => ask(e);
+$("la-other").onclick = (e) => ask(e, v.place.ask === "land" ? "leave" : "land");
 $("la-key").onclick = () => setKey("landing");
 $("la-game").onclick = () => put((s) => { s.landing.key = GAME; });
 $("la-auto").onchange = () => put((s) => { s.landing.auto = $("la-auto").checked; });

@@ -1133,7 +1133,7 @@ impl Running {
 
     /// The player's key for the landing request: one press, one request.
     pub async fn radio_landing(&self) {
-        if let Err(e) = landing::request(&self.app, true).await {
+        if let Err(e) = landing::request(&self.app, true, None).await {
             self.app.hub.squad(&e);
         }
     }
@@ -1499,7 +1499,14 @@ pub(super) async fn act(State(app): State<St>, Path(action): Path<String>, heade
                 let text = say_typed(&app, &b.words, b.what == "support").await?;
                 return Ok(json!({ "said": text }));
             }
-            "landing" => return landing::request(&app, false).await,
+            "landing" => {
+                let said = match b.what.as_str() {
+                    "land" => Some(crate::landing::Ask::Land),
+                    "leave" => Some(crate::landing::Ask::Takeoff),
+                    _ => None,
+                };
+                return landing::request(&app, false, said).await;
+            }
             // Shows what the bot hears people say, once it has told them.
             "words" => listening::show_words(&app, b.on),
             // Off the ignore list, because that person asked for it.
@@ -2354,7 +2361,7 @@ mod tests {
             f
         };
         r.app.hub.frame(&frame(false, false));
-        assert!(landing::request(&r.app, true).await.unwrap_err().contains("ship"));
+        assert!(landing::request(&r.app, true, None).await.unwrap_err().contains("ship"));
         tokio::time::timeout(Duration::from_secs(8), async { while landing::at(&r.app).as_deref() != Some("Area18") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("knows the place");
         assert_eq!(asked::called(&r.app), "Area18 Control");
         // The game has the key too: nothing is sent, and the station still answers, once.
@@ -2362,15 +2369,23 @@ mod tests {
         s["landing"]["bound"] = json!(true);
         assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
         r.app.hub.frame(&frame(true, true));
-        let a = landing::request(&r.app, true).await.unwrap();
-        assert_eq!((&a["sent"], &a["leaving"]), (&json!(false), &json!(true)));
-        assert!(landing::request(&r.app, true).await.is_err(), "not twice");
+        let a = landing::request(&r.app, true, None).await.unwrap();
+        assert_eq!((&a["sent"], &a["ask"]), (&json!(false), &json!("takeoff")));
+        assert!(landing::request(&r.app, true, None).await.is_err(), "not twice");
         tokio::time::timeout(Duration::from_secs(5), async { while !said().contains("Viper, Area18 Control.") { tokio::time::sleep(Duration::from_millis(50)).await } }).await.expect("answers");
         assert!(said().contains("Area18 Control, Viper,"), "{}", said());
         // Coming in: control checks, grants, and says welcome once they stand.
-        r.app.hub.frame(&frame(true, false));
+        // Just lifted off, the same key still asks to leave. Once they flew away it asks to land.
+        tokio::time::sleep(Duration::from_secs(7)).await;
+        let away = |speed: f64| { let mut f = frame(true, false); f["vehicle"]["state"]["flight"]["instruments"] = json!({ "speed": speed }); f };
+        r.app.hub.frame(&away(10.0));
         *r.app.radio.place.asked_for_test() = None;
-        assert_eq!(landing::request(&r.app, true).await.unwrap()["leaving"], false);
+        assert_eq!(landing::request(&r.app, true, None).await.unwrap()["ask"], "takeoff");
+        r.app.hub.frame(&away(150.0));
+        tokio::time::timeout(Duration::from_secs(8), async { while landing::view(&r.app)["ask"] != "land" { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("comes in");
+        r.app.radio.seen.lock().unwrap().clear();
+        *r.app.radio.place.asked_for_test() = None;
+        assert_eq!(landing::request(&r.app, true, None).await.unwrap()["ask"], "land");
         tokio::time::timeout(Duration::from_secs(40), async { while !said().contains("granted") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("grants");
         assert!(said().contains("hold on") && !said().contains("elcome"), "{}", said());
         r.app.hub.frame(&frame(true, true));

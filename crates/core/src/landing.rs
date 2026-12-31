@@ -59,6 +59,78 @@ pub fn landed(frame: &Value) -> Option<bool> {
     Some(v.pointer("/flight/state/is_landed").and_then(Value::as_bool).unwrap_or(false))
 }
 
+/// What a request means now. The game has one key for all three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ask {
+    Land,
+    Takeoff,
+    /// Held by a docking arm or tube: on no gear, and still about to leave.
+    Undock,
+}
+
+/// A touch of the ground is no landing.
+const STOOD_MS: i64 = 4_000;
+/// This long after lifting off they still want to get out, not down again.
+const LIFTED_MS: i64 = 3 * 60_000;
+/// Away from the seat for less than this is no boarding.
+const AWAY_MS: i64 = 60_000;
+/// Faster than anybody flies in a hangar, in m/s.
+const OUT: f64 = 100.0;
+
+/// Whether the player's ship stood a moment ago, or hasn't moved since they got in.
+#[derive(Default)]
+pub struct Ground {
+    stands_since: Option<i64>,
+    stood: Option<i64>,
+    /// Not moved since they got in.
+    parked: bool,
+    ship: Option<i64>,
+    started: bool,
+}
+
+impl Ground {
+    pub fn tick(&mut self, frame: &Value, now: i64) {
+        let boarded = std::mem::replace(&mut self.started, true);
+        let Some(down) = landed(frame) else { return self.stands_since = None };
+        // In a ship already when VerseLink started: nobody knows where it came from.
+        if self.ship.map_or(boarded, |t| now - t > AWAY_MS) {
+            self.parked = true;
+        }
+        self.ship = Some(now);
+        let speed = frame.pointer("/vehicle/state/flight/instruments/speed").and_then(Value::as_f64).unwrap_or(0.0).abs();
+        if down {
+            if now - *self.stands_since.get_or_insert(now) >= STOOD_MS {
+                self.stood = Some(now);
+            }
+        } else {
+            self.stands_since = None;
+        }
+        if speed > 3.0 {
+            self.parked = false;
+        }
+        if speed > OUT {
+            self.stood = None;
+        }
+    }
+
+    /// They left the station: coming back is a landing.
+    pub fn gone(&mut self) {
+        self.stood = None;
+    }
+
+    /// What they ask for now, and how long ago they stood. None: not in a ship.
+    pub fn ask(&self, frame: &Value, now: i64) -> Option<(Ask, Option<i64>)> {
+        let ago = self.stood.map(|t| now - t).filter(|t| *t <= LIFTED_MS);
+        Some(match landed(frame)? {
+            true => (Ask::Takeoff, None),
+            false if ago.is_some() => (Ask::Takeoff, ago),
+            false if self.parked => (Ask::Undock, None),
+            false => (Ask::Land, None),
+        })
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Move {
     Arrived(String),
@@ -139,16 +211,26 @@ const LEAVE: [Three; 4] = [
     ["The way is free. You are cleared for takeoff. Wait for the doors.", "Takeoff granted. Watch the doors, and fly safe.", "You are cleared to leave. Clear skies."],
     ["Copy, cleared for takeoff.", "Understood. Lifting off.", "Copy that. Thanks for having us."],
 ];
+const UNDOCK: [Three; 4] = [
+    ["requesting control. We want to undock.", "ready to go. Requesting undocking.", "hatches closed. Requesting to undock."],
+    LEAVE[1],
+    ["You are cleared to undock. Back out slowly.", "Undocking granted. Mind the arm, and fly safe.", "The clamps are yours to release. Clear skies."],
+    ["Copy, undocking.", "Understood. Letting go.", "Copy that. Thanks for having us."],
+];
 const WELCOME: Three = ["Touchdown confirmed. Welcome to {place}.", "You are down. Welcome to {place}.", "Good landing. {place} is yours, enjoy your stay."];
 /// How long control checks. The game's own answer is on the screen by then.
 const CHECK_MS: [u64; 3] = [4_500, 6_000, 5_200];
 
 /// The talk around a request; `n` picks among the lines. It is roleplay: the game doesn't tell apps whether it has
 /// a place, so its own message counts. `again`: the player asked a moment ago already.
-pub fn talk(place: &str, who: &str, leaving: bool, again: bool, n: usize) -> Vec<Line> {
+pub fn talk(place: &str, who: &str, ask: Ask, again: bool, n: usize) -> Vec<Line> {
     let (me, them) = (called(place), if who.is_empty() { "Pilot" } else { who });
     let sign = if who.is_empty() { String::new() } else { format!("{who}, ") };
-    let set = if leaving { &LEAVE } else { &LAND };
+    let set = match ask {
+        Ask::Land => &LAND,
+        Ask::Takeoff => &LEAVE,
+        Ask::Undock => &UNDOCK,
+    };
     let check = if again { "We are checking again. Please hold on, you will get an answer shortly." } else { set[1][n % 3] };
     let line = |station, pause_ms, text| Line { station, text, pause_ms };
     vec![
@@ -220,6 +302,40 @@ mod tests {
     }
 
     #[test]
+    fn knows_who_wants_to_leave() {
+        let f = |down: bool, speed: f64| json!({ "vehicle": { "state": { "flight": { "state": { "is_landed": down }, "instruments": { "speed": speed } } } } });
+        let foot = json!({ "vehicle": { "state": null } });
+        let min = 60_000;
+        // VerseLink started in flight: coming in.
+        let mut g = Ground::default();
+        g.tick(&f(false, 0.0), 0);
+        assert_eq!(g.ask(&f(false, 0.0), 0), Some((Ask::Land, None)));
+        // Bounced: still landing. Then down, and up again a while later: out.
+        g.tick(&f(true, 1.0), 1_000);
+        g.tick(&f(false, 1.0), 2_500);
+        assert_eq!(g.ask(&f(false, 1.0), 3_000).unwrap().0, Ask::Land);
+        g.tick(&f(true, 0.0), 4_000);
+        g.tick(&f(true, 0.0), 9_000);
+        assert_eq!(g.ask(&f(true, 0.0), 9_000), Some((Ask::Takeoff, None)));
+        g.tick(&f(false, 8.0), 10_000);
+        assert_eq!(g.ask(&f(false, 8.0), 2 * min), Some((Ask::Takeoff, Some(2 * min - 9_000))));
+        assert_eq!(g.ask(&f(false, 8.0), 4 * min).unwrap().0, Ask::Land, "too long ago");
+        // Flew off, and turned back.
+        g.tick(&f(false, 150.0), 11_000);
+        assert_eq!(g.ask(&f(false, 8.0), 20_000).unwrap().0, Ask::Land);
+        // Up from the seat for a moment, then really away: the ship they get into was docked.
+        g.tick(&foot, 30_000);
+        g.tick(&f(false, 0.0), 40_000);
+        assert_eq!(g.ask(&f(false, 0.0), 40_000).unwrap().0, Ask::Land);
+        g.tick(&foot, 50_000);
+        assert_eq!(g.ask(&foot, 50_000), None);
+        g.tick(&f(false, 0.0), 3 * min);
+        assert_eq!(g.ask(&f(false, 0.0), 3 * min).unwrap().0, Ask::Undock);
+        g.tick(&f(false, 9.0), 3 * min + 1_500);
+        assert_eq!(g.ask(&f(false, 0.0), 3 * min + 2_000).unwrap().0, Ask::Land);
+    }
+
+    #[test]
     fn never_two_requests_for_one_press() {
         let l = |key: &str, bound| Landing { key: key.into(), bound, ..Default::default() }.sends();
         assert!(l("F10", false) && !l("F10", true) && !l("Alt+N", false));
@@ -228,13 +344,14 @@ mod tests {
     #[test]
     fn says_who_and_where() {
         for n in 0..3 {
-            let t = talk("Area18", "Viper", false, false, n);
+            let t = talk("Area18", "Viper", Ask::Land, false, n);
             assert_eq!(t.iter().map(|l| l.station).collect::<Vec<_>>(), [false, true, true, false]);
             assert!(t[0].text.starts_with("Area18 Control, Viper, ") && t[1].text.starts_with("Viper, Area18 Control. "), "{t:?}");
             assert!(t[1].text.contains("hold on") && t[2].text.contains("granted") && t[2].pause_ms > 4_000 && t[3].text.ends_with("Viper out."), "{t:?}");
-            assert!(talk("Area18", "", true, false, n)[2].text.starts_with("Pilot, "));
+            assert!(talk("Area18", "", Ask::Takeoff, false, n)[2].text.starts_with("Pilot, "));
+            assert!(talk("Area18", "", Ask::Undock, false, n)[0].text.contains("undock"));
             assert!(welcome("Area18", "Viper", n).contains("Area18"));
         }
-        assert!(talk("Area18", "Viper", false, true, 1)[1].text.contains("again"));
+        assert!(talk("Area18", "Viper", Ask::Land, true, 1)[1].text.contains("again"));
     }
 }

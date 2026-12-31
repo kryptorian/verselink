@@ -8,6 +8,11 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.252
+  The landing key knows when you are leaving. On your landing gear, or up to 3 minutes after lifting off, it asks for takeoff.
+  In a docked ship that hasn't moved since you got in, it asks to undock. Otherwise it asks to land.
+  Squad, Landing shows what it would ask for, with a button for the other one.
+
 New in 0.4.251
   Talk to your station with "Relay command, ...". It also answers when the speech recogniser writes "relay comment" for it.
   The word "comment" by itself does nothing.
