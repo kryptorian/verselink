@@ -14,7 +14,7 @@ precision highp float; precision highp int;
 uniform vec2 origin, mid, size, flip, lat, lon; uniform float front, R, above, whole, d, high, seed, sun, fade, sea, caps, bands, glow, lights, open; uniform vec2 net;
 uniform vec3 col, low, high3, top; uniform sampler2D mask, ground, ramp; uniform float heated, low0, span, slope;
 uniform sampler2D hills0, hills1; uniform vec3 mid0, east0, north0, mid1, east1, north1; uniform float half0, half1, tall, deep, lift, gap, basis; uniform vec2 roll; uniform float foot;
-uniform float lines, overall, veil, streak, dust, bareGround, seaAt; uniform vec3 tint, veilLow, veilHigh;
+uniform float lines, overall, veil, streak, dust, bareGround, seaAt; uniform vec3 tint, veilLow, veilHigh; uniform sampler2D guess; uniform float guessed, guessTurn;
 out vec4 o;
 float h(ivec3 v) { uint n = uint(v.x) * 73856093u ^ uint(v.y) * 19349663u ^ uint(v.z) * 83492791u; n = (n ^ (n >> 13)) * 1274126177u; n ^= n >> 16; return float(n & 65535u) / 65535.; }
 float noise(vec3 x) {
@@ -147,6 +147,24 @@ void main() {
       }
       dark = mix(dark, sky1 * (1. + dCloud * 1.3), mix(.95, 1., dust)); teal *= .5;
     }
+    if (guessed > 0.) {
+      // What this ground may be (guess.js), through the mist: the outlines are rough, so the coast in between is made up.
+      float la = asin(clamp(w.z, -1., 1.)) * flip.y, lo = atan(w.y, w.x) * flip.x - guessTurn;
+      vec4 e = texture(guess, vec2(fract(lo / 6.2831853 + .5), .5 - la / 3.14159265));
+      if (e.a > .004) {
+        float rough1 = (land - .5) * 9. + (noise(w * 13. + seed) - .5) * 3.4 + (noise(w * 31. + seed * 1.9) - .5) * 2.6 + (noise(w * 67. + seed * .6) - .5) * 1.7 + hill * .8, out1 = (e.r - .5) * 24. + rough1;
+        float sea1 = smoothstep(-.16, .16, out1), dry = clamp(.5 + (land - .5) * 1.5 + hill * .5, 0., 1.), red = smoothstep(.25, .8, e.g + (land - .5) * .9 + hill * .25), lush = smoothstep(.2, .8, e.b + (.5 - land) * .8);
+        vec3 soil1 = mix(vec3(.30, .28, .20), vec3(.47, .41, .30), dry); soil1 = mix(soil1, mix(vec3(.19, .27, .17), vec3(.31, .36, .22), dry), lush * .8); soil1 = mix(soil1, mix(vec3(.50, .28, .17), vec3(.80, .47, .30), dry), red);
+        soil1 *= 1. + hill * .7 + bump * 1.2; soil1 = mix(soil1, vec3(.52, .47, .34), smoothstep(-.9, -.1, out1) * .35);
+        vec3 water2 = mix(vec3(.10, .30, .38), vec3(.035, .13, .22), smoothstep(0., 3.2, out1)) * (1. + hill * .12);
+        // Paler than what you know, and drifts of mist stay over it.
+        vec3 u1 = TURN * w, u2 = TURN * u1; u1 += (vec3(noise(u2 * 5. + seed), noise(u2 * 5. + seed + 9.), noise(u2 * 5. + seed + 17.)) - .5) * .42;
+        float drift = noise(u1 * 3.6 + seed * 2.3) * .55 + noise(u2 * 8.3 + u1 * 2. + seed) * .3 + noise(u1 * 19. + seed) * .15 - .5;
+        float wisp1 = smoothstep(-.1, .24, cloud * .8 + drift * .8), sure1 = smoothstep(.05, .95, e.a + (drift * 1.6 + cloud * .5) * (1. - abs(e.a * 2. - 1.)));
+        vec3 g1 = mix(soil1, water2, sea1); g1 = mix(vec3(dot(g1, vec3(.3, .55, .15))), g1, .82);
+        dark = mix(dark, g1, sure1 * guessed * mix(.76, .16, wisp1));
+      }
+    }
     dark = dark * mix(1., light, mix(.5, .8, veil)) + teal * (fineNet * .13 + dots * .5);
     float rim = (1. - smoothstep(.8, 3.5, abs(seen - .24) / max(slimSeen, 1e-5) / d)) * step(.02, seen);
     // Measured ground beyond what you uncovered shows too, the fainter the further from a measured place.
@@ -177,19 +195,20 @@ function start() {
   g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
   // Heights need the fine steps of 32 bits; cards that can't blend between those get 16.
   deepTex = g.getExtension("OES_texture_float_linear") ? g.RG32F : g.RG16F; loaded = [null, null];
-  texs = [0, 1, 2, 3, 4].map((n) => {
+  guessIn = null;
+  texs = [0, 1, 2, 3, 4, 5].map((n) => {
     const t = g.createTexture(); g.activeTexture(g.TEXTURE0 + n); g.bindTexture(g.TEXTURE_2D, t);
     for (const [k, v] of [[g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR], [g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE]]) g.texParameteri(g.TEXTURE_2D, k, v);
     return t;
   });
   g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  uni = Object.fromEntries(["origin", "mid", "size", "front", "above", "whole", "R", "d", "high", "seed", "sun", "fade", "flip", "lat", "lon", "col", "low", "high3", "top", "sea", "caps", "bands", "glow", "lights", "open", "net", "mask", "ground", "ramp", "heated", "low0", "span", "slope", "hills0", "hills1", "mid0", "east0", "north0", "half0", "mid1", "east1", "north1", "half1", "tall", "deep", "lift", "gap", "basis", "roll", "foot", "lines", "overall", "veil", "streak", "dust", "bareGround", "seaAt", "tint", "veilLow", "veilHigh"].map((n) => [n, g.getUniformLocation(prog, n)]));
+  uni = Object.fromEntries(["origin", "mid", "size", "front", "above", "whole", "R", "d", "high", "seed", "sun", "fade", "flip", "lat", "lon", "col", "low", "high3", "top", "sea", "caps", "bands", "glow", "lights", "open", "net", "mask", "ground", "ramp", "heated", "low0", "span", "slope", "hills0", "hills1", "mid0", "east0", "north0", "half0", "mid1", "east1", "north1", "half1", "tall", "deep", "lift", "gap", "basis", "roll", "foot", "lines", "overall", "veil", "streak", "dust", "bareGround", "seaAt", "tint", "veilLow", "veilHigh", "guess", "guessed", "guessTurn"].map((n) => [n, g.getUniformLocation(prog, n)]));
   // The card was reset (driver update, sleep): made anew at the next drawing.
   canvas.addEventListener("webglcontextlost", () => { gl = null; });
   gl = g;
   return true;
 }
-let deepTex = 0;
+let deepTex = 0, guessIn = null;
 // Where the processor has to do the card's work, big pictures are drawn with fewer points.
 let quality = 1, drawn = 0;
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -216,9 +235,10 @@ export const canPaint = () => start();
  * base: the height of the ball, foot: the height over it that lies on the ball now };
  * `heights`: the heatmap lies over the paint too, all but water; `weather`: clouds and storms over ground you haven't uncovered, on planets that have an atmosphere;
  * `lines`: how strong lines of the same height are; `roll`: the map turned around its middle, radians. `fine`: with that share of the points, while it moves.
+ * `guess`: { picture (guess.js), turn, much }: land and seas as they may be, through the mist where you haven't been.
  * False: no graphics card for it.
  */
-export function paintSphere(c, { fine = 1, W, H, above = 0, below = H, d, x, y, r, name, face, roll = 0, sx = 1, sy = 1, sun = -2.2, front = 0.72, mask = null, ground = null, heat = null, world = "", open = 0, net = [Math.PI / 60, Math.PI / 60], relief = null, heights = false, weather = false, lines = 1, alpha = 1 }) {
+export function paintSphere(c, { fine = 1, W, H, above = 0, below = H, d, x, y, r, name, face, roll = 0, sx = 1, sy = 1, sun = -2.2, front = 0.72, mask = null, ground = null, heat = null, world = "", open = 0, net = [Math.PI / 60, Math.PI / 60], relief = null, heights = false, weather = false, lines = 1, alpha = 1, guess = null }) {
   const out = r * (1 + AIR), l = Math.max(0, Math.floor(x - out)), t = Math.max(0, Math.floor(y - out)), w = Math.min(W, x + out) - l, h = Math.min(H, y + out) - t;
   if (w <= 0 || h <= 0 || alpha <= 0) return true;
   if (!start()) return false;
@@ -259,6 +279,12 @@ export function paintSphere(c, { fine = 1, W, H, above = 0, below = H, d, x, y, 
   g.uniform3f(uni.tint, ...mix([1.05, 0.92, 1.03], col.map((x) => x / grey), 0.3));
   g.uniform1f(uni.veil, air ? 1 : 0); g.uniform1f(uni.streak, air?.streak ?? 0); g.uniform1f(uni.dust, air?.dust ?? 0); g.uniform3f(uni.veilLow, ...own(air?.low)); g.uniform3f(uni.veilHigh, ...own(air?.high));
   g.uniform1f(uni.lift, relief?.lift ?? 0); g.uniform1f(uni.slope, relief?.slope ?? relief?.lift ?? 0); g.uniform1f(uni.gap, relief?.gap ?? 100); g.uniform1f(uni.basis, relief ? relief.base % (relief.gap * 5) : 0);
+  g.uniform1i(uni.guess, 5); g.uniform1f(uni.guessed, guess?.much ?? 0); g.uniform1f(uni.guessTurn, guess?.turn ?? 0);
+  if (guess && guessIn !== guess.picture) {
+    const p = guessIn = guess.picture;
+    g.activeTexture(g.TEXTURE5); g.bindTexture(g.TEXTURE_2D, texs[5]); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, p.W, p.H, 0, g.RGBA, g.UNSIGNED_BYTE, p.data); g.pixelStorei(g.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  }
   g.uniform1f(uni.open, open); g.uniform2f(uni.net, ...net);
   g.drawArrays(g.TRIANGLES, 0, 3);
   c.drawImage(g.canvas, 0, g.canvas.height - chh, cw, chh, l, t, cw / d, chh / d);

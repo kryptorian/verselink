@@ -8,10 +8,16 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.247
+  Exploration, Nyx I: ground you haven't been to shows an estimate of its seas, red highlands and green areas through the
+  mist. It is our own rough drawing after the look of the planet on the game's star map and covers a bit under half of it.
+  Ground you mapped always lies on top. The estimate lines up with your map by itself once you have saved an outpost that
+  the star map names, such as Dohm's Complex or Nam's Hub; or turn it by hand under "This map", where you can also switch
+  it off. Close to the ground it fades away.
+
 New in 0.4.246
-  The command screen's Nyx map shows the real layout: Nyx I, Levski, the Glaciem Ring with its three transit points, both
-  gateways, the People's Service Stations and the QV Breaker Stations, each where it stands in the game.
-  Nyx II and Nyx III are left out until somebody knows where they are.
+  Squad, command screen: Nyx's map in the Hologram look shows the real layout: Nyx I, Levski, the Glaciem Ring with its
+  transit points, both gateways, the People's Service Stations and the QV Breaker Stations.
 
 New in 0.4.245
   The squad's round table moves now: a radar beam, the station's globe, calm sound rings, sparks along the lines and orange

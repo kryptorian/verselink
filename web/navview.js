@@ -237,7 +237,7 @@ export function mapSpot(b, state) {
   return { id: b.id, name: b.name, kind: b.kind || "place", shot: b.shot || "", look: b.look, blocks: b.blocks, space: !!b.space, area: b.area || 0, note: esc(b.note), near: !!b.near, deeds: deedRows(b.deeds), pos: b.local, label: esc(name), full: esc(b.name), labelLen: name.length, title: esc(`${b.near ? "About here: " : ""}${b.name} (${KIND_LABEL[b.kind || "place"] ?? ""}${b.ore ? `: ${b.ore}` : ""})`), num: i >= 0 ? i + 1 : 0, done: i >= 0 && state.trip.started && i < state.trip.at };
 }
 /** Our bearing -> the number the game's compass shows for it. */
-const gameNumber = (state) => (x) => (((state?.compass_mirror ? 360 - x : x) + (state?.compass_turn ? 180 : 0)) % 360 + 360) % 360;
+export const gameNumber = (state) => (x) => (((state?.compass_mirror ? 360 - x : x) + (state?.compass_turn ? 180 : 0)) % 360 + 360) % 360;
 
 /** The game's compass may count differently from ours (see compassData): turns its number back. */
 export function ourHeading(h, state) {

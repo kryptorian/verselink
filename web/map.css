@@ -206,6 +206,11 @@ button.nv-name { padding: 0; font: 600 15px var(--sans); text-align: left; color
 .gl-cave { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; padding: 8px 12px; border-left: 3px solid #ffc45a; background: rgba(255, 196, 90, .07); } .gl-cave[hidden], .gl-high[hidden] { display: none; }
 .gl-high { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0; }
 .gl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; }
+.gl-guess { margin: 0 0 12px; padding: 10px 12px; border: 1px solid rgba(var(--k3fe0ff, 63, 224, 255), .18); border-radius: 8px; }
+.gl-guess[hidden] { display: none; }
+.gl-guess .field-inline { margin-top: 8px; }
+.gl-guess input[type="range"] { flex: 1; min-width: 120px; }
+.gl-guess .sub { margin: 6px 0 0; }
 @media (max-width: 700px) { .ch:has(> .pt.on) .ch-info { display: none; } .mp-planet .pt-look, .ch .pt-look { display: grid; grid-template-columns: 1fr 1fr; margin: 6px 0; } .pt-look[hidden] { display: none !important; } .pt-look button { padding: 6px 4px; font-size: 11px; white-space: normal; border-bottom: 1px solid var(--line); } }
 /* The Exploration page: what the app says, at the bottom of the window. */
 .ex-say { position: fixed; left: 50%; bottom: 22px; z-index: 90; max-width: min(720px, 92vw); margin: 0; padding: 10px 18px; background: rgb(var(--k0a1018)); border: 1px solid currentColor; transform: translate(-50%, 20px); opacity: 0; visibility: hidden; transition: opacity .25s, transform .25s, visibility .25s; }

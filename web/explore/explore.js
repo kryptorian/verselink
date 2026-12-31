@@ -3,7 +3,7 @@
 // share. All of it is kept on this PC. Waypoint and trips are on the Trip page (trip/locations.js).
 import { connectTelemetry } from "../common.js";
 import { smoothHeading } from "../smooth.js";
-import { besidesBodies, spaceGoal, compassData, liveBody, routeNow, ourHeading, whereNow, mapExtras, mapSpot, isSpace, spaceFix, spaceMap, spaceOf, bodiesIn, radiusOf, aheadIn, noteNav, moveOn, SYSTEMS, GONE_MS } from "../navview.js";
+import { besidesBodies, spaceGoal, compassData, liveBody, routeNow, ourHeading, gameNumber, whereNow, mapExtras, mapSpot, isSpace, spaceFix, spaceMap, spaceOf, bodiesIn, radiusOf, aheadIn, noteNav, moveOn, SYSTEMS, GONE_MS } from "../navview.js";
 import { mountMarks } from "../marks.js";
 import { initSide, showTab } from "./side.js";
 import { openMenu } from "./menu.js";
@@ -23,6 +23,7 @@ import { makeMap } from "../trip/map.js";
 import { standing, EDGE, GATE } from "../trip/galaxy.js";
 import { isMoon, planetColour } from "../trip/artwork.js";
 import { WORLDS, worldOf } from "../trip/ground.js";
+import { hasGuess, guessFor, setGuess } from "../trip/guess.js";
 import { fieldAt } from "../trip/field.js";
 import { metres as heightText } from "../trip/heights.js";
 import { kindIcon } from "../placekinds.js";
@@ -231,9 +232,21 @@ function planetView() {
     // Light from the star, as on the space map.
     sun: at ? Math.atan2(at.y, -at.x) : -2.2,
     air: typeof air?.external_temperature === "number" ? `${Math.round(air.external_temperature)} °C, ${air.breathable_atmosphere ? "air you can breathe" : "no air to breathe"}` : "",
-    heights: seen?.heights,
+    heights: seen?.heights, spin: state.spin_detail?.[body],
     ...(area.on(body) ? { corners: area.corners() } : {}),
   };
+}
+// ---- land and seas as they may be, where nobody has been yet (trip/guess.js)
+function renderGuess(space = isSpace(body)) {
+  const box = $("gs");
+  box.hidden = space || !hasGuess(body);
+  if (box.hidden) return;
+  const spots = state.bookmarks.filter((b) => b.local && bodyOf(b) === body).map((b) => ({ full: b.name, pos: b.local })), turn = gameNumber(state);
+  const g = guessFor(body, spots, [Math.sin((turn(90) * Math.PI) / 180) < 0 ? -1 : 1, Math.cos((turn(0) * Math.PI) / 180) < 0 ? -1 : 1], state.spin_detail?.[body]), deg = Math.round((g.turn * 180) / Math.PI);
+  $("gs-on").checked = g.on; $("gs-more").hidden = !g.on;
+  if (document.activeElement !== $("gs-turn")) $("gs-turn").value = deg;
+  $("gs-deg").textContent = `${deg}°`; $("gs-auto").hidden = g.by !== "hand";
+  $("gs-how").textContent = g.by === "hand" ? "Turned by you." : g.by ? `Lined up with ${g.places.join(", ")}.` : "Not lined up with your map yet. Save an outpost that the game's star map names, such as Dohm's Complex or Nam's Hub, and it lines up by itself, or turn it here until it fits.";
 }
 // ---- pictures of places (trip/pictures.js)
 let looking = null; // the picture the AI looks at: { id, text }
@@ -560,7 +573,7 @@ function renderGlobe() {
   if (!space && seen?.paint?.waiting) lines.push(`Marked water of ${body} is waiting: calibrate ${body} once and it shows.`);
   $("gl-share").hidden = !!whose || !mine.length;
   area.render(body, !space && !!spin && !whose, hs?.areas ?? []);
-  $("gl-world-row").hidden = space;
+  $("gl-world-row").hidden = space; renderGuess(space);
   const look = $("gl-world"), ty = worldOf(body, state.worlds?.[body]);
   if (document.activeElement !== look) look.innerHTML = `${ty ? "" : '<option value="" selected>Not set</option>'}${Object.entries(WORLDS).map(([k, w]) => `<option value="${k}"${k === ty ? " selected" : ""}>${w.label}</option>`).join("")}`;
   $("gl-cover").hidden = space || !seen?.ground.length; $("gl-cover").dataset.body = body;
@@ -658,6 +671,9 @@ function start(es) {
   $("gl-past").addEventListener("click", () => { past = null; drawMap(); });
   $("gl-forget").addEventListener("click", async (e) => { const b = e.target.dataset.body; if (await ask(`Forget the calibration of ${b}?`, { ok: "Forget", danger: true })) post("forget_spin", { body: b }); });
   $("gl-kind").addEventListener("change", (e) => { e.target.blur(); mapKind(e.target.value); });
+  $("gs-on").addEventListener("change", (e) => { setGuess(body, { off: !e.target.checked }); renderGuess(); drawMap(); });
+  $("gs-turn").addEventListener("input", (e) => { const s = state.spin_detail?.[body]; setGuess(body, { turn: (e.target.value * Math.PI) / 180, spin: s ? { t: s.t_ref_ms } : null }); renderGuess(); drawMap(); });
+  $("gs-auto").addEventListener("click", () => { setGuess(body, { turn: null }); renderGuess(); drawMap(); });
   $("gl-world").addEventListener("change", (e) => { e.target.blur(); paint({ world: e.target.value }); });
   $("gl-shore").addEventListener("click", (e) => { const b = e.target.closest("[data-shore]"); if (b) answerShore(b.dataset.shore); });
   $("gl-field").addEventListener("click", (e) => { const k = e.target.dataset.field; if (k != null) answerField(k); });

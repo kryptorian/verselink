@@ -8,6 +8,7 @@ import { makeFog, makeNews } from "./fog.js";
 import { paintSphere, canPaint, sideOf, keepSide } from "./sphere.js";
 import { layoutSvg, spanOf } from "./blocks.js";
 import { ringSvg } from "./people.js";
+import { guessFor, guessPicture } from "./guess.js";
 import { step as goOn, WORLDS, worldOf, drawGround, groundAt, isWater, isLand, withDry } from "./ground.js";
 import { makeHeights, namedHills, roundHeights, heatRange, heightGrid, drawnGrid, paintHeat, heatRamp, scaleOf, soilOf, heatBar, heightLines, caveDabs, metres as height } from "./heights.js";
 import { makePainter } from "./painter.js";
@@ -281,10 +282,12 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
     const stand = (l) => proj(l, three && parts.length ? 1 + ((relief3.at(l) - foot) * times) / metres : 1);
     stand1 = stand;
     const stroke = painter.dabs();
+    // Land and seas as they may be, where you haven't been: rough, so close to the ground they fade away.
+    const g1 = v.explore ? guessFor(name, v.points, [sx, sy], v.spin) : null, much = g1?.on ? 1 - ramp(12, 60, R / low) : 0, guess = much > 0.01 ? { picture: guessPicture(name), turn: g1.turn, much } : null;
     // All this stays as it is until something in it changes: the page draws the map again at every telemetry
     // message, and this is the expensive part.
     const sight = [W, H, R, lat, lon, off.x, off.y, roll, lean, steep].join("|"), t0 = performance.now(), moving = !!kept.view && sight !== kept.view && (t0 - kept.at < 250 || !!(held || around || flight || leaning));
-    const now = [sight, D(), deep, sx, sy, v.sun, name, painted.world, relief, times, foot, clear, step, range?.low, range?.high, stroke.length, stroke.at(-1)?.join(), ...[v.lit?.length ? v.lit : null, v.areas?.length ? v.areas : null, painted.dabs, hills, caves, ...parts].map(numberOf)].join("|");
+    const now = [sight, D(), deep, sx, sy, v.sun, name, painted.world, relief, times, foot, clear, step, guess?.turn, guess?.much, range?.low, range?.high, stroke.length, stroke.at(-1)?.join(), ...[v.lit?.length ? v.lit : null, v.areas?.length ? v.areas : null, painted.dabs, hills, caves, ...parts].map(numberOf)].join("|");
     if (now !== kept.now) {
       /** Not behind a mountain. */
       const open = (l, s) => { const u = three && R > low ? under(s) : null; return !u || apart(u, l) * R < 40; };
@@ -307,7 +310,7 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
       if (heat) paintHeat(warm.getContext("2d"), rough, range.low, range.high, scale, !!three);
       c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, W, H);
       let ball = "", slopes = "";
-      if (!paintSphere(c, { fine: moving ? fine : 1, W, H, above, below: below(), d, x: m.x, y: m.y, r: R, name, face: { lat, lon }, roll, sx, sy, sun: v.sun, mask, ground: some ? ground : null, heat: ramp, relief: parts.length ? { pieces: parts, lift: three ? times / metres : 0, slope: times / metres, gap, base: relief3.base, foot } : null, heights: relief !== "simple", weather: relief !== "simple", lines: relief === "lines" ? 2.4 : 1, world: painted.world, net: [rad(STEPS[step]) / 5, rad(wider(STEPS[step])) / 5] })) {
+      if (!paintSphere(c, { fine: moving ? fine : 1, W, H, above, below: below(), d, x: m.x, y: m.y, r: R, name, face: { lat, lon }, roll, sx, sy, sun: v.sun, mask, ground: some ? ground : null, heat: ramp, relief: parts.length ? { pieces: parts, lift: three ? times / metres : 0, slope: times / metres, gap, base: relief3.base, foot } : null, heights: relief !== "simple", weather: relief !== "simple", guess, lines: relief === "lines" ? 2.4 : 1, world: painted.world, net: [rad(STEPS[step]) / 5, rad(wider(STEPS[step])) / 5] })) {
         // No graphics card for it: plain, with the paint and the light on top.
         ball = R < 3000 ? `<g transform="translate(${n1(m.x)} ${n1(m.y)})" opacity=".6">${globeArt(name || "?", R, v.sun, id)}</g>` : `<rect width="${W}" height="${H}" fill="#16222e"/>`;
         if (heat) { c.globalAlpha = 0.85; c.drawImage(warm, 0, -above, W, deep); }
