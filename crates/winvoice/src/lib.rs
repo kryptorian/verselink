@@ -189,6 +189,90 @@ pub fn watch_keys(on_press: impl Fn(KeyPress) + Send + 'static) -> Result<(), St
     imp::watch_keys(Box::new(on_press))
 }
 
+impl KeyPress {
+    /// How the player writes this key. None for a key that is used for typing by itself: which one it was is nobody's
+    /// business, not even this app's page.
+    pub fn name(&self) -> Option<String> {
+        let held = (self.ctrl != self.alt).then(|| [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")].iter().filter(|h| h.0).map(|h| h.1).collect::<String>());
+        let key = match self.vk {
+            0x70..=0x87 => format!("F{}", self.vk - 0x6F),
+            0x60..=0x69 => format!("Numpad{}", self.vk - 0x60),
+            0x6A => "NumpadMultiply".into(),
+            0x6B => "NumpadAdd".into(),
+            0x6D => "NumpadSubtract".into(),
+            0x6E => "NumpadDecimal".into(),
+            0x6F => "NumpadDivide".into(),
+            0x04 => "MouseMiddle".into(),
+            0x05 => "Mouse4".into(),
+            0x06 => "Mouse5".into(),
+            0x2D => "Insert".into(),
+            0x24 => "Home".into(),
+            0x23 => "End".into(),
+            0x21 => "PageUp".into(),
+            0x22 => "PageDown".into(),
+            0x30..=0x39 | 0x41..=0x5A if held.is_some() => (self.vk as u8 as char).to_string(),
+            _ => return None,
+        };
+        Some(held.unwrap_or_default() + &key)
+    }
+}
+
+/// The number pad's keys and what Windows calls them while Num Lock is off or Shift is held.
+const PAD: [(u32, u32); 11] = [
+    (0x60, 0x2D), (0x61, 0x23), (0x62, 0x28), (0x63, 0x22), (0x64, 0x25), (0x65, 0x0C),
+    (0x66, 0x27), (0x67, 0x24), (0x68, 0x26), (0x69, 0x21), (0x6E, 0x2E),
+];
+
+/// The key that was really pressed: Home from the number pad is numpad 7. The separate Home, End and arrow keys
+/// are marked `extended` by Windows, the number pad's aren't.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn real_key(vk: u32, extended: bool) -> u32 {
+    PAD.iter().find(|(_, other)| !extended && *other == vk).map_or(vk, |(pad, _)| *pad)
+}
+
+/// F keys, the number pad, digits and letters (with Ctrl or Alt), the keys around the arrows and the extra mouse buttons.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn usable_keys() -> impl Iterator<Item = u32> {
+    (0x70..=0x87).chain(0x60..=0x6F).chain(0x30..=0x39).chain(0x41..=0x5A).chain(0x21..=0x24).chain([0x2D, 0x2E, 0x04, 0x05, 0x06])
+}
+
+/// Presses come in two ways on Windows, and each counts once: the watcher is told, and `ask` looks for itself.
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Default)]
+struct Passed {
+    /// When the watcher last heard a key. The number pad's keys and their other names are one.
+    heard: std::collections::HashMap<u32, std::time::Instant>,
+    /// Keys that `ask` passed on and that are still down.
+    asked: std::collections::HashSet<u32>,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Passed {
+    /// The watcher heard it. False: `ask` was first.
+    fn heard(&mut self, vk: u32, now: std::time::Instant) -> bool {
+        let one = real_key(vk, false);
+        let known: Vec<u32> = self.asked.iter().copied().filter(|a| real_key(*a, false) == one).collect();
+        for a in &known {
+            self.asked.remove(a);
+        }
+        self.heard.insert(one, now);
+        known.is_empty()
+    }
+
+    /// `ask` sees it down, and saw it up last at `up`. False: the watcher heard this press.
+    fn asked(&mut self, vk: u32, up: std::time::Instant) -> bool {
+        let new = self.heard.get(&real_key(vk, false)).is_none_or(|h| *h < up);
+        if new {
+            self.asked.insert(vk);
+        }
+        new
+    }
+
+    fn up(&mut self, vk: u32) {
+        self.asked.remove(&vk);
+    }
+}
+
 /// Whether this key or mouse button is down now. None: that can't be told here.
 pub fn held(vk: u32) -> Option<bool> {
     imp::held(vk)
@@ -226,6 +310,11 @@ pub fn press_shortcut(spec: &str) -> Result<(), String> {
 /// pause or `max_s` seconds. Only runs while called (one push-to-talk press).
 pub fn record_phrase(wait_s: f32, max_s: f32) -> Result<Recording, String> {
     imp::record_phrase(wait_s, max_s)
+}
+
+/// The same with the microphone the player picked, or "" for the default one. `heard` also gets its name.
+pub fn listen_picked(picked: &str, keep: &dyn Fn() -> bool, heard: &mut dyn FnMut(&[f32], u32, &str)) -> Result<(), String> {
+    imp::listen_to(picked, keep, heard)
 }
 
 /// Keeps the default microphone open while `keep` says so, and hands on the sound (one channel) as it comes. Only
@@ -454,11 +543,11 @@ mod imp {
     // a channel (Windows drops hooks that take too long), a separate thread calls back.
     mod keys {
         use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::{mpsc, OnceLock};
+        use std::sync::{mpsc, Mutex, OnceLock};
         use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
         use windows::Win32::System::LibraryLoader::GetModuleHandleW;
         use windows::Win32::UI::WindowsAndMessaging::{
-            CallNextHookEx, GetMessageW, SetWindowsHookExW, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_MBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_XBUTTONDOWN,
+            CallNextHookEx, GetMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_MBUTTONDOWN, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDOWN,
         };
 
         static TX: OnceLock<mpsc::Sender<super::super::KeyPress>> = OnceLock::new();
@@ -468,17 +557,66 @@ mod imp {
             vks.iter().any(|v| DOWN[*v].load(Ordering::Relaxed))
         }
 
+        /// What was passed on, so that the two ways never count one press twice.
+        static PASSED: Mutex<Option<super::super::Passed>> = Mutex::new(None);
+
+        fn passed<T>(f: impl FnOnce(&mut super::super::Passed) -> T) -> T {
+            f(PASSED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Default::default))
+        }
+
         fn send(vk: u32) {
-            let p = super::super::KeyPress { vk, ctrl: held(&[0x11, 0xA2, 0xA3]), shift: held(&[0x10, 0xA0, 0xA1]), alt: held(&[0x12, 0xA4, 0xA5]) };
+            if passed(|x| x.heard(vk, std::time::Instant::now())) {
+                pass(super::super::KeyPress { vk, ctrl: held(&[0x11, 0xA2, 0xA3]), shift: held(&[0x10, 0xA0, 0xA1]), alt: held(&[0x12, 0xA4, 0xA5]) });
+            }
+        }
+
+        fn pass(p: super::super::KeyPress) {
             if let Some(tx) = TX.get() {
                 let _ = tx.send(p);
+            }
+        }
+
+        /// The second way: on some PCs another program keeps the watcher from hearing any key. This one asks Windows
+        /// many times a second which of the usable keys are down.
+        fn ask() {
+            let down = |vk: u32| unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32) } < 0;
+            let start = std::time::Instant::now();
+            // Until it was seen up once, a key counts as down, so nothing goes off at the start.
+            let mut keys: Vec<(u32, bool, std::time::Instant)> = super::super::usable_keys().map(|vk| (vk, true, start)).collect();
+            loop {
+                std::thread::sleep(super::Duration::from_millis(25));
+                let (ctrl, shift, alt) = (down(0x11), down(0x10), down(0x12));
+                for (vk, was, up) in &mut keys {
+                    // Letters and digits are of use only with Ctrl or Alt. By themselves they aren't even asked for.
+                    if (0x30..=0x5A).contains(vk) && !ctrl && !alt {
+                        *was = true;
+                        continue;
+                    }
+                    let now = down(*vk);
+                    if !now {
+                        *up = std::time::Instant::now();
+                        passed(|x| x.up(*vk));
+                    } else if !*was {
+                        // The watcher goes first, if it hears anything.
+                        std::thread::sleep(super::Duration::from_millis(15));
+                        if passed(|x| x.asked(*vk, *up)) {
+                            pass(super::super::KeyPress { vk: *vk, ctrl, shift, alt });
+                        }
+                    }
+                    *was = now;
+                }
             }
         }
 
         unsafe extern "system" fn kb(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             if code >= 0 {
                 let k = unsafe { &*(l.0 as *const KBDLLHOOKSTRUCT) };
-                let vk = (k.vkCode & 0xFF) as usize;
+                // Shift with a number pad key: Windows lets go of Shift for a moment by itself (scan code 0x22A). It is
+                // still held, so that isn't counted.
+                if k.scanCode & 0x200 != 0 && matches!(k.vkCode, 0x10 | 0xA0 | 0xA1) {
+                    return unsafe { CallNextHookEx(None, code, w, l) };
+                }
+                let vk = (super::super::real_key(k.vkCode, k.flags.0 & 1 != 0) & 0xFF) as usize;
                 match w.0 as u32 {
                     WM_KEYDOWN | WM_SYSKEYDOWN => {
                         // Auto-repeat while held is not a new press.
@@ -514,17 +652,24 @@ mod imp {
                 .name("ptt-keys".into())
                 .spawn(move || {
                     for p in rx {
-                        on_press(p);
+                        // One press that goes wrong must not take all the later ones with it.
+                        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| on_press(p))).is_err() {
+                            eprintln!("[keys] a key press went wrong");
+                        }
                     }
                 })
                 .map_err(|e| e.to_string())?;
+            let asks = std::thread::Builder::new().name("ptt-ask".into()).spawn(ask).is_ok();
             let (ok_tx, ok_rx) = mpsc::channel::<Result<(), String>>();
             std::thread::Builder::new()
                 .name("ptt-hook".into())
                 .spawn(move || unsafe {
+                    use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+                    // It does next to nothing, but has to do it at once: Windows waits for it with every key.
+                    let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
                     let module = GetModuleHandleW(None).ok().map(Into::into);
-                    let k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb), module, 0);
-                    let m = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), module, 0);
+                    let mut k = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb), module, 0);
+                    let mut m = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), module, 0);
                     let _ = ok_tx.send(match (&k, &m) {
                         (Err(e), _) => Err(format!("Keyboard watcher: {}", super::err(e.clone()))),
                         _ => Ok(()),
@@ -533,11 +678,39 @@ mod imp {
                         return;
                     }
                     // Hooks need a message loop on the thread that installed them.
+                    // On a busy PC Windows takes a watcher that answered late out without telling it, and then no key
+                    // works until the program starts again. So both are put in anew every few seconds.
+                    SetTimer(None, 0, 5_000, None);
                     let mut msg = MSG::default();
-                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                        if msg.message != WM_TIMER {
+                            continue;
+                        }
+                        for (at, new) in [(&mut k, SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb), module, 0)), (&mut m, SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), module, 0))] {
+                            if new.is_err() {
+                                continue;
+                            }
+                            if let Ok(old) = std::mem::replace(at, new) {
+                                if UnhookWindowsHookEx(old).is_err() {
+                                    eprintln!("[keys] Windows had switched the key watcher off. It is on again.");
+                                }
+                            }
+                        }
+                        // A key that was let go in between would count as still held, and its next press as none.
+                        for (vk, down) in DOWN.iter().enumerate() {
+                            if down.load(Ordering::Relaxed) && super::held(vk as u32) == Some(false) {
+                                down.store(false, Ordering::Relaxed);
+                            }
+                        }
+                    }
                 })
                 .map_err(|e| e.to_string())?;
-            ok_rx.recv().unwrap_or_else(|_| Err("Keyboard watcher stopped.".into()))
+            let watches = ok_rx.recv().unwrap_or_else(|_| Err("Keyboard watcher stopped.".into()));
+            if let (Err(e), true) = (&watches, asks) {
+                eprintln!("[keys] {e}. The keys are asked for instead.");
+                return Ok(());
+            }
+            watches
         }
     }
 
@@ -547,7 +720,8 @@ mod imp {
 
     pub fn held(vk: u32) -> Option<bool> {
         // The top bit: down at this moment, whoever has the focus.
-        Some(unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32) } < 0)
+        let down = |vk: u32| unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32) } < 0;
+        Some(down(vk) || super::PAD.iter().any(|(pad, other)| *pad == vk && down(*other)))
     }
 
     pub fn press_shortcut(k: super::KeySpec) -> Result<(), String> {
@@ -701,6 +875,27 @@ mod tests {
         assert_eq!(KeySpec::parse("F25"), None);
         assert_eq!(KeySpec::parse("F9+F10"), None);
         assert_eq!(KeySpec::parse("Ctrl"), None);
+        // Num Lock off: Home without the extended mark is numpad 7, the separate Home key stays Home.
+        assert_eq!(KeySpec::parse("Numpad7").map(|k| k.vk), Some(super::real_key(0x24, false)));
+        assert_eq!(KeySpec::parse("Numpad5").map(|k| k.vk), Some(super::real_key(0x0C, false)));
+        assert_eq!(KeySpec::parse("Home").map(|k| k.vk), Some(super::real_key(0x24, true)));
+        assert_eq!(super::real_key(0x67, false), 0x67);
+        let name = |vk, ctrl, shift, alt| KeyPress { vk, ctrl, shift, alt }.name();
+        assert_eq!(name(0x67, false, false, false).as_deref(), Some("Numpad7"));
+        assert_eq!(name(0x77, true, true, false).as_deref(), Some("Ctrl+Shift+F8"));
+        assert_eq!(name(0x4D, true, false, false).as_deref(), Some("Ctrl+M"));
+        // What is typed stays unknown, also with Shift, and with AltGr, which is Ctrl and Alt at once.
+        assert_eq!((name(0x4D, false, false, false), name(0x4D, false, true, false), name(0x51, true, false, true)), (None, None, None));
+        // One press counts once, whichever way was first, and also when the two call it by different names.
+        let (t, ms) = (std::time::Instant::now(), |n| std::time::Duration::from_millis(n));
+        let mut p = super::Passed::default();
+        assert!(p.heard(0x77, t + ms(10)) && !p.asked(0x77, t));
+        assert!(p.asked(0x77, t + ms(50)), "the next press, which the watcher missed");
+        assert!(!p.heard(0x77, t + ms(80)), "it came late");
+        p.up(0x77);
+        assert!(p.heard(0x77, t + ms(200)) && !p.asked(0x77, t + ms(190)));
+        assert!(p.heard(0x67, t) && !p.asked(0x24, t), "numpad 7 without Num Lock");
+        assert!(p.asked(0x78, t) && { p.up(0x78); p.asked(0x78, t + ms(40)) }, "no watcher at all");
         let f9 = KeySpec::parse("F9").unwrap();
         assert!(f9.matches(&KeyPress { vk: 0x78, shift: true, ..Default::default() }), "Shift held for boost still works");
         let cv = KeySpec::parse("Ctrl+V").unwrap();

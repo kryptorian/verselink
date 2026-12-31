@@ -4,7 +4,7 @@ export const keyName = (e) => {
   if (/^Key[A-Z]$/.test(c)) return c.slice(3);
   if (/^Digit\d$/.test(c)) return c.slice(5);
   if (/^F\d{1,2}$/.test(c)) return c;
-  if (/^Numpad(\d|Add|Subtract|Multiply|Divide)$/.test(c)) return c;
+  if (/^Numpad(\d|Add|Subtract|Multiply|Divide|Decimal)$/.test(c)) return c;
   return { Home: "Home", End: "End", Insert: "Insert", PageUp: "PageUp", PageDown: "PageDown" }[c] ?? null;
 };
 /** "Ctrl+Shift+M" for a key press; null while only Ctrl, Alt or Shift are held. */

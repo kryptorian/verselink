@@ -450,6 +450,7 @@ function renderInApp() {
   if (document.activeElement !== $("ia-volume")) $("ia-volume").value = a.volume;
   if (document.activeElement !== $("ia-far")) $("ia-far").value = a.far;
   $("ia-overheard").checked = a.overheard;
+  $("ia-open_mic").checked = a.open_mic;
   $("ia-chip").hidden = !!x.no;
   $("ia-chip").textContent = "Ready";
   $("ia-chip").className = "chip safe";
@@ -461,7 +462,7 @@ function renderInApp() {
     return make("li", { className: `mate${off ? " bad" : ""}` }, make("i"), make("span", { textContent: n }), b, ...(off ? [make("small", { textContent: "You don't hear their messages" })] : []));
   }));
 }
-for (const k of ["hear", "bot", "news", "overheard"]) $(`ia-${k}`).onchange = () => { const on = $(`ia-${k}`).checked; put((s) => { s.app[k] = on; }, "ia-msg"); };
+for (const k of ["hear", "bot", "news", "overheard", "open_mic"]) $(`ia-${k}`).onchange = () => { const on = $(`ia-${k}`).checked; put((s) => { s.app[k] = on; }, "ia-msg"); };
 for (const k of ["volume", "far"]) $(`ia-${k}`).onchange = () => { const n = +$(`ia-${k}`).value; put((s) => { s.app[k] = n; }, "ia-msg"); };
 
 let testing = false;

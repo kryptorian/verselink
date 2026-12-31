@@ -21,6 +21,7 @@ use axum::{
     Json, Router,
 };
 use rand::Rng;
+use sha2::{Digest, Sha256};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::{sync::oneshot, task::JoinHandle};
@@ -56,7 +57,13 @@ const TALK_MAX: usize = crate::radiofx::TALK_LONGEST_S * crate::radiofx::TALK_RA
 
 pub const SQUAD_PORT: u16 = 8643;
 const MAX_MEMBERS: usize = 32;
-const AWAY: Duration = Duration::from_secs(180);
+/// They ask every three seconds, so after a minute without a word they show as away.
+const AWAY: Duration = Duration::from_secs(60);
+/// And after this long they are out. They can join again.
+const GONE: Duration = Duration::from_secs(15 * 60);
+/// An entry with the same name that is silent for this long is the same player's old one, for versions that don't say
+/// which PC they are.
+const SILENT: Duration = Duration::from_secs(20);
 const STATUS_GAP: Duration = Duration::from_secs(2);
 const RADIO_GAP: Duration = Duration::from_secs(2);
 /// Between two messages in somebody's voice.
@@ -83,6 +90,17 @@ fn random_hex(bytes: usize) -> String {
     (0..bytes).map(|_| format!("{:02x}", rng.random::<u8>())).collect()
 }
 
+/// This PC's own secret, made once. It never leaves the PC.
+pub fn pc_secret(dir: &std::path::Path) -> String {
+    let file = dir.join("squad-pc");
+    if let Some(s) = std::fs::read_to_string(&file).ok().filter(|s| s.len() == 64) {
+        return s;
+    }
+    let s = random_hex(32);
+    let _ = std::fs::write(&file, &s);
+    s
+}
+
 pub fn new_code() -> String {
     let mut rng = rand::rng();
     (0..8).map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char).collect()
@@ -90,6 +108,8 @@ pub fn new_code() -> String {
 
 struct Member {
     id: String,
+    /// Which PC this is, known only here: a hash that is different in every session. Empty from versions before 0.4.250.
+    pc: String,
     handle: String,
     is_host: bool,
     status: Status,
@@ -188,11 +208,21 @@ struct HostInner {
 }
 
 impl HostInner {
-    fn add(&mut self, handle: &str, is_host: bool) -> Result<(String, String), String> {
-        let handle = clip(handle, 40);
+    /// Takes out what is left of a player who joins again: the same PC, or the same name from an entry that is silent.
+    fn replace(&mut self, handle: &str, pc: &str) {
+        let me = self.self_token.clone();
+        self.members.retain(|t, m| {
+            let same = if pc.is_empty() || m.pc.is_empty() { m.handle.to_lowercase() == handle.to_lowercase() && m.last_seen.elapsed() > SILENT } else { m.pc == pc };
+            *t == me || !same
+        });
+    }
+
+    fn add(&mut self, handle: &str, pc: &str, is_host: bool) -> Result<(String, String), String> {
+        let (handle, pc) = (clip(handle, 40), clip(pc, 64));
         if handle.is_empty() {
             return Err("Type your name first.".into());
         }
+        self.replace(&handle, &pc);
         if self.members.len() >= MAX_MEMBERS {
             return Err("The session is full.".into());
         }
@@ -202,6 +232,7 @@ impl HostInner {
             token.clone(),
             Member {
                 id: id.clone(),
+                pc,
                 handle,
                 is_host,
                 status: Status { activity: "Available / LFG".into(), ..Default::default() },
@@ -249,6 +280,12 @@ impl HostInner {
         if let Some(me) = self.members.get_mut(&self.self_token) {
             me.last_seen = Instant::now();
         }
+        let before = self.members.len();
+        self.members.retain(|_, m| m.last_seen.elapsed() < GONE);
+        if self.members.len() != before {
+            self.version += 1;
+            self.drop_pictures();
+        }
         let mut members: Vec<PublicMember> = self
             .members
             .values()
@@ -284,6 +321,8 @@ struct JoinBody {
     code: String,
     #[serde(default)]
     handle: String,
+    #[serde(default)]
+    pc: String,
 }
 
 fn err(code: StatusCode, msg: impl Into<String>) -> Response {
@@ -314,7 +353,7 @@ async fn h_join(State(s): State<Shared>, ConnectInfo(who): ConnectInfo<Peer>, bo
             return err(StatusCode::TOO_EARLY, WAITING);
         }
     }
-    match h.add(&body.handle, false) {
+    match h.add(&body.handle, &body.pc, false) {
         Ok((token, id)) => Json(json!({ "token": token, "id": id, "name": h.name })).into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, e),
     }
@@ -642,7 +681,7 @@ impl SquadHost {
     pub async fn start(name: &str, handle: &str, on: &[IpAddr], port: u16, ask: bool, through: Option<(&str, &str)>) -> Result<Self, String> {
         let name = clip(name, 60);
         let mut inner = HostInner { hears: false, radio: false, station: false, on_radio: None, on_talk: None, on_hail: None, on_voice: None, on_live: None, live: HashMap::new(), live_n: 0, on_knock: None, door: Door::new(ask), name: if name.is_empty() { "Squad".into() } else { name }, code: new_code(), members: HashMap::new(), self_token: String::new(), version: 0, pictures: HashMap::new(), heard: VecDeque::new(), heard_n: 0, news: Default::default() };
-        let (token, self_id) = inner.add(handle, true)?;
+        let (token, self_id) = inner.add(handle, "", true)?;
         inner.self_token = token;
         let inner = Arc::new(Mutex::new(inner));
         let app = Router::new()
@@ -695,6 +734,11 @@ impl SquadHost {
 
     pub fn state(&self) -> SquadState {
         self.inner.lock().unwrap().state()
+    }
+
+    /// Who asked something in the last moments. The host is always here.
+    pub fn here(&self) -> Vec<String> {
+        self.inner.lock().unwrap().members.values().filter(|m| !m.is_host && m.last_seen.elapsed() < SILENT).map(|m| m.id.clone()).collect()
     }
 
     pub fn on_knock(&self, f: OnKnock) {
@@ -946,17 +990,28 @@ async fn poll_once(way: &Way, token: &str, inner: &Mutex<MemberInner>) -> bool {
 }
 
 impl SquadMember {
+    #[cfg(test)]
     pub async fn join(address: &str, code: &str, handle: &str) -> Result<Self, String> {
+        Self::join_from("", address, code, handle).await
+    }
+
+    /// `pc` is this PC's own secret (pc_secret). The host gets only a hash of it with their session, so that joining
+    /// again replaces the old entry, and two hosts can't tell that it is the same PC.
+    pub async fn join_from(pc: &str, address: &str, code: &str, handle: &str) -> Result<Self, String> {
+        let mut session = String::new();
         let (way, base, code) = if relay::Invite::is(address) {
             let i = relay::Invite::read(address)?;
             let (base, code) = (i.base.clone(), i.code.clone());
+            session = i.session();
             (Way::Relay(Arc::new(relay::RelayMember::new(i))), base, code)
         } else {
             let base = normalize_address(address)?;
             let client = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().map_err(|e| e.to_string())?;
             (Way::Direct { client, base: base.clone() }, base, code.trim().to_uppercase())
         };
-        let r = call(&way, "/squad/join", None, Some(json!({ "code": code, "handle": handle })))
+        let session = if session.is_empty() { &base } else { &session };
+        let pc = if pc.is_empty() { String::new() } else { crate::tablet::hex(&Sha256::digest(format!("VerseLink squad pc\n{pc}\n{session}"))) };
+        let r = call(&way, "/squad/join", None, Some(json!({ "code": code, "handle": handle, "pc": pc })))
             .await
             .map_err(|e| e.message)?;
         let token = r["token"].as_str().ok_or("The host sent something unexpected.")?.to_owned();
@@ -1243,6 +1298,39 @@ mod tests {
         assert!(host.kick(&w.id));
         assert_eq!(host.state().members.len(), 1);
         member.leave().await;
+        host.stop();
+    }
+
+    #[tokio::test]
+    async fn joining_again_replaces_the_old_entry() {
+        let host = SquadHost::start("Test wing", "Hosty", &[Ipv4Addr::LOCALHOST.into()], 0, false, None).await.unwrap();
+        let addr = format!("127.0.0.1:{}", host.port);
+        let names = || host.state().members.into_iter().map(|m| m.handle).collect::<Vec<_>>();
+        // Their VerseLink was killed, so nobody said goodbye. The other PC with the same name stays.
+        let old = SquadMember::join_from("pc one", &addr, &host.code(), "Fish").await.unwrap();
+        let other = SquadMember::join_from("pc two", &addr, &host.code(), "Fish").await.unwrap();
+        let new = SquadMember::join_from("pc one", &addr, &host.code(), "Fishy").await.unwrap();
+        assert_eq!(names(), ["Hosty", "Fish", "Fishy"]);
+        assert!(old.set_status(&StatusInput { activity: "Mining".into(), ..Default::default() }).await.is_err());
+        // An older version doesn't say which PC it is: the same name counts, once the old one is silent.
+        let a = SquadMember::join(&addr, &host.code(), "Viper").await.unwrap();
+        let b = SquadMember::join(&addr, &host.code(), "viper").await.unwrap();
+        assert_eq!(names().len(), 5);
+        a.poller.abort();
+        for m in host.inner.lock().unwrap().members.values_mut().filter(|m| m.id == a.id) {
+            m.last_seen -= SILENT * 2;
+        }
+        // A direct call with them ends, while they still show in the squad.
+        assert!(!host.here().contains(&a.id) && host.here().contains(&b.id) && host.state().members.iter().any(|m| m.id == a.id));
+        let c = SquadMember::join(&addr, &host.code(), "Viper").await.unwrap();
+        let ids: Vec<String> = host.state().members.into_iter().map(|m| m.id).collect();
+        assert!(!ids.contains(&a.id) && ids.contains(&b.id) && ids.contains(&c.id));
+        // Nobody stays for ever, except the host.
+        for m in host.inner.lock().unwrap().members.values_mut() {
+            m.last_seen -= GONE;
+        }
+        assert_eq!(names(), ["Hosty"]);
+        drop((old, other, new, b, c));
         host.stop();
     }
 

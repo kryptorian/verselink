@@ -166,6 +166,7 @@ fn start_speech(running: Arc<Running>, hush: Arc<AtomicBool>) {
                     }
                 }
                 Ok(ev) if ev.kind == "radio_mouth" => talk_on_radio(running.clone(), None),
+                Ok(ev) if ev.kind == "radio_call_mic" => call_mic(running.clone()),
                 // A radio call that only the player hears (radio.rs).
                 Ok(ev) if ev.kind == "radio_play" => {
                     while let Some(wav) = running.radio_sound() {
@@ -188,23 +189,45 @@ fn start_speech(running: Arc<Running>, hush: Arc<AtomicBool>) {
 fn play_calls(running: Arc<Running>, hush: Arc<AtomicBool>) {
     tauri::async_runtime::spawn(async move {
         let (tx, rx) = mpsc::channel::<scdash_core::Heard>();
+        let r = running.clone();
         // The output belongs to one thread.
         let _ = std::thread::Builder::new().name("radio-call".into()).spawn(move || {
             let mut out: Option<scdash_winvoice::stream::Player> = None;
+            // If the sound output doesn't open, or never asks for sound, the voice goes the way every other call goes.
+            let (mut since, mut slowly, mut kept) = (std::time::Instant::now(), false, Vec::<f32>::new());
             loop {
                 let h = match rx.recv_timeout(std::time::Duration::from_secs(4)) {
                     Ok(h) => h,
                     Err(mpsc::RecvTimeoutError::Timeout) => {
-                        out = None;
+                        (out, slowly) = (None, false);
+                        if !kept.is_empty() {
+                            r.radio_call_slowly(&std::mem::take(&mut kept));
+                        }
                         continue;
                     }
                     Err(_) => break,
                 };
-                if out.as_ref().is_none_or(|o| o.lost()) {
+                if !slowly && out.as_ref().is_none_or(|o| o.lost()) {
                     out = scdash_winvoice::stream::Player::open(scdash_core::radiofx::TALK_RATE).map_err(|e| eprintln!("[call] {e}")).ok();
+                    (since, slowly) = (std::time::Instant::now(), out.is_none());
                 }
                 if let Some(o) = &out {
                     o.put(&h.sound, h.last);
+                    if o.runs() {
+                        kept.clear();
+                        continue;
+                    }
+                    // Until it runs, what came is kept for the other way.
+                    slowly = since.elapsed() > std::time::Duration::from_millis(1200);
+                }
+                kept.extend(&h.sound);
+                if slowly {
+                    if out.take().is_some() {
+                        eprintln!("[call] the sound output never started");
+                    }
+                    if h.last || kept.len() > scdash_core::radiofx::TALK_RATE as usize * 3 / 2 {
+                        r.radio_call_slowly(&std::mem::take(&mut kept));
+                    }
                 }
             }
         });
@@ -686,6 +709,9 @@ fn watch_push_to_talk(app: &AppHandle, running: Arc<Running>, voice: Arc<Voice>)
     match scdash_winvoice::watch_keys(move |p| {
         // A key of the squad never wakes the copilot too.
         let hit = |spec: &str| scdash_winvoice::KeySpec::parse(spec).is_some_and(|k| k.matches(&p));
+        if let Some(name) = p.name() {
+            r.radio_saw(&name, hit);
+        }
         if hit(&r.settings().voice_key) && r.radio_key(hit).is_none() && r.radio_extra_key(hit).is_none() {
             v.press("Push-to-talk key");
         }
@@ -768,31 +794,82 @@ fn watch_push_to_talk(app: &AppHandle, running: Arc<Running>, voice: Arc<Voice>)
     }
 }
 
+/// The microphone of a direct call, open until the call ends or the player mutes it. What is said there is kept nowhere.
+fn call_mic(running: Arc<Running>) {
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let started = std::thread::Builder::new().name("call-mic".into()).spawn(move || {
+        loop {
+            if !running.radio_call_open() {
+                OPEN.store(false, Ordering::SeqCst);
+                // Muted and opened again at this very moment: then it goes on.
+                if !running.radio_call_open() || OPEN.swap(true, Ordering::SeqCst) {
+                    break;
+                }
+            }
+            let r = &running;
+            let heard = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scdash_winvoice::listen_picked(&r.radio_mic().input, &|| r.radio_call_open(), &mut |sound, rate, mic| r.radio_call_hears(sound, rate, mic))));
+            if let Err(e) = heard.unwrap_or_else(|_| Err("The microphone stopped working.".into())) {
+                running.radio_call_deaf(&e);
+            }
+        }
+    });
+    if started.is_err() {
+        OPEN.store(false, Ordering::SeqCst);
+    }
+}
+
 /// The player's own voice for the radio: the microphone is open only while they hold their key, or the button on the Squad page.
 fn talk_on_radio(running: Arc<Running>, vk: Option<u32>) {
-    static TALKING: AtomicBool = AtomicBool::new(false);
-    if TALKING.swap(true, Ordering::SeqCst) {
+    use std::sync::atomic::AtomicU64;
+    /// The number of the message now, 0 for none, when it began, and whether its microphone hears.
+    static NOW: std::sync::Mutex<Option<(u64, std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    let now = || NOW.lock().unwrap_or_else(|e| e.into_inner());
+    // In a direct call with an open microphone the other hears the player already.
+    if running.radio_call_open() {
         return;
+    }
+    let longest = if running.radio_in_call() { 120.0 } else { 20.0 };
+    let id = LAST.fetch_add(1, Ordering::SeqCst) + 1;
+    {
+        let mut n = now();
+        // One at a time. But a microphone that never opens, or never ends, must not keep the key dead for good.
+        if n.is_some_and(|(_, at, open)| at.elapsed().as_secs_f32() < if open { 130.0 } else { 4.0 }) {
+            return;
+        }
+        *n = Some((id, std::time::Instant::now(), false));
     }
     let started = std::thread::Builder::new().name("radio-talk".into()).spawn(move || {
         let r = running.clone();
+        let mine = || now().is_some_and(|n| n.0 == id);
         r.radio_talking(serde_json::json!({ "phase": "opening" }));
-        let sound = scdash_winvoice::record_while(
+        let recorded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| scdash_winvoice::record_while(
             &r.radio_mic().input,
-            &|| vk.map_or_else(|| r.radio_mouth(), |vk| scdash_winvoice::held(vk).unwrap_or(false)),
-            20.0,
+            &|| mine() && vk.map_or_else(|| r.radio_mouth(), |vk| scdash_winvoice::held(vk).unwrap_or(false)),
+            longest,
             &mut |mic| {
+                if let Some(n) = now().as_mut().filter(|n| n.0 == id) {
+                    n.2 = true;
+                }
                 r.radio_blip(false);
                 r.radio_talking(serde_json::json!({ "phase": "open", "mic": mic }));
             },
             &mut |sound, rate| r.radio_talk_level(sound, rate),
-        );
-        TALKING.store(false, Ordering::SeqCst);
+        )));
+        // A later press took over.
+        if !mine() {
+            return;
+        }
+        *now() = None;
+        let sound = recorded.unwrap_or_else(|_| Err("Your microphone stopped. Press the key again.".into()));
         let sound = sound.map(|s| scdash_core::Spoken { samples: s.samples, rate: s.rate, mic: s.mic });
         tauri::async_runtime::spawn(async move { running.radio_talk(sound).await });
     });
     if started.is_err() {
-        TALKING.store(false, Ordering::SeqCst);
+        *now() = None;
     }
 }
 

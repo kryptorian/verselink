@@ -1,5 +1,5 @@
 // Calls and keys: a list of all calls, a drawn keyboard, and the words of the one that is picked.
-import { $, v, make, onRender, api, put, putCall, say, hear, linesBox, countsKill, setTo, taken, waitFor, waits, SPECIAL, pretty, cap } from "./radio.js";
+import { $, v, es, make, onRender, api, put, putCall, say, hear, linesBox, countsKill, setTo, taken, waitFor, waits, SPECIAL, pretty, cap } from "./radio.js";
 import { ask } from "/dialog.js";
 
 export const GROUPS = [["fight", "Fight"], ["answers", "Answers"], ["flight", "Flight"], ["roleplay", "Roleplay"]];
@@ -45,6 +45,16 @@ function choose(id) {
   draw();
 }
 
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+/** The last key the program received, what it is for, and why that failed. */
+function seen() {
+  const k = v.saw, e = $("ck-seen");
+  e.hidden = !v.desktop;
+  e.classList.toggle("ra-warn", !!k?.why);
+  e.textContent = !k?.key ? "No key received yet. Press one to try it." : `Last key received: ${pretty(k.key)}, ${clock(k.atMs)}. ${k.why ?? (k.does ? `It is “${k.does}”.` : "No call has this key.")}`;
+  $("ck-voices").hidden = v.voiceReady;
+}
+es.addEventListener("radio_key", (e) => { if (v) { v.saw = JSON.parse(e.data); if (on) seen(); } });
 function board() {
   const keys = taken(), cols = new Map(all().map((r) => [r.id, r.c])), one = (k, cls = "") => {
     const t = keys.get(k), c = t && cols.get(t[0]), game = !t && GAME.has(k);
@@ -114,6 +124,7 @@ function draw() {
   $("ck-off").disabled = !r?.key;
   board();
   panel();
+  seen();
 }
 $("ck-off").onclick = () => { const id = pick; waitFor(null); setTo(id, ""); };
 $("ck-own").onclick = () => put((s) => { s.calls.push({ id: 0, kind: "", name: "", words: "own" }); }).then(() => { pick = v.settings.calls.at(-1).id; group = "own"; draw(); $("ck-one").querySelector("textarea")?.focus(); });

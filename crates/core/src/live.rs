@@ -113,6 +113,65 @@ impl Radio {
     }
 }
 
+/// Finds the voice in an open microphone, so that silence and a humming PC aren't sent.
+#[derive(Default)]
+pub struct Gate {
+    /// A little from before the voice, or its first sound is cut off.
+    before: Vec<f32>,
+    /// How loud it is here when nobody speaks.
+    floor: Option<f32>,
+    open: bool,
+    quiet: f32,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Step {
+    Silent,
+    /// Somebody begins: with what came just before.
+    Begin(Vec<f32>),
+    On,
+    End,
+}
+
+impl Gate {
+    const BEFORE_S: f32 = 0.3;
+    /// A pause this long ends it.
+    const PAUSE_S: f32 = 0.9;
+
+    /// `echo`: the other's voice plays here now, and loudspeakers would send it back.
+    pub fn hear(&mut self, sound: &[f32], rate: u32, echo: bool) -> Step {
+        if sound.is_empty() {
+            return Step::Silent;
+        }
+        // The loudest twentieth of a second counts: a short word is easily lost in a longer piece.
+        let win = (rate as usize / 20).max(1);
+        let e = |w: &[f32]| (w.iter().map(|x| x * x).sum::<f32>() / w.len() as f32).sqrt();
+        let (loud, low) = sound.chunks(win).filter(|w| w.len() * 2 >= win).map(e).fold((0.0f32, f32::MAX), |(a, b), x| (a.max(x), b.min(x)));
+        let s = sound.len() as f32 / rate as f32;
+        let floor = self.floor.map_or(low, |f| if low < f { low } else { (f * (1.0 + 0.12 * s)).min(low) }).clamp(0.0003, 0.05);
+        self.floor = Some(floor);
+        let need = (floor * 3.5).max(0.006) * if echo { 2.5 } else { 1.0 };
+        if self.open {
+            self.quiet = if loud > need * 0.6 { 0.0 } else { self.quiet + s };
+            if self.quiet < Self::PAUSE_S {
+                return Step::On;
+            }
+            (self.open, self.quiet) = (false, 0.0);
+            return Step::End;
+        }
+        self.before.extend(sound);
+        if loud > need {
+            self.open = true;
+            return Step::Begin(std::mem::take(&mut self.before));
+        }
+        let most = (rate as f32 * Self::BEFORE_S) as usize;
+        if self.before.len() > most {
+            self.before.drain(..self.before.len() - most);
+        }
+        Step::Silent
+    }
+}
+
 /// Puts `more` behind `b`. False: `more` starts anew, or it would be too long.
 pub fn join(b: &mut Vec<u8>, more: &[u8]) -> bool {
     if more.first().is_none_or(|k| k & FIRST != 0) || b.first().is_none_or(|k| k & LAST != 0) || b.len() + more.len() > MAX / 2 {
@@ -190,6 +249,28 @@ mod tests {
             let tone: Vec<f32> = mid.iter().map(|x| b.run(*x)).collect();
             assert!(rms(mid) > 0.12 && rms(&tone[2000..]) > rms(mid) * 0.85, "{rate}: {} {}", rms(mid), rms(&tone[2000..]));
         }
+    }
+
+    #[test]
+    fn an_open_microphone_sends_only_voices() {
+        let mut n = Noise(7);
+        // A humming PC, then words, a short pause, words, and then nothing more.
+        let mut g = Gate::default();
+        let mut say = |g: &mut Gate, k: f32, pieces: usize| (0..pieces).map(|p| {
+            let s: Vec<f32> = (0..4800).map(|i| n.next() * 0.004 + ((p * 4800 + i) as f32 * 0.03).sin() * k).collect();
+            g.hear(&s, 48_000, false)
+        }).collect::<Vec<_>>();
+        assert!(say(&mut g, 0.0, 100).iter().all(|s| *s == Step::Silent));
+        let got = say(&mut g, 0.05, 20);
+        assert!(matches!(&got[0], Step::Begin(b) if b.len() > 14_000) && got[1..].iter().all(|s| *s == Step::On), "{:?}", &got[1..]);
+        assert!(say(&mut g, 0.0, 5).iter().all(|s| *s == Step::On));
+        assert!(say(&mut g, 0.05, 5).iter().all(|s| *s == Step::On));
+        let got = say(&mut g, 0.0, 20);
+        assert_eq!(got.iter().filter(|s| **s == Step::End).count(), 1);
+        assert_eq!(got.last(), Some(&Step::Silent));
+        // Out of loudspeakers the other's voice comes back, but not as loud as the player.
+        let s = vec![0.012; 4800];
+        assert_eq!(g.hear(&s, 48_000, true), Step::Silent);
     }
 
     #[test]

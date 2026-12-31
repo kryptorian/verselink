@@ -231,8 +231,8 @@ function renderCall(c, rows) {
 /** Private calls: the player's own, and for Command all of them. */
 function links() {
   const l = v.line, end = (n, t) => h("button", { type: "button", class: "k-do", onclick: () => act("line", { call: n, yes: false }) }, t), out = [];
-  if (l && !l.yes) out.push(h("div", { class: "k-link ask" }, h("span", {}, l.asks ? `${l.with} wants to talk with you directly.` : `Command wants to connect you with ${l.with}.`), h("button", { type: "button", class: "k-do", onclick: () => act("line", { call: l.n, yes: true }) }, "Accept"), end(l.n, "Not now")));
-  else if (l) out.push(h("div", { class: `k-link${l.on ? " on" : ""}` }, h("span", {}, l.on ? `Direct call with ${l.with}. ${v.talkKey ? `Hold ${pretty(v.talkKey)} to talk.` : "Set a talk key on the Squad page, under My calls."}${v.overheard ? " The others hear scraps of it." : ""}` : `Waiting for ${l.with} to accept.`), end(l.n, l.on ? "Hang up" : "Cancel")));
+  if (l && !l.yes) out.push(h("div", { class: "k-link ask" }, h("span", {}, l.asks ? `${l.with} wants to talk with you directly.` : `Command wants to connect you with ${l.with}.`, v.openMic ? " Accepting opens your microphone for the two of you." : ""), h("button", { type: "button", class: "k-do", onclick: () => act("line", { call: l.n, yes: true }) }, "Accept"), end(l.n, "Not now")));
+  else if (l) out.push(h("div", { class: `k-link${l.on ? " on" : ""}` }, h("span", {}, l.on ? `Direct call with ${l.with}. ${v.callMic === "open" ? "Your microphone is open, just talk." : v.talkKey ? `Hold ${pretty(v.talkKey)} to talk.` : "Your microphone is muted. Open it on the Squad page."}${v.overheard ? " The others hear scraps of it." : ""}` : `Waiting for ${l.with} to accept.`), end(l.n, l.on ? "Hang up" : "Cancel")));
   for (const x of v.lines ?? []) if (x.n !== l?.n) out.push(h("div", { class: `k-link${x.on ? " on" : ""}` }, h("span", {}, x.on ? `${list(x.names)} talk directly.` : `Asking ${list(x.names)} to talk.`), end(x.n, "End")));
   return out;
 }
@@ -252,7 +252,7 @@ function renderSay(c, rows) {
     btn("Ask again", () => act("again", { call: c.id }));
     if (c.who !== v.me) btn("Close call", async () => { if (await ask(`End ${c.name}'s call for support? Everybody hears that they no longer need it.`, { ok: "Close call", danger: true })) act("close", { call: c.id }); });
   }
-  if (v.talkKey) b.push(h("span", { class: "hint" }, `Hold ${v.talkKey} to talk`));
+  if (v.talkKey && v.callMic !== "open") b.push(h("span", { class: "hint" }, `Hold ${v.talkKey} to talk`));
   $("acts").replaceChildren(...b);
   $("say").hidden = !v.commands;
   const to = $("say-to"), was = to.value;
@@ -446,9 +446,17 @@ function showPilot(id) {
   if (others.length) {
     const s = h("select", { "aria-label": `Connect ${p.name} with` }, ...others.map((q) => h("option", { value: q.id }, `${q.name}${q.id === v.me ? " (you)" : ""}${near(q) != null ? `, ${far(near(q))} away` : ""}`)));
     if (c && !c.done && others.some((q) => q.id === c.who)) s.value = c.who;
-    link = h("div", { class: "k-connect" }, h("label", {}, "Private call with", s), h("button", { class: "btn", type: "button", onclick: () => { d.close(); act("connect", { id, to: s.value }); } }, "Connect"), h("p", { class: "sub" }, "Both are asked first. Then each hears the other while they hold their talk key, and nobody else does."));
+    link = h("div", { class: "k-connect" }, h("label", {}, "Private call with", s), h("button", { class: "btn", type: "button", onclick: () => { d.close(); act("connect", { id, to: s.value }); } }, "Connect"), h("p", { class: "sub" }, "Both are asked first. Then their microphones open for each other, and nobody else hears them."));
   }
   if (v.role === "host" && p.app && !p.host) btn(p.control ? "Take the station back" : "Put at the station", () => act("control", { id, yes: !p.control }));
+  if (v.role === "host" && p.app && !p.host) btn("Remove from the squad", async () => {
+    if (!(await ask(`Remove ${p.name} from the squad? They can join again with the invite link.`, { ok: "Remove", danger: true }))) return;
+    if (demo) return;
+    try {
+      const r = await fetch("/api/squad/kick", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) });
+      if (!r.ok) throw new Error((await r.json()).error);
+    } catch (e) { note(e.message, true); }
+  });
   b.push(h("button", { class: "btn", type: "button", onclick: () => d.close() }, "Close"));
   $("pilot-in").replaceChildren(h("dl", {}, ...facts.flatMap(([k, t]) => [h("dt", {}, k), h("dd", {}, t)])), v.role === "host" && p.app && !p.host && !p.control ? h("p", { class: "sub" }, "Whoever is at the station sees who said what to whom, and can speak for Command. One squadmate at a time.") : "", link, h("div", { class: "row" }, ...b));
   d.showModal();

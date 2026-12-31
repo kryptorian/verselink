@@ -70,6 +70,15 @@
           <div id="ck-sets" class="sq-sets" role="group" aria-label="Kind of call"></div>
           <div id="ck-list" class="ck-list"></div>
           <button type="button" class="tk-b" id="ck-own">Write my own call</button>
+        <p id="ck-seen" class="hint" role="status" hidden></p>
+        <details class="ck-help" id="key-help">
+          <summary>A key does nothing?</summary>
+          <p class="hint" id="ck-voices" hidden>The calls need the neural voices, and they aren't on this PC yet. <a href="/copilot/">Download them on the Copilot page</a>, it takes one button.</p>
+          <p class="hint">Press the key: the line above shows the last key that VerseLink received, also from inside the game.</p>
+          <p class="hint">Keys are set on each PC and don't come with the squad: the call needs a key on its tile here.</p>
+          <p class="hint">Keys work in the VerseLink program, not when this page is open in a browser.</p>
+          <p class="hint">If a key works outside the game but not in it, the game probably runs as administrator. Windows then keeps its key presses from VerseLink. Start both the same way.</p>
+        </details>
         </div>
         <div class="sq-p ck-board">
           <div class="sq-head"><h2>Your keyboard</h2><span class="ck-legend"><span class="c-ask"><b>Orange</b> asks for help</span><span class="c-ans"><b>Green</b> answers</span><span class="c-say"><b>Blue</b> says something</span><span class="c-rp"><b>Purple</b> is roleplay</span></span></div>
@@ -418,6 +427,8 @@
           <label class="check"><input type="checkbox" id="ia-news"> The station tells me squad news, such as who is on the way</label>
           <p class="note">Only you hear that, on this PC. The copilot has no part in it.</p>
           <label>How loud<input id="ia-volume" type="range" min="0.05" max="1" step="0.05"></label>
+          <label class="check"><input type="checkbox" id="ia-open_mic"> In a direct call, my microphone stays open</label>
+          <p class="note">Only the one you talk with hears it, only while the call is on, and you can mute it any time. Off: they hear you while you hold your talk key. A headset is best, or loudspeakers send their own voice back to them.</p>
           <div id="ia-mates-box" class="field"><span class="tag">In your session</span><ul id="ia-mates" class="ra-people"></ul></div>
         </div>
         <div class="org-form">
@@ -426,7 +437,7 @@
           <label class="check" id="ia-overheard-row"><input type="checkbox" id="ia-overheard"> In the sessions I host, direct calls are overheard like this</label>
         </div>
         <p id="ia-station" class="note"></p>
-        <p class="note">A direct call is for two. Command connects them, or one of them does after somebody said “On my way”. Both have to accept. Then each hears the other live while they hold their talk key. The host's PC makes the distant chatter, so the full words go to nobody else in the squad.</p>
+        <p class="note">A direct call is for two. Command connects them, or one of them does after somebody said “On my way”. Both have to accept. Then each hears the other live, with the microphone open or with the talk key. The host's PC makes the distant chatter, so the full words go to nobody else in the squad.</p>
         <p class="note">Voices go through your squad session, and through your relay if you use one, never straight from PC to PC. Nobody records them. The voices of people on Discord aren't played here. The station tells you what they said to it.</p>
         <p id="ia-msg" class="ra-msg" role="status"></p>
       </section>

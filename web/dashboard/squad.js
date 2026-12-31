@@ -62,9 +62,10 @@ export function mountSquad(es) {
     if (line) {
       box.dataset.is = "dir";
       setText($("ds-head"), line.on ? `You talk directly with ${line.with}` : line.yes ? `Waiting for ${line.with} to accept` : line.asks ? `${line.with} wants to talk with you directly` : `${m.station} connects you with ${line.with}`);
-      setText($("ds-sub"), "");
+      setText($("ds-sub"), !line.on ? "" : v.callMic === "open" ? "Your microphone is open, just talk." : `Your microphone is muted${v.settings.talkKey ? `, hold ${pretty(v.settings.talkKey)} to talk` : ""}.`);
+      const mic = b(v.callMic === "open" ? "Mute my microphone" : "Open my microphone", "", "", () => run(() => api("radio/call-mic", { on: v.callMic !== "open" })));
       const go = (yes) => () => run(() => api("command/line", { call: line.n, yes }));
-      part("ds-acts", [line, k], () => line.yes ? [b(line.on ? "End the direct call" : "Cancel", k.direct, "", go(false))] : [b("Accept", k.coming, "yes", go(true)), b("Not now", k.no, "no", go(false))]);
+      part("ds-acts", [line, k, v.callMic, v.desktop], () => line.yes ? [...(line.on && v.desktop ? [mic] : []), b(line.on ? "End the direct call" : "Cancel", k.direct, "", go(false))] : [b("Accept", k.coming, "yes", go(true)), b("Not now", k.no, "no", go(false))]);
       return;
     }
     const by = (w) => c.answers.filter((a) => a.what === w).map((a) => a.me ? "you" : a.name), come = by("coming"), hold = by("hold"), no = by("no"), are = (l, one, many) => l.length > 1 || l[0] === "you" ? many : one;
@@ -117,11 +118,11 @@ export function mountSquad(es) {
     callPart(m);
     whoPart(m);
     quickPart();
-    const to = s.out === "me" ? "you alone" : !app ? "Discord" : v.only ? m.station : "everybody";
+    const to = m.line?.on ? m.line.with : s.out === "me" ? "you alone" : !app ? "Discord" : v.only ? m.station : "everybody";
     $("ds-words").placeholder = `Your character says it to ${to}`;
-    $("ds-say").hidden = !!m.line;
+    $("ds-say").hidden = !!m.line && !m.line.on;
     const key = s.calls.find((c) => c.kind === "support" && c.key)?.key ?? "";
-    $("ds-sup").hidden = m.open.some((c) => c.mine);
+    $("ds-sup").hidden = !!m.line || m.open.some((c) => c.mine);
     part("ds-sup", key, () => [make("span", { textContent: "I need support" }), ...(key ? [make("kbd", { textContent: cap(key), title: pretty(key) })] : [])]);
   }
 

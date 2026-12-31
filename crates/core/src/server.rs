@@ -502,7 +502,10 @@ impl Running {
         self.app.ai.stop();
         self.app.source.stop();
         self.app.radio.stop().await;
-        *self.app.squad.lock().await = Squad::None;
+        // Tell the host, or the player stays in the squad as "Away". The program waits only a moment for that.
+        if let Squad::Member(m) = std::mem::replace(&mut *self.app.squad.lock().await, Squad::None) {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), m.leave()).await;
+        }
         self.app.tablet.shutdown();
         self.task.abort();
     }
@@ -2077,15 +2080,17 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
                 h.on_voice(radio::inapp::from_squad(&app));
                 h.on_live(radio::private::from_squad(&app));
                 *squad = Squad::Host(h);
+                radio::in_a_squad(&app);
             }
             "join" => {
                 if !matches!(*squad, Squad::None) {
                     return Err("Leave the current session first.".into());
                 }
-                let m = SquadMember::join(&b.address, &b.code, &b.handle).await?;
+                let m = SquadMember::join_from(&crate::squad::pc_secret(&app.data_dir), &b.address, &b.code, &b.handle).await?;
                 println!("[squad] joined {}", m.base);
                 radio::faces::follow(&app, m.id.clone(), m.radio_link());
                 *squad = Squad::Member(m);
+                radio::in_a_squad(&app);
             }
             "leave" => match std::mem::replace(&mut *squad, Squad::None) {
                 Squad::Host(h) => h.stop(),

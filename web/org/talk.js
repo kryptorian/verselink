@@ -1,12 +1,13 @@
 // Talk: quick calls on the left, the squad as a ring, what the player can do now, and who hears them.
 // Everything here comes from what players typed, picked, pressed or said, never from the game.
-import { $, v, make, onRender, es, api, put, say, hail, took, cap, pretty } from "./radio.js";
+import { $, v, make, onRender, es, api, put, taken, say, hail, took, cap, pretty } from "./radio.js";
 import { groupOf, colour } from "./calls.js";
 import { discord } from "/discord.js";
 import { voices } from "/command/voices.js";
 import * as speech from "/command/speech.js";
 import { sleep } from "/command/alive.js";
 import { openMoves } from "/command/moves.js";
+import { ask as sure } from "/dialog.js";
 
 const SET = "scdash.squad.set.v1", SAY = { coming: "On the way", hold: "Hold on", no: "Can't come" };
 const SETS = [["fight", "Fight"], ["flight", "Flight"], ["roleplay", "Roleplay"], ["own", "My own"]];
@@ -85,17 +86,29 @@ function table(m) {
   voices(el, {
     v: { pilots: m.pilots, station: m.station }, c: inCall.length ? null : c, state, hole: [x, y, w, h], box: [W, H], rem, small, initials, routes,
     face: (p) => face(p, me), big: m.pilots.length > 10 ? 1.2 : 1.7, name: (p) => `${p.name}${p.id === me ? " (you)" : ""}`,
-    label: (p) => p.id === me ? "You. Press to change your picture" : "",
+    label: (p) => p.id === me ? "You. Press to change your picture" : canRemove(m, p) ? `${p.name}. Press to remove them from the squad` : "",
   });
 }
 $("tk-moves").onclick = openMoves;
-$("tk-scene").addEventListener("click", (e) => { if (e.target.closest("button.v-seat")) location.hash = "#character"; });
+/** Only the host can take somebody out, and only who is in with VerseLink. */
+const canRemove = (m, p) => m.inSquad && room.role === "host" && p.app && !p.host && p.id !== m.me;
+$("tk-scene").addEventListener("click", async (e) => {
+  const seat = e.target.closest("button.v-seat"), m = seat && model(), p = m?.pilots.find((p) => p.id === seat.dataset.pilot);
+  if (!p || !canRemove(m, p)) { if (seat) location.hash = "#character"; return; }
+  if (!(await sure(`Remove ${p.name} from the squad?${p.away ? " Their VerseLink hasn't answered for a while." : ""} They can join again with the invite link.`, { ok: "Remove", danger: true }))) return;
+  try {
+    const r = await fetch("/api/squad/kick", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: p.id }) });
+    if (!r.ok) throw new Error((await r.json()).error);
+    say("msg", `${p.name} is out of the squad.`, true);
+    await load();
+  } catch (e) { say("msg", e.message); }
+});
 
 // ---------------------------------------------------------------- what is going on, and what the player can do
 function words(m) {
   const { c, line, me, my } = m, talk = v.settings.talkKey;
-  if (line?.on) return ["dir", `You talk directly with ${line.with}`, room.overheard ? "The others only hear distant chatter with a word here and there." : "Only the two of you hear this. The others keep the main channel."];
-  if (line && !line.yes) return ["dir", line.asks ? `${line.with} wants to talk with you directly` : `${m.station} connects you with ${line.with}`, "The call starts when both accept."];
+  if (line?.on) return ["dir", `You talk directly with ${line.with}`, `${!v.desktop ? "To talk yourself, use the VerseLink program." : v.callMic === "open" ? "Your microphone is open, just talk." : `Your microphone is muted${talk ? `, hold ${pretty(talk)} to talk` : ""}.`} Quick calls and typed words go into this call too. ` + (room.overheard ? "The others only hear distant chatter with a word here and there." : "Only the two of you hear this. The others keep the main channel.")];
+  if (line && !line.yes) return ["dir", line.asks ? `${line.with} wants to talk with you directly` : `${m.station} connects you with ${line.with}`, `The call starts when both accept.${v.settings.app.open_mic ? " Then your microphone is open for the two of you, and you can mute it." : ""}`];
   if (line) return ["dir", `Waiting for ${line.with} to accept`, "The question goes away by itself after 45 seconds."];
   if (c) {
     const by = (k) => c.answers.filter((a) => a.what === k).sort((a, b) => (b.who === me) - (a.who === me)).map((a) => a.who === me ? "you" : a.name), come = by("coming"), who = c.who === me ? "you" : c.name;
@@ -117,6 +130,7 @@ function actions(m) {
   if (line) {
     if (!line.yes) out.push(button("Accept", k.coming, () => act("line", { call: line.n, yes: true }), "yes"), button("Not now", k.no, () => act("line", { call: line.n, yes: false }), "no"));
     else out.push(button(line.on ? "End the direct call" : "Cancel", k.direct, () => act("line", { call: line.n, yes: false })));
+    if (line.on && v.desktop) out.unshift(button(v.callMic === "open" ? "Mute my microphone" : "Open my microphone", "", () => api("call-mic", { on: v.callMic !== "open" }).then(took).catch((e) => say("msg", e.message)), v.callMic === "open" ? "" : "yes"));
     if (line.on && m.mine) out.push(over("I'm safe, thank you"));
     return out;
   }
@@ -168,16 +182,18 @@ function side(m) {
   }
   const to = dir ? m.line.with : !app ? { me: "yourself", mic: "Discord", squad: "the channel" }[s.out] : v.only ? m.station : "everybody", t = v.talking?.phase, b = $("tk-talk");
   const live = t === "open" ? `On the air to ${to}` : { opening: "Opening your microphone…", processing: "Sending…", error: v.talking?.why }[t];
-  b.disabled = !v.desktop || s.out === "mic";
+  b.disabled = !v.desktop || (s.out === "mic" && !dir) || (dir && v.callMic === "open");
   b.dataset.phase = t ?? "";
-  setText(b.firstElementChild, live ?? (s.out === "mic" ? "Your friends hear you live" : !v.desktop ? "Talking works in the VerseLink program" : `Hold ${s.talkKey ? `${pretty(s.talkKey)} or this button` : "this button"} to talk to ${to}`));
+  setText(b.firstElementChild, live ?? (s.out === "mic" && !dir ? "Your friends hear you live" : !v.desktop ? "Talking works in the VerseLink program" : dir && v.callMic === "open" ? `Just talk, ${to} hears you` : `Hold ${s.talkKey ? `${pretty(s.talkKey)} or this button` : "this button"} to talk to ${to}`));
   if (t !== "open") b.lastElementChild.style.width = "0";
-  $("tk-words").placeholder = `Type it, and your character says it to ${s.out === "me" ? "you alone" : to}`;
-  const how = $("tk-how"), want = [app || dir ? "" : v.settings.out === "me" ? "Nobody else hears your calls now." : "", !s.talkKey && v.desktop && s.out !== "mic" ? "To talk while you fly, give “Hold to talk” a key." : "", app && v.inApp.no && !v.only ? v.inApp.no : ""].filter(Boolean).join(" ");
-  if (how.dataset.is !== want) { how.dataset.is = want; how.replaceChildren(want, ...(want && !app ? [" ", make("a", { href: "#setup", textContent: "Change it" })] : [])); }
+  $("tk-words").placeholder = `Type it, and your character says it to ${s.out === "me" && !dir ? "you alone" : to}`;
+  const how = $("tk-how"), want = [app || dir ? "" : v.settings.out === "me" ? "Nobody else hears your calls now." : "", !s.talkKey && v.desktop && s.out !== "mic" ? "To talk while you fly, give “Hold to talk” a key." : "", app && v.inApp.no && !v.only ? v.inApp.no : "", !v.voiceReady ? NO_VOICES : ""].filter(Boolean).join(" ");
+  const busy = taken(), free = want.includes("Hold to talk") ? ["F8", "F10", "F3"].find((k) => !busy.has(k)) : null;
+  if (how.dataset.is !== want) { how.dataset.is = want; how.replaceChildren(want, ...(want.includes(NO_VOICES) ? [" ", make("a", { href: "/copilot/", textContent: "Download the voices" }), "."] : []), ...(want && !app ? [" ", make("a", { href: "#setup", textContent: "Change who hears you" }), "."] : []), ...(free ? [" ", (() => { const b = make("button", { type: "button", className: "tk-b", textContent: `Talk with ${free}` }); b.onclick = () => put((s) => { s.talkKey ||= free; }); return b; })()] : [])); }
   how.hidden = !want;
 }
-const HOW = { me: "only you", mic: "on Discord", squad: "on Discord", host: "on Discord", answer: "", relay: "passed on", voice: "on Discord", discord: "told Discord", app: "", "voice app": "", "voice me": "only you", "voice host": "on Discord", "voice only": "only to the station", notice: "to the channel", far: "far away" };
+const NO_VOICES = "Your calls and typed words need the neural voices: one button on the Copilot page.";
+const HOW = { me: "only you", mic: "on Discord", squad: "on Discord", host: "on Discord", answer: "", relay: "passed on", voice: "on Discord", discord: "told Discord", app: "", "voice app": "", "voice me": "only you", "voice host": "on Discord", "voice only": "only to the station", call: "in the direct call", notice: "to the channel", far: "far away" };
 let fed = "";
 function feed(m) {
   const said = v.seen.map((e) => ({ at: e.atMs, text: e.how === "far" ? `Talks with ${e.text}. You catch a word here and there.` : e.text || "In their own voice", how: e.via ? "" : HOW[e.how] ?? "", via: !!e.via, who: e.via ? `${e.who || m.station}, for ${e.via}` : e.who || m.station, st: ["answer", "relay", "notice", "discord"].includes(e.how), far: e.how === "far" }));
@@ -204,13 +220,13 @@ export function draw() {
   $("tk-calls").hidden = !several;
   if (several) $("tk-calls").replaceChildren(...m.open.map((c) => { const b = make("button", { type: "button", className: c === m.c ? "on" : "", ariaPressed: String(c === m.c), textContent: c.who === m.me ? "Your call" : `${c.name} needs support` }); b.onclick = () => { picked = c.id; draw(); }; return b; }));
   // Only anew when something changed, so that a click never hits a button that is being replaced.
-  const now = JSON.stringify([m.c && [m.c.id, m.c.who, m.c.answers, m.c.test, m.c.voice], m.line, m.pairs, m.commands, m.me, v.settings.hails, m.pilots.map((p) => p.name)]);
+  const now = JSON.stringify([m.c && [m.c.id, m.c.who, m.c.answers, m.c.test, m.c.voice], m.line, m.pairs, m.commands, m.me, v.callMic, v.settings.hails, m.pilots.map((p) => p.name)]);
   if (now !== shown) { shown = now; $("tk-acts").replaceChildren(...actions(m)); }
-  $("tk-ask").hidden = !!m.line;
+  $("tk-ask").hidden = !!m.line && !m.line.on;
   const b = $("tk-sup"), sup = v.settings.calls.find((c) => c.kind === "support" && c.key)?.key ?? "";
   if (b.dataset.key !== sup) { b.dataset.key = sup; b.replaceChildren(make("span", { textContent: "I need support" }), ...(sup ? [make("kbd", { textContent: cap(sup), title: pretty(sup) })] : [])); }
   b.classList.toggle("hot", !m.c);
-  b.hidden = !!m.mine;
+  b.hidden = !!m.mine || !!m.line;
   side(m);
   feed(m);
   table(m);

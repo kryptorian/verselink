@@ -91,8 +91,9 @@ export async function mountSquad({ el, root, stream, keys: when, preview, still,
     r.append(hex(me, "dir", 14, 50, true), mid, hex(l.with, l.on ? "dir" : "none", 86, 50, true));
     one.append(r);
     if (l.on) { wave = new VoiceWave(mid, { width: 200, height: 64, color: "#ffcf7d", gap }); wave.start(); setTimeout(() => wave?.say || wave?.stop(), 400); }
-    line(one, "hl-note", l.on ? (room.overheard ? "The others hear scraps of it, far away." : "Only the two of you hear this.") : l.yes ? "" : "It starts when both accept.");
-    row(one, l.on ? [[set?.settings.talkKey, "Hold to talk"], [keys.direct, "End the call", "no"]] : l.yes ? [[keys.direct, "Cancel", "no"]] : [[keys.coming || keys.direct, "Accept", "coming"], [keys.no, "Not now", "no"]]);
+    if (l.on && set?.callMic) line(one, "hl-note", set.callMic === "open" ? "Your microphone is open" : "Your microphone is muted");
+    line(one, "hl-note", l.on ? (room.overheard ? "The others hear scraps of it, far away." : "Only the two of you hear this.") : l.yes ? "" : set?.settings.app.open_mic ? "It starts when both accept, and then your microphone is open." : "It starts when both accept.");
+    row(one, l.on ? [...(set?.callMic === "open" ? [] : [[set?.settings.talkKey, "Hold to talk"]]), [keys.direct, "End the call", "no"]] : l.yes ? [[keys.direct, "Cancel", "no"]] : [[keys.coming || keys.direct, "Accept", "coming"], [keys.no, "Not now", "no"]]);
   };
   const calls = () => {
     const s = set?.settings, group = (c) => set.kinds.find((k) => k.id === c.kind)?.group;

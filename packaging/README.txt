@@ -8,6 +8,19 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.250
+  Direct calls: once both accept, the microphone is open and you just talk. Only the other pilot hears it, and you can mute
+  it any time. Quick calls and typed words go into the call too. Prefer the talk key? Switch the open microphone off under
+  Squad and setup, "Hearing your squad". A headset is best. Both pilots need 0.4.250.
+  Keys could stop working until VerseLink was started again: on a busy PC Windows switches the key watcher off without
+  telling it. VerseLink now renews it every few seconds, and a microphone that doesn't open no longer blocks the talk key.
+  On PCs where another program keeps key presses from VerseLink, it now finds them in a second way.
+  Number pad keys work with Num Lock off and with Shift held. "Calls and keys" shows the last key VerseLink received, what it
+  is for and why it failed. Missing neural voices, which every call needs, are now named on the Talk page too.
+  Closing VerseLink takes you out of the squad at once, and joining again replaces your old entry. The host can press a pilot
+  on the table to remove them. A direct call ends by itself soon after the other one is gone.
+  New in a squad: your calls and voice go to the squad in VerseLink by themselves, and one button gives you a talk key.
+
 New in 0.4.249
   Joining a squad needs nothing but the invite link: paste it under Squad, Squad and setup, "Join a friend" and press Join.
   Your name in the squad is your callsign, or a ready one such as "Pilot 482", and you can type another next to it. Before,

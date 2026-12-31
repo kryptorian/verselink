@@ -117,13 +117,15 @@ pub struct InApp {
     pub news: bool,
     /// In the session this player hosts, the others hear a direct call as such chatter.
     pub overheard: bool,
+    /// In a direct call the microphone stays open, for the other one alone. Else only while the talk key is down.
+    pub open_mic: bool,
     /// Squadmates who aren't played here, by their name in the session.
     pub muted: Vec<String>,
 }
 
 impl Default for InApp {
     fn default() -> Self {
-        Self { hear: true, bot: None, volume: 0.8, far: 0.45, news: true, overheard: true, muted: Vec::new() }
+        Self { hear: true, bot: None, volume: 0.8, far: 0.45, news: true, overheard: true, open_mic: true, muted: Vec::new() }
     }
 }
 

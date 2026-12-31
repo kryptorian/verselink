@@ -57,6 +57,7 @@ mod out {
     pub struct Player {
         queue: Arc<Mutex<Queue>>,
         lost: Arc<AtomicBool>,
+        runs: Arc<AtomicBool>,
         _stream: cpal::Stream,
     }
 
@@ -76,9 +77,12 @@ mod out {
                 }
             };
             let q = queue.clone();
+            let runs = Arc::new(AtomicBool::new(false));
+            let started = runs.clone();
             macro_rules! stream {
                 ($t:ty, $f:expr) => {
                     dev.build_output_stream(cfg.clone().into(), move |d: &mut [$t], _: &_| {
+                        started.store(true, Ordering::Relaxed);
                         let mut q = q.lock().unwrap();
                         for frame in d.chunks_mut(n) {
                             frame.fill($f(q.next(out)));
@@ -94,12 +98,17 @@ mod out {
             }
             .map_err(e)?;
             stream.play().map_err(e)?;
-            Ok(Self { queue, lost, _stream: stream })
+            Ok(Self { queue, lost, runs, _stream: stream })
         }
 
         /// `last`: nothing more comes for now, so what is kept back plays too.
         pub fn put(&self, sound: &[f32], last: bool) {
             self.queue.lock().unwrap().put(sound, last);
+        }
+
+        /// The device has asked for sound at least once.
+        pub fn runs(&self) -> bool {
+            self.runs.load(Ordering::Relaxed)
         }
 
         /// The headset was unplugged, or something like that.
@@ -117,6 +126,9 @@ mod out {
             Err("Not on this system.".into())
         }
         pub fn put(&self, _: &[f32], _: bool) {}
+        pub fn runs(&self) -> bool {
+            false
+        }
         pub fn lost(&self) -> bool {
             false
         }

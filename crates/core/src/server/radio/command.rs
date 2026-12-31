@@ -194,7 +194,8 @@ async fn look(app: &St, tell: bool) {
     }
     app.radio.hails.board.lock().unwrap().room.got(SELF);
     if let Squad::Host(h) = &*app.squad.lock().await {
-        let here: Vec<String> = h.state().members.into_iter().filter(|m| m.is_host || !m.away).map(|m| if m.is_host { SELF.into() } else { m.id }).collect();
+        // A direct call with somebody who is gone ends soon, or the player talks into it and nobody hears them.
+        let here: Vec<String> = h.here().into_iter().chain([SELF.into()]).collect();
         private::tick(app, &here);
     }
     let all = room(app, SELF).await;
@@ -440,6 +441,8 @@ pub(super) async fn view(app: &St) -> Value {
     v["systems"] = json!(crate::command::SYSTEMS);
     let nav = app.nav.lock().unwrap();
     v["talkKey"] = json!(app.radio.settings().talk_key);
+    v["callMic"] = json!(private::mic_is(app));
+    v["openMic"] = json!(app.radio.settings().app.open_mic);
     v["globes"] = json!(nav.globes());
     v["stations"] = json!(crate::nav::stations());
     v["bodies"] = json!(nav.body_names());

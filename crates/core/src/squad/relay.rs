@@ -81,6 +81,11 @@ pub struct Invite {
 }
 
 impl Invite {
+    /// Which session this is, the same also with a new code.
+    pub fn session(&self) -> String {
+        crate::tablet::hex(&self.room)
+    }
+
     pub fn link(&self) -> String {
         let mut b = Vec::with_capacity(104);
         b.extend(self.room);
