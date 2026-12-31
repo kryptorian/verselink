@@ -441,6 +441,7 @@ pub(super) async fn view(app: &St) -> Value {
     let nav = app.nav.lock().unwrap();
     v["talkKey"] = json!(app.radio.settings().talk_key);
     v["globes"] = json!(nav.globes());
+    v["stations"] = json!(crate::nav::stations());
     v["bodies"] = json!(nav.body_names());
     v["waypoint"] = json!(hail_place::going(app, &nav));
     // The caller's position: shared with all, or for this player because they said they come.

@@ -8,6 +8,11 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.246
+  The command screen's Nyx map shows the real layout: Nyx I, Levski, the Glaciem Ring with its three transit points, both
+  gateways, the People's Service Stations and the QV Breaker Stations, each where it stands in the game.
+  Nyx II and Nyx III are left out until somebody knows where they are.
+
 New in 0.4.245
   The squad's round table moves now: a radar beam, the station's globe, calm sound rings, sparks along the lines and orange
   rings from whoever asks for support. Pick what you want with the "Animations" button under the table: On, Only voices or

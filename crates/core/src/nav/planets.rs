@@ -1,8 +1,10 @@
 //! The planets and moons of each star system, for the command screen's map: which system they are in, their
 //! order from the star, and where a planet stands when that is known. Names and order as everybody sees them on
 //! the game's star map; Stanton's places rounded to 10,000 km, as players measured them with /showlocation.
-//! Where Pyro's and Nyx's planets stand isn't in here: the map draws those in their order until the player
-//! has calibrated them.
+//! Where Pyro's planets stand isn't in here: the map draws those in their order until the player has calibrated
+//! them. Nyx's places were read off the game's star map and fitted to the distances players noted between them,
+//! which they match within about 600,000 km. Nobody knows yet where Nyx II and III stand, so the map leaves
+//! them out.
 
 use super::*;
 
@@ -27,11 +29,33 @@ const PLANETS: [Planet; 13] = [
     p("Bloom", "Pyro III", "Pyro", None, &[]),
     p("Pyro V", "", "Pyro", None, &["Ignis", "Vatra", "Adir", "Fairo", "Fuego", "Vuur", "Pyro IV"]),
     p("Terminus", "Pyro VI", "Pyro", None, &[]),
-    p("Nyx I", "", "Nyx", None, &[]),
+    p("Nyx I", "", "Nyx", Some((6.47, -3.79)), &[]),
     p("Nyx II", "", "Nyx", None, &[]),
-    p("Delamar", "", "Nyx", None, &[]),
+    p("Delamar", "Levski", "Nyx", Some((-10.2, -10.9)), &[]),
     p("Nyx III", "", "Nyx", None, &[]),
 ];
+
+/// Stations that stand on their own in space: name, star system, place in million km from the star.
+const STATIONS: [(&str, &str, f64, f64); 13] = [
+    ("Stanton Gateway", "Nyx", -14.6, -22.7),
+    ("Pyro Gateway", "Nyx", -10.9, 21.4),
+    ("Transit Point Glaciem Alpha", "Nyx", -13.2, 7.3),
+    ("Transit Point Glaciem Bravo", "Nyx", 9.1, -11.6),
+    ("Transit Point Glaciem Charlie", "Nyx", 10.3, 11.2),
+    ("People's Service Station Alpha", "Nyx", -46.4, -12.1),
+    ("People's Service Station Lambda", "Nyx", 44.2, 18.7),
+    ("People's Service Station Theta", "Nyx", 39.2, -27.8),
+    ("QV Breaker Station BRK-127", "Nyx", 46.8, -10.7),
+    ("QV Breaker Station BRK-204", "Nyx", -44.0, 18.5),
+    ("QV Breaker Station BRK-320", "Nyx", -25.4, 40.3),
+    ("QV Breaker Station BRK-425", "Nyx", 25.6, -40.6),
+    ("QV Breaker Station BRK-546", "Nyx", 18.5, 44.0),
+];
+
+/// Those stations for the command screen's map.
+pub fn stations() -> Vec<Value> {
+    STATIONS.iter().map(|(n, system, x, y)| json!({ "name": n, "system": system, "x": x * 1e9, "y": y * 1e9 })).collect()
+}
 
 /// The planet with that name, or the one that this moon goes around.
 fn planet(name: &str) -> Option<&'static Planet> {
@@ -94,7 +118,17 @@ mod tests {
         for (n, _) in JUMP_ALT_M {
             assert!(!system_of_body(n).is_empty(), "{n}");
         }
-        assert_eq!((system_of_body("Euterpe"), system_of_body("pyro ii"), system_of_body("Nyx I"), system_of_body("Levski")), ("Stanton", "Pyro", "Nyx", ""));
+        assert_eq!((system_of_body("Euterpe"), system_of_body("pyro ii"), system_of_body("Nyx I"), system_of_body("Levski")), ("Stanton", "Pyro", "Nyx", "Nyx"));
+    }
+
+    #[test]
+    fn nyx_matches_the_distances_players_noted() {
+        let at = |n: &str| STATIONS.iter().find(|s| s.0.ends_with(n)).map(|s| (s.2, s.3)).or_else(|| planet(n)?.at).unwrap();
+        for (a, b, d) in [("Levski", "Stanton Gateway", 13.0), ("Pyro Gateway", "Stanton Gateway", 44.0), ("Station Alpha", "Station Lambda", 96.0), ("Station Theta", "Station Lambda", 47.0), ("Nyx I", "Station Theta", 41.0), ("Nyx I", "Levski", 18.0), ("Station Alpha", "Pyro Gateway", 49.0)] {
+            let ((ax, ay), (bx, by)) = (at(a), at(b));
+            assert!(((ax - bx).hypot(ay - by) - d).abs() < 0.8, "{a} to {b}: {}", (ax - bx).hypot(ay - by));
+        }
+        assert!(stations().iter().all(|s| s["system"] == "Nyx" && s["x"].as_f64().unwrap().abs() < 5e10));
     }
 
     #[test]

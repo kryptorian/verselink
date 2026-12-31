@@ -38,7 +38,7 @@ mod trip;
 
 pub use fields::SharedField;
 pub use paint::SharedMap;
-pub use planets::system_of_body;
+pub use planets::{stations, system_of_body};
 pub use pictures::{Cut, Look, ICONS};
 pub use sections::{section_name, Tally};
 pub use share::{list_text, List, read_list, read_qr, write_list, Shared, SharedPicture, PICTURES};

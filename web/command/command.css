@@ -56,6 +56,8 @@ body:not(.in-room) .cmd-note { position: static; transform: none; margin: 0 auto
 .words .dc { padding: 0; font-size: .88rem; background: none; }
 .k-tag.bare { height: 2rem; }
 .words .pl { color: var(--soft); font-size: .86rem; text-align: center; }
+.words .dock-n { color: #a9d8e8; font-size: .8rem; line-height: 1.2; white-space: nowrap; }
+.dock { fill: #04121c; stroke: #ffd9a0; stroke-width: 1.4; }
 .deck-note { text-align: center; white-space: normal !important; color: var(--soft); }
 .route { fill: none; stroke: var(--s-coming); stroke-width: 3; stroke-dasharray: 9 6; }
 .orbit { fill: none; stroke: #2f86b4; stroke-width: 1.4; }

@@ -22,21 +22,26 @@ function place(p, globes) {
 }
 /** Our own colours for each star and the mist around it. */
 const STARS = { Pyro: { sun: [1.05, .62, .42], mist: [.36, .13, .04] }, Nyx: { sun: [.8, .95, 1.25], mist: [.03, .3, .34] } }, STAR = { sun: [1, 1, 1], mist: [.02, .24, .42] };
+/** The asteroid belts, by their distance from the star: Stanton's Aaron Halo and Nyx's Glaciem Ring. */
+const BELT = { Stanton: 2.03e10, Nyx: 1.5e10 };
 /** Where planets are drawn whose place nobody has measured: in their order from the star, spread around it. */
 const TURN = [200, 322, 78, 140, 20, 262];
 const HUES = { "Pyro I": "#ff8a5c", Monox: "#ffc46b", Bloom: "#c9e08a", "Pyro V": "#ff9d6e", Terminus: "#c7b7ff", "Nyx I": "#8fd0ff", "Nyx II": "#b9a8ff", Delamar: "#c9b79a", "Nyx III": "#9ff0e0", Hurston: "#ff9a4d", Crusader: "#58b8ff", ArcCorp: "#ff6a3d", microTech: "#a8ecff" }, MORE = ["#7fd4ff", "#ffb469", "#9be8c4", "#d9a6ff", "#ffd98a", "#8fb8ff"];
 const rgb = (h) => [1, 3, 5].map((i) => (parseInt(h.slice(i, i + 2), 16) / 255) ** 1.6);
 
+/** Where a name may stand around its mark, in letters; a station's stays close, so that nobody takes it for another's. */
+const AROUND = [[1, -1.5], [-1, -1.5], [1, .7], [-1, .7], [1, -3.2], [-1, -3.2], [1, 2.4], [-1, 2.4], [2.6, -2.4], [-2.6, -2.4], [2.6, 1.8], [-2.6, 1.8], [1, -5], [-1, -5], [1, 4.2], [-1, 4.2]], CLOSE = [[.7, 0], [-.7, 0], [.5, -1.1], [-.5, -1.1], [.5, 1.1], [-.5, 1.1]];
 /** Labels that keep clear of each other and of the marks: tries places around the mark, then gives up on the second line. */
 function labels(hole, rem) {
   const box = [];
   const free = (q) => q[0] >= hole[0] && q[2] <= hole[0] + hole[2] && q[1] >= hole[1] && q[3] <= hole[1] + hole[3] && !box.some((e) => q[0] < e[2] && q[2] > e[0] && q[1] < e[3] && q[3] > e[1]);
   return {
     keep: (x, y, r) => box.push([x - r, y - r, x + r, y + r]),
-    put(x, y, n, s, side) {
+    block: (x, y, w, h) => box.push([x, y, x + w, y + h]),
+    put(x, y, n, s, side, size = 1, spots = AROUND) {
       for (const t of s ? [s, ""] : [""]) {
-        const w = Math.max(n.length * .6, t.length * .5) * rem + 6, hh = (t ? 2.3 : 1.2) * rem;
-        for (const [dx, dy] of [[1, -1.5], [-1, -1.5], [1, .7], [-1, .7], [1, -3.2], [-1, -3.2], [1, 2.4], [-1, 2.4], [2.6, -2.4], [-2.6, -2.4], [2.6, 1.8], [-2.6, 1.8], [1, -5], [-1, -5], [1, 4.2], [-1, 4.2]]) {
+        const w = Math.max(n.length * .6, t.length * .5) * rem * size + 6, hh = (t ? 2.3 : 1.2) * rem * size;
+        for (const [dx, dy] of spots) {
           const g = Math.abs(dx) * 1.3 * rem, right = dx * side > 0, a = right ? x + g : x - g - w, b = y + dy * rem - hh / 2;
           if (free([a, b, a + w, b + hh])) { box.push([a, b, a + w, b + hh]); return { x: a, y: b, w, right, t, ex: right ? a - 4 : a + w + 4, ey: b + hh / 2 }; }
         }
@@ -50,13 +55,15 @@ const f1 = (n) => n.toFixed(1);
 /** A. `box` is the whole screen, `hole` what the panels leave free. */
 export function deck(el, { v, c, system, state, distance, hole, box, rem, zoom }) {
   const from = c && v.pilots.find((p) => p.id === c.who);
-  const globes = v.globes.filter((g) => g.system === system);
+  const stations = (v.stations ?? []).filter((g) => g.system === system);
+  // Where the places are known, a planet that nobody has placed yet is left out instead of being drawn anywhere.
+  const globes = v.globes.filter((g) => g.system === system && (g.x != null || !stations.length));
   const seen = v.pilots.map((p) => ({ p, at: p.share?.system === system ? place(p, globes) : null, s: state(p, c), d: distance(p, c) })).filter((x) => x.at);
-  const top = Math.max(2e10, ...seen.filter((x) => !x.at.on).map((x) => Math.hypot(x.at.x, x.at.y)), ...globes.filter((g) => g.x != null).map((g) => Math.hypot(g.x, g.y)));
+  const top = Math.max(2e10, ...seen.filter((x) => !x.at.on).map((x) => Math.hypot(x.at.x, x.at.y)), ...globes.filter((g) => g.x != null).concat(stations).map((g) => Math.hypot(g.x, g.y)));
   // Near the star there is more room than the numbers would give it.
   const R = (r) => 14.8 * Math.sqrt(r / top), xz = (q) => { if (q.on) { const g = put.find((o) => o.name === q.on); return g ? [g.x, g.z] : [6, 0]; } const r = Math.hypot(q.x, q.y), k = Math.max(R(r), 1.9), a = Math.atan2(q.y, q.x); return [k * Math.cos(a), -k * Math.sin(a)]; };
   const cam = view(hole), put = [], planets = globes.filter((g) => !g.of);
-  planets.forEach((g, i) => { const k = 4.6 + i * 9.8 / Math.max(1, planets.length - 1), a = TURN[i % 6] * Math.PI / 180, [x, z] = g.x == null ? [k * Math.cos(a), -k * Math.sin(a)] : xz(g); if (!put.some((o) => Math.hypot(o.x - x, o.z - z) < .5)) put.push({ name: g.name, x, z, y: .55, r: .55, c: rgb(HUES[g.name] ?? MORE[put.length % MORE.length]) }); });
+  planets.forEach((g, i) => { const k = 4.6 + i * 9.8 / Math.max(1, planets.length - 1), a = TURN[i % 6] * Math.PI / 180, [x, z] = g.x == null ? [k * Math.cos(a), -k * Math.sin(a)] : xz(g); if (!put.some((o) => Math.hypot(o.x - x, o.z - z) < .5)) put.push({ name: g.name, label: g.also === "Levski" ? g.also : g.name, x, z, y: .55, r: .55, c: rgb(HUES[g.name] ?? MORE[put.length % MORE.length]) }); });
   // Pilots who are close together would sit on each other: they stand around the spot instead, the caller nearest to it.
   const spots = [];
   for (const d of [...seen].sort((a, b) => (b.p === from) - (a.p === from) || (a.d.m ?? 1e99) - (b.d.m ?? 1e99))) {
@@ -66,7 +73,7 @@ export function deck(el, { v, c, system, state, distance, hole, box, rem, zoom }
     for (let i = 0; i < 160 && !ok(x, z); i++) { const a = a0 + (i % 2 ? 1 : -1) * Math.ceil((i % 14) / 2) * .45, k = 1.5 + Math.floor(i / 14) * .8; x = x0 + k * Math.cos(a); z = z0 + k * Math.sin(a); }
     spots.push({ ...d, x, z, h: d.p === from ? 1 : 1.7 });
   }
-  const canvas = el.querySelector("canvas"), belt = system === "Stanton" ? R(2.03e10) : 0;
+  const canvas = el.querySelector("canvas"), belt = BELT[system] ? R(BELT[system]) : 0;
   canvas.hidden = !draw(canvas, cam, box[0], box[1], zoom, put, belt, STARS[system] ?? STAR);
   // The light over the table and the star's glow only move when effects are on (command.css).
   { const [x, y] = cam.at(0, .5, 0), w = cam.f * 18 / cam.D; el.querySelector(".fx").style.cssText = `--x:${f1(x)}px;--y:${f1(y)}px;--w:${f1(w)}px;--s:${cam.S.toFixed(3)};--sun:rgb(${(STARS[system] ?? STAR).sun.map((n, i) => Math.min(255, n * [255, 190, 110][i] | 0))})`; }
@@ -78,6 +85,9 @@ export function deck(el, { v, c, system, state, distance, hole, box, rem, zoom }
   for (const d of spots) { [d.sx, d.sy, d.k] = cam.at(d.x, d.h, d.z); [d.bx, d.by] = cam.at(d.x, 0, d.z); at.keep(d.sx, d.sy, .55 * rem); }
   for (const g of put) { [g.sx, g.sy, g.k] = cam.at(g.x, g.y, g.z); at.keep(g.sx, g.sy, g.k * g.r); }
   { const [x, y, k] = cam.at(0, .5, 0); at.keep(x, y, k); }
+  // Stations in space lie on the table: a small hull with two arms and a light, our own sign.
+  const docks = stations.map((g) => { const [x, z] = xz(g), [sx, sy, k] = cam.at(x, 0, z), q = Math.max(.3 * rem, Math.min(.62 * rem, k * .24)); at.keep(sx, sy, q); return { name: g.name, sx, sy, q }; });
+  for (const { sx: x, sy: y, q } of docks) s += `<path class="dock" d="M${f1(x - q)} ${f1(y)}H${f1(x - q * .5)}M${f1(x + q * .5)} ${f1(y)}H${f1(x + q)}M${f1(x - q)} ${f1(y - q * .4)}V${f1(y + q * .4)}M${f1(x + q)} ${f1(y - q * .4)}V${f1(y + q * .4)}M${f1(x)} ${f1(y - q * .7)}L${f1(x + q * .5)} ${f1(y)}L${f1(x)} ${f1(y + q * .7)}L${f1(x - q * .5)} ${f1(y)}Z"/>`;
   // The call: rings on the table and a light over it.
   if (call) {
     for (const [r, a] of [[.5, .95], [.9, .7], [1.35, .42], [1.9, .22]]) s += `<path d="${ring(call.x, call.z, r)}" fill="none" stroke="#ffb040" stroke-width="2" opacity="${a}" class="fx-ring"/>`;
@@ -98,8 +108,16 @@ export function deck(el, { v, c, system, state, distance, hole, box, rem, zoom }
     o += `<button type="button" class="k-tag${l ? "" : " bare"}" data-pilot="${esc(d.p.id)}" aria-label="${esc(`${d.p.name}: ${d.s[1]}, ${d.d.t}`)}" style="left:${f1(b.x)}px;top:${f1(b.y)}px;width:${f1(b.w)}px;--c:${COLOR(d.s[0])};text-align:${b.right ? "left" : "right"}">${l ? `<b>${esc(d.p.name)}${markOf(d.p)}</b>${b.t ? `<span>${esc(b.t)}</span>` : ""}` : ""}</button>`;
   }
   for (const g of put) {
-    const w = g.name.length * .5 * rem, y = g.sy + g.k * g.r + .3 * rem;
-    if (g.k > 7) o += `<span class="pl" style="left:${f1(g.sx - w / 2)}px;top:${f1(y)}px;width:${f1(w)}px">${esc(g.name)}</span>`;
+    const w = g.label.length * .5 * rem, y = g.sy + g.k * g.r + .3 * rem;
+    if (g.k > 7) { o += `<span class="pl" style="left:${f1(g.sx - w / 2)}px;top:${f1(y)}px;width:${f1(w)}px">${esc(g.label)}</span>`; if (docks.length) at.block(g.sx - w / 2, y, w, 1.2 * rem); }
+  }
+  // The stations' names come after everybody else's: in full where there is room, else the part that tells them apart.
+  for (const g of docks) {
+    const side = g.sx < hole[0] + hole[2] / 2 ? -1 : 1;
+    for (const n of new Set([g.name, g.name.replace(/^(People's Service|QV Breaker Station|Transit Point) /, "")])) {
+      const l = at.put(g.sx, g.sy, n, "", side, .8, CLOSE);
+      if (l) { o += `<span class="dock-n" style="left:${f1(l.x)}px;top:${f1(l.y)}px;width:${f1(l.w)}px;text-align:${l.right ? "left" : "right"}">${esc(n)}</span>`; break; }
+    }
   }
   const guess = planets.some((g) => g.x == null);
   if (!planets.length || !seen.length || guess) o += `<p class="deck-note" style="left:${f1(hole[0])}px;width:${f1(hole[2])}px;bottom:${f1(box[1] - hole[1] - hole[3] + .5 * rem)}px">${esc([seen.length ? "" : v.pilots.some((p) => p.share?.pos) ? `Nobody shares a position in ${system} now.` : "Nobody shares a position now, so nobody is on the map.", guess ? `${system}'s planets are in the right order, but their places are only a sketch.` : planets.length ? "" : `The planets of ${system} aren't known here.`].filter(Boolean).join(" "))}</p>`;
