@@ -9,6 +9,7 @@ const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.cr
 const list = (l) => l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} and ${l.at(-1)}`;
 
 export const SQUAD_BODY = `<div class="ds">
+  <ul class="ds-knock" id="ds-knock" role="status" hidden></ul>
   <div class="ds-call" id="ds-call" hidden><b id="ds-head"></b><p id="ds-sub"></p><div class="ds-acts" id="ds-acts"></div></div>
   <div class="ds-who"><p class="sub" id="d-squad-role">Not in a squad session.</p><ul class="d-squad" id="d-squad"></ul></div>
   <div class="ds-quick"><div class="ds-sets" id="ds-sets" role="group" aria-label="Quick calls"></div><div class="ds-tiles" id="ds-tiles"></div></div>
@@ -76,6 +77,14 @@ export function mountSquad(es) {
       ...(c.mine ? [b("I no longer need support", "", "", () => run(() => api("radio/hail", { do: "over" })))] : [])]);
   }
 
+  /** The host lets people in from here too. */
+  function knockPart() {
+    const waiting = squad.door?.waiting ?? [];
+    $("ds-knock").hidden = !waiting.length;
+    part("ds-knock", waiting.map((w) => [w.id, w.handle]), () => waiting.map((w) => make("li", {}, make("span", { textContent: `${w.handle} wants to join your squad` }),
+      ...[["Let in", true], ["No", false]].map(([textContent, yes]) => { const b = make("button", { type: "button", textContent }); b.onclick = () => run(() => api("squad/admit", { id: w.id, yes })); return b; }))));
+  }
+
   function whoPart(m) {
     const role = $("d-squad-role");
     setText(role, squad.role === "none" ? "Not in a squad session." : squad.role === "host" ? `Hosting, code ${squad.code}` : `Member of ${squad.name || "a squad"}`);
@@ -104,6 +113,7 @@ export function mountSquad(es) {
 
   function draw() {
     const m = model(), s = v.settings, app = s.out === "app" || s.out === "both";
+    knockPart();
     callPart(m);
     whoPart(m);
     quickPart();
@@ -124,5 +134,5 @@ export function mountSquad(es) {
   };
   for (const k of ["radio", "command", "hail"]) es.addEventListener(k, later);
   load();
-  return { load, busy: () => !!squad && squad.role !== "none", summary: () => [$("ds-call").hidden ? $("d-squad-role").textContent : $("ds-head").textContent] };
+  return { load, busy: () => !!squad && squad.role !== "none", summary: () => [!$("ds-knock").hidden ? "Somebody wants to join" : $("ds-call").hidden ? $("d-squad-role").textContent : $("ds-head").textContent] };
 }

@@ -191,7 +191,7 @@ impl HostInner {
     fn add(&mut self, handle: &str, is_host: bool) -> Result<(String, String), String> {
         let handle = clip(handle, 40);
         if handle.is_empty() {
-            return Err("Enter your handle first.".into());
+            return Err("Type your name first.".into());
         }
         if self.members.len() >= MAX_MEMBERS {
             return Err("The session is full.".into());
@@ -301,7 +301,7 @@ async fn h_join(State(s): State<Shared>, ConnectInfo(who): ConnectInfo<Peer>, bo
     let mut h = s.lock().unwrap();
     let (handle, code) = (clip(&body.handle, 40), h.code.clone());
     if handle.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "Enter your handle first.");
+        return err(StatusCode::BAD_REQUEST, "Type your name first.");
     }
     match h.door.enter(&who, &body.code, &code, &handle, Instant::now()) {
         Entry::In => {}

@@ -17,7 +17,7 @@ async function api(path, body) {
 }
 
 function preview() {
-  const name = $("name").value.trim() || "Your handle";
+  const name = myName();
   $("pv-user").textContent = $("org").value.trim() || "Org status";
   $("pv-title").textContent = `${name} · ${activity || "…"}`;
   $("pv-note").textContent = $("note").value.trim();
@@ -116,25 +116,49 @@ function renderNets(nets = [], relay = "") {
 
 function renderDoor(d) {
   $("host-door").hidden = !d;
+  renderKnocks(d?.waiting ?? []);
   if (!d) return;
   $("door-ask").checked = d.ask;
   $("door-lock").checked = d.locked;
   $("door-note").textContent = d.guessers ? `Blocked for 10 minutes after wrong codes: ${d.guessers} address${d.guessers > 1 ? "es" : ""}.` : "";
-  const key = d.waiting.map((w) => w.id).join();
+}
+
+/** Who wants to join, above every tab of the Squad page. */
+function renderKnocks(waiting) {
+  const key = waiting.map((w) => w.id).join();
   if ($("knocks").dataset.key === key) return;
   $("knocks").dataset.key = key;
-  $("knocks").replaceChildren(...d.waiting.map((w) => {
+  $("knocks").replaceChildren(...waiting.map((w) => {
     const li = document.createElement("li");
     li.innerHTML = `<div class="m-name"></div><div class="m-side"></div><div class="m-act"></div>`;
     li.querySelector(".m-name").textContent = w.handle;
     li.querySelector(".m-act").textContent = `wants to join, from ${w.from}`;
     for (const [text, yes] of [["Let in", true], ["No", false]]) {
-      const b = Object.assign(document.createElement("button"), { type: "button", className: "btn small", textContent: text });
+      const b = Object.assign(document.createElement("button"), { type: "button", className: `btn small${yes ? " primary" : ""}`, textContent: text });
       b.onclick = () => squadCall("admit", { id: w.id, yes }).catch(() => {});
       li.querySelector(".m-side").append(b);
     }
     return li;
   }));
+}
+
+/** The name others see: what the player typed, or else their callsign, or else a made-up one. Joining never waits for it. */
+let callsign = "";
+const myName = () => $("name").value.trim() || callsign || (prefs.guest ??= `Pilot ${100 + Math.floor(Math.random() * 900)}`);
+const keep = () => localStorage.setItem(PREFS, JSON.stringify({ name: prefs.name, guest: prefs.guest, org: $("org").value }));
+function setName(name) {
+  for (const id of ["sq-me", "name"]) { if ($(id).value !== name) $(id).value = name; $(id).placeholder = name.trim() ? "" : myName(); }
+  prefs.name = name.trim();
+  keep();
+  preview();
+}
+async function readCallsign() { try { callsign = (await api("/api/radio")).settings.callsign.trim(); setName(prefs.name ?? ""); } catch { /* server restarting */ } }
+/** The name for a session. Without a callsign it becomes that too, so that the squad and the radio call the player the same. */
+async function sessionName() {
+  await readCallsign();
+  const name = myName();
+  if (!callsign) await api("/api/radio").then(({ settings }) => api("/api/radio/save", { settings: { ...settings, callsign: name } })).then(readCallsign).catch(() => {});
+  return name;
 }
 
 let joining = false;
@@ -143,16 +167,16 @@ async function join(body) {
   joining = true;
   $("join-go").disabled = true;
   try {
-    for (let i = 0; joining && i < 90; i++) {
+    for (let i = 0; joining && i < 300; i++) {
       try { return renderSquad(await api("/api/squad/join", body)); }
       catch (err) {
-        $("squad-msg").textContent = err.status === 425 ? "Waiting for the host to let you in…" : err.message;
+        $("join-msg").textContent = err.status === 425 ? "Waiting for the host to let you in…" : err.message;
         if (err.status !== 425) return;
       }
       $("join-stop").hidden = false;
       await new Promise((r) => setTimeout(r, 2000));
     }
-    $("squad-msg").textContent = joining ? "The host didn't answer. Try again later." : "";
+    $("join-msg").textContent = joining ? "The host didn't answer. Try again later." : "";
   } finally {
     joining = false;
     $("join-go").disabled = false;
@@ -170,7 +194,7 @@ function renderSquad(v) {
   if (!on) renderNets(v.networks, v.relay);
   renderInvite(v);
   renderDoor(v.role === "host" ? v.door : null);
-  if (on && joining === false && $("squad-msg").textContent.startsWith("Waiting for the host")) $("squad-msg").textContent = "";
+  if (on && !joining) $("join-msg").textContent = "";
   $("squad-role").textContent = v.role === "host" ? "Hosting" : v.role === "member" ? "Joined" : "Not connected";
   $("squad-role").className = `chip ${on ? "safe" : ""}`;
   $("squad-chip").textContent = on ? "" : "not in a session";
@@ -219,9 +243,10 @@ function renderSquad(v) {
 }
 
 async function squadCall(action, body = {}) {
-  $("squad-msg").textContent = "";
+  const msg = $(squad.role === "none" ? "host-msg" : "squad-msg");
+  $("host-msg").textContent = $("squad-msg").textContent = "";
   try { renderSquad(await api(`/api/squad/${action}`, body)); }
-  catch (err) { $("squad-msg").textContent = err.message; throw err; }
+  catch (err) { msg.textContent = err.message; throw err; }
 }
 
 async function main() {
@@ -229,19 +254,17 @@ async function main() {
   setHookState(cfg.configured);
   renderSquad(await api("/api/squad"));
   setInterval(async () => { try { renderSquad(await api("/api/squad")); } catch { /* server restarting */ } }, 3000);
-  $("host-form").addEventListener("submit", (e) => {
+  $("host-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!$("name").value.trim()) { $("squad-msg").textContent = "Enter your handle in the status form first."; return; }
     const listen = [...$("nets").querySelectorAll("input:checked")].map((c) => c.value);
     localStorage.setItem(NETS, JSON.stringify(listen));
     if (!$("via-relay").disabled) localStorage.setItem(VIA, $("via-relay").checked ? "yes" : "no");
-    squadCall("host", { name: $("squad-name").value, handle: $("name").value, listen, relay: $("via-relay").checked }).catch(() => {});
+    squadCall("host", { name: $("squad-name").value, handle: await sessionName(), listen, relay: $("via-relay").checked }).catch(() => {});
   });
-  $("join-form").addEventListener("submit", (e) => {
+  $("join-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    if (!$("name").value.trim()) { $("squad-msg").textContent = "Enter your handle in the status form first."; return; }
-    $("squad-msg").textContent = "";
-    join({ address: $("join-address").value, code: $("join-code").value, handle: $("name").value });
+    $("join-msg").textContent = "Joining…";
+    join({ address: $("join-address").value, code: $("join-code").value, handle: await sessionName() });
   });
   $("join-address").addEventListener("input", (e) => { $("join-code-row").hidden = e.target.value.includes("#vl1."); });
   const setRelay = async (body, done, at = "relay") => {
@@ -292,8 +315,10 @@ async function main() {
     o.textContent = l || "Nobody";
     $("looking").appendChild(o);
   }
-  $("name").value = prefs.name ?? "";
   $("org").value = prefs.org ?? "";
+  setName(prefs.name ?? "");
+  readCallsign();
+  for (const id of ["sq-me", "name"]) $(id).addEventListener("input", (e) => setName(e.target.value));
   for (const id of ["name", "org", "note", "looking", "condition", "meet"]) $(id).addEventListener("input", preview);
   preview();
   renderHistory();
@@ -301,8 +326,8 @@ async function main() {
   $("status-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (!activity) { $("post-msg").textContent = "Pick what you're doing first."; return; }
-    const body = { name: $("name").value, org: $("org").value, activity, note: $("note").value, lookingFor: $("looking").value, condition: $("condition").value, meetAt: $("meet").value };
-    localStorage.setItem(PREFS, JSON.stringify({ name: body.name, org: body.org }));
+    const body = { name: myName(), org: $("org").value, activity, note: $("note").value, lookingFor: $("looking").value, condition: $("condition").value, meetAt: $("meet").value };
+    keep();
     const toSquad = $("to-squad").checked && squad.role !== "none";
     const toDiscord = $("to-discord").checked && hookConfigured;
     if (!toSquad && !toDiscord) { $("post-msg").textContent = "Choose where to share it: join or host a session, or add a Discord webhook."; return; }

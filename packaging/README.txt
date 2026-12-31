@@ -8,6 +8,13 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.249
+  Joining a squad needs nothing but the invite link: paste it under Squad, Squad and setup, "Join a friend" and press Join.
+  Your name in the squad is your callsign, or a ready one such as "Pilot 482", and you can type another next to it. Before,
+  joining stopped with "Enter your handle in the status form first". Hosting needs no name either.
+  Hosts see who wants to join, with "Let in", at the top of every Squad tab and in the Dashboard's Squad panel. Your friend
+  now waits up to ten minutes for it instead of three.
+
 New in 0.4.248
   Squad, Talk: type something in the box under the table and press Enter or "Say it". Your character says it in your chosen
   voice, to whoever hears your calls. With "I need support" they say it together with your call for help. Command answers

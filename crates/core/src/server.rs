@@ -2066,7 +2066,10 @@ async fn squad_action(State(app): State<St>, Path(action): Path<String>, headers
                 };
                 let h = SquadHost::start(&b.name, &b.handle, &on, b.port.unwrap_or(SQUAD_PORT), b.ask != Some(false), b.relay.then_some((cfg.relay_url.as_str(), cfg.relay_key.as_str()))).await?;
                 let hub = app.hub.clone();
-                h.on_knock(Arc::new(move |who| hub.say(&format!("{who} wants to join your squad."), "voice")));
+                h.on_knock(Arc::new(move |who| {
+                    hub.say(&format!("{who} wants to join your squad. Press Let in on the Squad page."), "voice");
+                    hub.send("radio", &json!({})); // the Dashboard's Squad panel shows them at once
+                }));
                 println!("[squad] hosting{}{}", if h.port > 0 { format!(" on port {}", h.port) } else { String::new() }, if b.relay { " through the relay" } else { "" });
                 h.on_radio(radio::from_squad(&app));
                 h.on_talk(radio::talk_from_squad(&app));
