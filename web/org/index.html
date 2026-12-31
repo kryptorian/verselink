@@ -20,7 +20,7 @@
   </header>
   <main class="sq radio">
     <div class="sq-bar">
-      <nav class="sq-tabs" aria-label="Squad pages"><a href="#talk">Talk</a><a href="#calls">Calls and keys</a><a href="#kills">Kills</a><a href="#me">My character</a><a href="#setup">Squad and setup</a></nav>
+      <nav class="sq-tabs" aria-label="Squad pages"><a href="#talk">Talk</a><a href="#calls">Calls and keys</a><a href="#kills">Kills</a><a href="#landing">Landing</a><a href="#me">My character</a><a href="#setup">Squad and setup</a></nav>
       <span id="sq-name"></span>
       <a id="sq-command" class="sq-link" href="/command/">Command screen</a>
     </div>
@@ -30,6 +30,10 @@
         <div id="tk-sets" class="sq-sets" role="group" aria-label="Kind of call"></div>
         <div id="tk-tiles" class="tk-tiles"></div>
         <p id="tk-hint" class="sq-soft"></p>
+        <div class="tk-kills tk-land" id="tk-land" hidden>
+          <div class="sq-head"><h2 id="tk-la-at"></h2><a href="#landing">Landing</a></div>
+          <div class="tk-count"><button type="button" class="tk-b" id="tk-la-now">Request landing</button><span id="tk-la-key"></span></div>
+        </div>
         <div class="tk-kills">
           <div class="sq-head"><h2>Your kills</h2><a href="#kills">Words and key</a></div>
           <div class="tk-count"><b id="tk-ki-here">0</b><span id="tk-ki-of"></span><button type="button" class="tk-b small" id="tk-ki-undo" title="The last one wasn't a kill" aria-label="One kill less">− 1</button><button type="button" class="tk-b small" id="tk-ki-add" aria-label="One kill more">+ 1</button></div>
@@ -117,6 +121,39 @@
           <p class="sub">Your squad hears the call, and the kill is counted with the same press.</p>
           <div id="ki-calls" class="ki-calls"></div></div>
         <p class="note">Say it and press it within a few seconds, and it counts once.</p>
+      </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="sq-tab" id="tab-landing" aria-label="Landing" hidden>
+      <div class="sq-cols">
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>Where you are</h2></div>
+        <p class="la-at" id="la-at" aria-live="polite"></p>
+        <p class="sub" id="la-who"></p>
+        <label class="check"><input type="checkbox" id="la-auto"> Switch to the station when I arrive</label>
+        <p class="note">Its control then greets you and answers you, until you leave. After that your own station is back. In a squad it only handles your landing.</p>
+        <p class="note">The place comes from the game and stays on this PC. Your squad doesn't get it.</p>
+      </section>
+        </div>
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>Request landing</h2></div>
+        <div class="row"><button type="button" class="btn" id="la-now">Request landing</button></div>
+        <p class="sub" id="la-no" role="status"></p>
+        <p class="note">Sends one request to the game. On your landing gear it asks for takeoff instead. VerseLink never sends it by itself when you arrive.</p>
+        <p class="note">The game doesn't tell apps whether you got a place. Look at its own message and markers.</p>
+      </section>
+        </div>
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>On a key</h2></div>
+        <div class="row"><button type="button" id="la-key" class="btn small ra-key">Set key</button><button type="button" id="la-game" class="btn small">Use the game's Alt+N</button></div>
+        <p class="note" id="la-how"></p>
+        <label class="check"><input type="checkbox" id="la-bound"> The game has this key for it too</label>
+        <p class="note">Tick this if you set the same key for “Request landing” in the game's keybindings. Then the request isn't sent twice.</p>
       </section>
         </div>
       </div>

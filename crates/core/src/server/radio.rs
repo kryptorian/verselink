@@ -1,4 +1,4 @@
-//! Radio calls (radio.rs) on the page, by hotkey, and from squadmates. Nothing here reads the game.
+//! Radio calls (radio.rs) on the page, by hotkey, and from squadmates. Only landing.rs reads the game, for this player alone.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -10,6 +10,7 @@ pub(super) mod command;
 pub(super) mod faces;
 pub(super) mod hails;
 pub(super) mod inapp;
+pub(super) mod landing;
 mod listening;
 pub(super) mod news;
 mod pasted;
@@ -92,6 +93,8 @@ pub(super) struct Radio {
     only: AtomicBool,
     /// A squad session is open (in_squad).
     in_squad: AtomicBool,
+    /// The station the player is at.
+    place: landing::Place,
     /// The talk button on the page is held down.
     mouth: AtomicBool,
     testrun: testrun::Test,
@@ -149,6 +152,7 @@ impl Radio {
             asked: Default::default(),
             only: Default::default(),
             in_squad: Default::default(),
+            place: Default::default(),
             mouth: Default::default(),
             testrun: Default::default(),
             private: Default::default(),
@@ -202,7 +206,7 @@ impl Radio {
 
 fn save(app: &App, s: Settings) -> Result<(), String> {
     let s = s.cleaned()?;
-    let keys: Vec<(&str, &str)> = s.calls.iter().map(|c| (c.name.as_str(), c.key.as_str())).chain([("Your own voice", s.talk_key.as_str()), ("In ship / on foot", s.places.key.as_str()), ("On my way", s.hails.coming.as_str()), ("Hold on", s.hails.hold.as_str()), ("Can't come", s.hails.no.as_str()), ("Direct call", s.hails.direct.as_str()), ("Count a kill", s.kill_key.as_str())]).filter(|k| !k.1.is_empty()).collect();
+    let keys: Vec<(&str, &str)> = s.calls.iter().map(|c| (c.name.as_str(), c.key.as_str())).chain([("Your own voice", s.talk_key.as_str()), ("In ship / on foot", s.places.key.as_str()), ("On my way", s.hails.coming.as_str()), ("Hold on", s.hails.hold.as_str()), ("Can't come", s.hails.no.as_str()), ("Direct call", s.hails.direct.as_str()), ("Count a kill", s.kill_key.as_str()), ("Landing request", s.landing.key.as_str())]).filter(|k| !k.1.is_empty()).collect();
     for (i, (_, key)) in keys.iter().enumerate() {
         if !marks::usable(key) {
             return Err(format!("{key} would get in the way of typing or flying. Use an F key, a number pad key, or one with Ctrl, Alt or Shift."));
@@ -246,7 +250,7 @@ pub(super) fn speaks(app: &App) -> bool {
 /// The squad's own use of a key, for the pages where other keys are set.
 pub(super) fn uses(app: &App, key: &str) -> Option<String> {
     let s = app.radio.settings();
-    let own = [("your own voice", s.talk_key.as_str()), ("in ship or on foot", &s.places.key), ("“On my way”", &s.hails.coming), ("“Hold on”", &s.hails.hold), ("“Can't come”", &s.hails.no), ("direct calls", &s.hails.direct), ("counting a kill", &s.kill_key)];
+    let own = [("your own voice", s.talk_key.as_str()), ("in ship or on foot", &s.places.key), ("“On my way”", &s.hails.coming), ("“Hold on”", &s.hails.hold), ("“Can't come”", &s.hails.no), ("direct calls", &s.hails.direct), ("counting a kill", &s.kill_key), ("the landing request", &s.landing.key)];
     own.into_iter().map(|(n, k)| (n.to_owned(), k)).chain(s.calls.iter().map(|c| (format!("the squad call “{}”", c.name), c.key.as_str()))).filter(|(_, k)| !k.is_empty() && marks::clash(k, key)).map(|x| x.0).collect::<Vec<_>>().into_iter().next()
 }
 
@@ -631,7 +635,7 @@ async fn station_to_player(app: &St, text: &str) -> Result<(), String> {
         return station_says(app, text, "answer").await;
     }
     let s = app.radio.settings();
-    let c = Sent { callsign: s.station.name.clone(), text: crate::radio::tidy(text, 400), voice: s.station.voice.clone(), speed: 1.0, effect: s.effect, fx: s.places.station(), ..Default::default() };
+    let c = Sent { callsign: landing::own_station(app).name.clone(), text: crate::radio::tidy(text, 400), voice: s.station.voice.clone(), speed: 1.0, effect: s.effect, fx: s.places.station(), ..Default::default() };
     let (sound, rate) = sound_of(app, &c).await?;
     play_here(app, &sound, rate, Duration::ZERO);
     asked::spoke(app);
@@ -693,7 +697,9 @@ pub(super) async fn press(app: &St, id: u32) -> Result<String, String> {
             face(app, &out, false, &sound, rate, Duration::ZERO, false);
             note(app, &out.callsign, &text, "me");
             changed(app);
-            if let Some(r) = answer(app, &s, &call, &s.callsign, hail.is_some()) {
+            // Only the player hears it, so at a station its control may answer.
+            let here = Settings { station: landing::own_station(app), ..s.clone() };
+            if let Some(r) = answer(app, &here, &call, &s.callsign, hail.is_some()) {
                 let (sound, rate) = sound_of(app, &r).await?;
                 heard_here += BREATH + seconds(&sound, rate);
                 play_here(app, &sound, rate, BREATH);
@@ -936,6 +942,8 @@ pub enum RadioKey {
     Direct,
     /// The player got a kill.
     Kill,
+    /// The player asks to land, or to take off.
+    Landing,
 }
 
 impl Running {
@@ -961,6 +969,9 @@ impl Running {
         if !s.kill_key.is_empty() && hit(&s.kill_key) {
             return Some(RadioKey::Kill);
         }
+        if !s.landing.key.is_empty() && hit(&s.landing.key) {
+            return Some(RadioKey::Landing);
+        }
         (!s.places.key.is_empty() && hit(&s.places.key)).then_some(RadioKey::Place)
     }
 
@@ -979,6 +990,13 @@ impl Running {
     /// The talk button on the Squad page is still held.
     pub fn radio_mouth(&self) -> bool {
         self.app.radio.mouth.load(Ordering::SeqCst)
+    }
+
+    /// The player's key for the landing request: one press, one request.
+    pub async fn radio_landing(&self) {
+        if let Err(e) = landing::request(&self.app, true).await {
+            self.app.hub.squad(&e);
+        }
     }
 
     /// The player's key for direct calls.
@@ -1107,7 +1125,7 @@ async fn view(app: &St) -> Value {
         "settings": s, "only": app.radio.only.load(Ordering::SeqCst), "toAll": s.station.to_all(), "examples": examples, "answers": answers, "ears": *app.radio.ears.lock().unwrap(), "hearing": listening::hearing(app), "chat": pasted::view(app), "earsNeed": listening::missing(app), "recogniser": app.listen.active().map(|m| m.id), "mic": *app.radio.mic.lock().unwrap(), "talking": *app.radio.talking.lock().unwrap(), "kinds": kinds, "characters": characters,
         "voices": crate::voice::VOICES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
         "voiceReady": voices(app), "engine": *app.radio.engine.lock().unwrap(), "ai": roleplay::ai_ready(app), "writing": app.radio.writing.load(Ordering::SeqCst),
-        "hails": hails::view(app), "canHail": hails::can(app).await, "inApp": inapp::view(app).await, "mates": faces::mates(app), "bot": bot, "hasKey": has_key, "keeps": crate::secret::available(),
+        "hails": hails::view(app), "canHail": hails::can(app).await, "inApp": inapp::view(app).await, "mates": faces::mates(app), "place": landing::view(app), "bot": bot, "hasKey": has_key, "keeps": crate::secret::available(),
         "squad": squad, "seen": *app.radio.seen.lock().unwrap(), "keys": ptt == "keyboard watcher",
         "desktop": app.window.lock().unwrap()["desktop"] == true,
     })
@@ -1310,6 +1328,7 @@ pub(super) async fn act(State(app): State<St>, Path(action): Path<String>, heade
                 let text = press(&app, b.id).await?;
                 return Ok(json!({ "said": text }));
             }
+            "landing" => return landing::request(&app, false).await,
             // Shows what the bot hears people say, once it has told them.
             "words" => listening::show_words(&app, b.on),
             // Off the ignore list, because that person asked for it.
@@ -1997,6 +2016,46 @@ mod tests {
         assert!(!in_squad(&r.app));
         assert_eq!(send(format!("{base}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await.0, 200);
         assert!(in_squad(&r.app));
+        r.stop().await;
+    }
+
+    #[tokio::test]
+    async fn one_press_asks_the_station_to_land() {
+        let (r, base) = app("landing").await;
+        let said = || r.app.radio.seen.lock().unwrap().iter().map(|e| e["text"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>().join(" | ");
+        let mut s = get_settings(&base).await;
+        s["callsign"] = json!("Viper");
+        s["landing"] = json!({ "auto": true, "key": "F10", "bound": false });
+        assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        assert!(uses(&r.app, "F10").unwrap().contains("landing request"));
+        assert!(matches!(r.radio_extra_key(|k| k == "F10"), Some(RadioKey::Landing)));
+        // On foot there is nothing to land. The game's frames are ours from here.
+        r.app.source.stop();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let frame = |ship: bool, down: bool| {
+            let mut f = json!({ "actor": { "state": { "location": { "hierarchy": [{ "id": "a", "display_name": "Stanton" }, { "id": "b", "display_name": "Area18" }] } } } });
+            if ship {
+                f["vehicle"] = json!({ "state": { "flight": { "state": { "is_landed": down } } } });
+            }
+            f
+        };
+        r.app.hub.frame(&frame(false, false));
+        assert!(landing::request(&r.app, true).await.unwrap_err().contains("ship"));
+        tokio::time::timeout(Duration::from_secs(8), async { while landing::at(&r.app).as_deref() != Some("Area18") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("knows the place");
+        assert_eq!(asked::called(&r.app), "Area18 Control");
+        // The game has the key too: nothing is sent, and the station still answers, once.
+        let mut s = get_settings(&base).await;
+        s["landing"]["bound"] = json!(true);
+        assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        r.app.hub.frame(&frame(true, true));
+        let a = landing::request(&r.app, true).await.unwrap();
+        assert_eq!((&a["sent"], &a["leaving"]), (&json!(false), &json!(true)));
+        assert!(landing::request(&r.app, true).await.is_err(), "not twice");
+        tokio::time::timeout(Duration::from_secs(5), async { while !said().contains("Viper, Area18 Control.") { tokio::time::sleep(Duration::from_millis(50)).await } }).await.expect("answers");
+        assert!(said().contains("Area18 Control, Viper,"), "{}", said());
+        // In a squad the others would hear where the player is, so their own station stays.
+        assert_eq!(send(format!("{base}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await.0, 200);
+        assert_eq!(landing::own_station(&r.app).name, "Command");
         r.stop().await;
     }
 

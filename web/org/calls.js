@@ -9,6 +9,7 @@ const ABOUT = {
   no: "Answers the open call for support, or turns a direct call down.",
   direct: "Accepts a direct call. Without one it asks whoever comes to you, or whom you come to. In a call it hangs up.",
   kill: "Counts one kill for you. Nobody else hears it. To tell your squad too, use “Target down”.",
+  landing: "Asks for a place to land, or to leave. The station you are at answers, and only you hear it. See the Landing tab.",
   talk: "Hold it and talk with your real voice. Let go to send it. In a direct call the other one hears you live.",
   place: "Switches your radio sound between in ship and on foot. Only you know which it is, so VerseLink doesn't guess.",
 };
@@ -31,6 +32,7 @@ function rows(g) {
     else out.push({ id: `k:${k.id}`, name: k.name, key: "", c: colour({ kind: k.id }), has: false });
   }
   if (g === "fight") { const [name, at] = SPECIAL.kill, [o, k] = at(v.settings); out.push({ id: "kill", name, key: o[k], c: "say", has: true }); }
+  if (g === "flight") { const [name, at] = SPECIAL.landing, [o, k] = at(v.settings); out.push({ id: "landing", name, key: o[k], c: "say", has: true }); }
   if (g === "answers") for (const id of ["talk", "place"]) { const [name, at] = SPECIAL[id], [o, k] = at(v.settings); out.push({ id, name, key: o[k], c: "say", has: true }); }
   return out;
 }

@@ -302,6 +302,8 @@ pub struct Settings {
     pub talk_key: String,
     /// Counts a kill (kills.rs). Nobody else hears of it.
     pub kill_key: String,
+    /// The landing request (landing.rs).
+    pub landing: crate::landing::Landing,
     pub hails: Hails,
     /// The player's name in Discord where it isn't their callsign: so that the station knows whose voice it is.
     pub discord_name: String,
@@ -336,6 +338,7 @@ impl Default for Settings {
             places: Places::default(),
             talk_key: String::new(),
             kill_key: String::new(),
+            landing: Default::default(),
             hails: Hails::default(),
             discord_name: String::new(),
             look: Look::default(),

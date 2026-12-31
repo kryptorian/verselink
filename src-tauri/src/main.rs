@@ -714,6 +714,10 @@ fn watch_push_to_talk(app: &AppHandle, running: Arc<Running>, voice: Arc<Voice>)
                 tauri::async_runtime::spawn(async move { r.radio_direct().await });
             }
             Some(scdash_core::RadioKey::Kill) => r.radio_kill(),
+            Some(scdash_core::RadioKey::Landing) => {
+                let r = r.clone();
+                tauri::async_runtime::spawn(async move { r.radio_landing().await });
+            }
             Some(scdash_core::RadioKey::Place) => r.radio_switch_place(),
             Some(scdash_core::RadioKey::Talk(_)) => talk_on_radio(r.clone(), Some(p.vk)),
             None => {}

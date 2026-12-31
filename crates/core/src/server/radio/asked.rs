@@ -79,12 +79,12 @@ pub(super) async fn tell(app: &App) {
 
 /// What the station that answers this player is called.
 pub(super) fn called(app: &App) -> String {
-    Some(app.radio.hails.station.lock().unwrap().clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| app.radio.settings().station.name)
+    Some(app.radio.hails.station.lock().unwrap().clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| landing::own_station(app).name)
 }
 
 /// All that a station answers to: its name, and what people call any station.
 pub(super) fn names(app: &App) -> Vec<String> {
-    let own = [app.radio.settings().station.name, app.radio.hails.station.lock().unwrap().clone()];
+    let own = [app.radio.settings().station.name, landing::own_station(app).name, app.radio.hails.station.lock().unwrap().clone()];
     // The longer ones first, or "station" would be left over as the message.
     let long = own.iter().filter(|n| !n.is_empty()).flat_map(|n| [format!("{n} station"), format!("{n} control")]);
     long.chain(own.clone()).chain(["Station control", "Command", "Station"].map(String::from)).filter(|n| !n.is_empty()).collect()
@@ -195,7 +195,7 @@ async fn understand(app: &St, (id, name): (String, String), sound: Vec<f32>) -> 
 
 /// The host's station answers a squadmate, and everybody hears it. The same as in the voice channel.
 pub(super) async fn answer_to(app: &St, id: String, name: String, message: &str) -> Result<(), String> {
-    let station = app.radio.settings().station;
+    let station = landing::own_station(app);
     let me = &station.name;
     let few = message.split_whitespace().count() < 2;
     if few {

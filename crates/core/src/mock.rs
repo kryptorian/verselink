@@ -382,6 +382,8 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("v_toggle_all_doors", "spaceship_general"), ("v_toggle_all_doorlocks", "spaceship_general"), ("v_toggle_landing_system", "spaceship_general"),
     ("v_master_mode_set_scm", "spaceship_general"), ("v_master_mode_set_stealth", "spaceship_general"), ("v_operator_mode_cycle_forward", "spaceship_general"),
     ("v_flight_advanced_hud_toggle", "spaceship_general"), ("v_light_amplification_toggle", "spaceship_general"),
+    // Not in the documentation: whether the real game offers it is only known there (landing.rs).
+    ("v_atc_request", "spaceship_general"),
     ("v_lights", "lights_controller"), ("v_invoke_ping", "spaceship_radar"),
     ("v_power_toggle", "spaceship_power"), ("v_power_toggle_thrusters", "spaceship_power"), ("v_power_toggle_weapons", "spaceship_power"), ("v_power_toggle_shields", "spaceship_power"),
     ("v_ifcs_vector_decoupling_toggle", "spaceship_movement"), ("v_ifcs_throttle_swap_mode", "spaceship_movement"), ("v_ifcs_speed_limiter_toggle", "spaceship_movement"),

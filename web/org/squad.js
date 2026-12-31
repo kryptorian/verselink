@@ -5,8 +5,9 @@ import { setupRoleplay } from "./roleplay.js";
 import { setupKills } from "./kills.js";
 import { showTalk } from "./talk.js";
 import { showCalls } from "./calls.js";
+import { showLanding } from "./landing.js";
 
-const TABS = ["talk", "calls", "kills", "me", "setup"], shown = { talk: showTalk, calls: showCalls };
+const TABS = ["talk", "calls", "kills", "landing", "me", "setup"], shown = { talk: showTalk, calls: showCalls, landing: showLanding };
 /** Old addresses, and the parts inside of these. */
 const PARTS = { hails: "setup", inapp: "setup", station: "setup", bot: "setup", mic: "setup", picture: "me", effects: "me", engine: "me", roleplay: "me" };
 function go() {

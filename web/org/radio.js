@@ -1,5 +1,5 @@
 // The Squad page's radio: the player's calls and keys, their voice, how it travels, the station and the Discord bot.
-// Talk (talk.js) and the keyboard (calls.js) use what is exported here. Nothing on this page reads the game.
+// Talk (talk.js) and the keyboard (calls.js) use what is exported here. Only Landing (landing.js) reads the game, and only for this player.
 import { combo, pretty, cap } from "/keys.js";
 export { pretty, cap };
 import { ask } from "/dialog.js";
@@ -236,6 +236,7 @@ export const SPECIAL = {
   direct: ["Direct call", (s) => [s.hails, "direct"]],
   talk: ["Hold to talk", (s) => [s, "talkKey"]],
   kill: ["Count a kill", (s) => [s, "killKey"]],
+  landing: ["Landing request", (s) => [s.landing, "key"]],
   place: ["In ship or on foot", (s) => [s.places, "key"]],
 };
 /** A press of this call also counts a kill of the player's. As in radio.rs: "Target down" does unless they switched it off. */

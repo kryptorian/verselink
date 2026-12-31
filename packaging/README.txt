@@ -8,6 +8,13 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.239
+  Squad page, new tab "Landing": ask for landing or takeoff with a button or a key you choose. One press sends one request.
+  VerseLink never sends it by itself when you arrive. The station you are at answers you, and only you hear it.
+  Tick "Switch to the station when I arrive", and its control takes over from Command until you leave.
+  Using the game's own key (Alt+N, or one you set in the game)? Then the game sends the request, and VerseLink only answers.
+  Your squad never gets to know where you are. In a squad, Command stays the squad's voice.
+
 New in 0.4.238
   Your kill counter moved from the Copilot page to the Squad page: a tab of its own, Kills, and a small counter on Talk.
   Say it: "I got a kill", "got two kills" or one of your own words. It listens during a contract, and now in a squad session too.

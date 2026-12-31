@@ -173,3 +173,5 @@ html:not(#x) .sq :is(.card, .ra-card) { animation: none; opacity: 1; }
 .sq .ki-mic { margin: 0; font-size: 15px; color: var(--soft); } .sq .ki-nums b { font: 600 40px/1 var(--sans); color: #fff; } .sq .ki-nums small { font-size: 15px; color: var(--soft); }
 .sq .ki-words .chip { padding: 5px 12px; border: 1px solid #2b7da5; border-radius: 0; font-size: 15px; color: var(--ink); text-transform: none; letter-spacing: 0; clip-path: none; } .sq .ki-words .chip:hover { border-color: var(--no); }
 .ki-calls { display: flex; flex-direction: column; gap: 4px; } .ki-calls small { margin-left: auto; color: var(--soft); font-size: 14px; }
+
+.sq p#la-at { margin: 0; font: 600 34px/1.1 var(--sans); color: #fff; } .tk-land + .tk-kills { margin-top: 0; } .tk-land .tk-b { flex: 1; }

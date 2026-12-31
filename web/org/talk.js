@@ -47,7 +47,7 @@ function model() {
   const open = calls.filter((c) => !c.done), mine = open.find((c) => c.who === me), my = (c) => c.answers.findLast((a) => a.who === me)?.what;
   const c = open.find((c) => c.id === picked) ?? mine ?? open.find((c) => my(c) === "coming") ?? open.at(-1) ?? null;
   const line = inSquad ? room.line : null, pairs = inSquad ? room.pairs ?? [] : [];
-  return { inSquad, pilots, me, open, mine, c, my: c && my(c), line, pairs, station: (inSquad && room.station) || s.station.name, commands: inSquad && room.commands, name: (id) => pilots.find((p) => p.id === id)?.name ?? "Somebody" };
+  return { inSquad, pilots, me, open, mine, c, my: c && my(c), line, pairs, station: (inSquad && room.station) || v.place.speaks, commands: inSquad && room.commands, name: (id) => pilots.find((p) => p.id === id)?.name ?? "Somebody" };
 }
 
 // ---------------------------------------------------------------- the ring

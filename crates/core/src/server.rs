@@ -654,6 +654,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
     radio::faces::begin(&app);
     radio::hails::begin(&app);
     radio::news::begin(&app);
+    radio::landing::begin(&app);
     // Locations, opt-in: watch the clipboard for the game's /showlocation line. Only text that is
     // exactly that ("Coordinates: x:.. y:.. z:..") is used; anything else on the clipboard is
     // ignored and never kept, logged or sent. Nothing is done in the game.
