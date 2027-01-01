@@ -13,6 +13,8 @@ pub(super) struct Place {
     /// The request that counts: a newer one ends the talk about the last.
     talk: AtomicUsize,
     /// A landing was granted there: until when touching down is that landing.
+    /// What became of the last request, for the page.
+    last: std::sync::Mutex<Option<Value>>,
     granted: std::sync::Mutex<Option<(String, std::time::Instant)>>,
 }
 
@@ -41,7 +43,7 @@ pub(super) fn own_station(app: &App) -> crate::radio::Station {
 pub(super) fn view(app: &App) -> Value {
     let auto = app.radio.settings().landing.auto;
     let ask = wants(app);
-    json!({ "at": at(app), "control": at(app).filter(|_| auto).map(|p| landing::called(&p)), "ask": ask.map(|a| a.0), "stoodMs": ask.and_then(|a| a.1), "speaks": own_station(app).name })
+    json!({ "at": at(app), "control": at(app).filter(|_| auto).map(|p| landing::called(&p)), "ask": ask.map(|a| a.0), "stoodMs": ask.and_then(|a| a.1), "speaks": own_station(app).name, "last": *app.radio.place.last.lock().unwrap() })
 }
 
 /// Down, out or off the dock: what the player would ask for now.
@@ -133,10 +135,38 @@ async fn say(app: &St, station: bool, name: &str, text: &str) -> Duration {
     long
 }
 
-/// The player asks to land or to leave: with their key, or with a button on the page, where they can also say which.
-pub(super) async fn request(app: &St, key: bool, said: Option<Ask>) -> Result<Value, String> {
+/// Who asks: the game may have the same key, and somebody who spoke said the first line already.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum By {
+    Key,
+    Page,
+    Voice,
+}
+
+/// The player asks to land or to leave: with their key, with a button on the page, or in words to the station.
+/// It always ends in something they can see or hear.
+pub(super) async fn request(app: &St, by: By, said: Option<Ask>) -> Result<Value, String> {
+    let r = ask_for(app, by, said).await;
+    let last = match &r {
+        Ok(v) if v["ok"] == true => json!({ "text": v["said"], "good": true }),
+        // On foot the key is only the game's.
+        Ok(_) => return r,
+        Err(e) => json!({ "text": e, "good": false }),
+    };
+    let mut l = last;
+    l["atMs"] = json!(wall_ms());
+    *app.radio.place.last.lock().unwrap() = Some(l);
+    changed(app);
+    if let (Err(e), By::Voice) = (&r, by) {
+        let (s, me) = (app.radio.settings(), asked::called(app));
+        control(app, &me, &format!("{}, {me}. {e}", if s.callsign.is_empty() { "Pilot" } else { &s.callsign })).await;
+    }
+    r
+}
+
+async fn ask_for(app: &St, by: By, said: Option<Ask>) -> Result<Value, String> {
     let s = app.radio.settings();
-    let sends = !key || s.landing.sends();
+    let sends = by != By::Key || s.landing.sends();
     let ask = match wants(app) {
         Some(a) => said.unwrap_or(a.0),
         // The key is the game's too, and there it may do something else on foot.
@@ -147,28 +177,37 @@ pub(super) async fn request(app: &St, key: bool, said: Option<Ask>) -> Result<Va
         let mut a = app.radio.place.asked.lock().unwrap();
         let again = a.is_some_and(|(t, was)| was == ask && t.elapsed() < AGAIN);
         if a.is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(2)) {
-            return Err("One request at a time.".into());
+            // Heard twice, over the talk key and in the voice channel.
+            return if by == By::Voice { Ok(json!({ "ok": false })) } else { Err("One request at a time.".into()) };
         }
         *a = Some((std::time::Instant::now(), ask));
         again
     };
     let leaving = ask != Ask::Land;
     // One press, one request. Nothing else in VerseLink sends it.
+    let mut offered = true;
     if sends {
         let r = app.source.trigger(landing::ACTION).await;
         println!("[action] {} -> {}", landing::ACTION, r.status);
-        if let Some(e) = landing::refused(&r.status, &r.message) {
+        // The game doesn't take it from apps: the station talks all the same, and the player presses the game's own key.
+        offered = r.status != "unknown_action";
+        if let Some(e) = Some(()).filter(|_| offered).and_then(|_| landing::refused(&r.status, &r.message)) {
             return Err(e);
         }
     }
-    // Far from any station nobody answers.
-    let Some(place) = at(app) else { return Ok(json!({ "ok": true, "sent": sends, "ask": ask })) };
-    let lines = landing::talk(&place, &s.callsign, ask, again, app.radio.place.n.fetch_add(1, Ordering::SeqCst));
+    // The game doesn't always name the station. Then the player's own one answers.
+    let place = at(app);
+    let name = place.as_ref().map_or_else(|| asked::called(app), |p| landing::called(p));
+    let n = app.radio.place.n.fetch_add(1, Ordering::SeqCst);
+    let mut lines = if place.is_none() && !leaving { landing::nowhere(&name, &s.callsign, n) } else { landing::talk(&name, &s.callsign, ask, again, n) };
+    if by == By::Voice {
+        lines.remove(0);
+    }
     let (me, mine) = (app.clone(), app.radio.place.talk.fetch_add(1, Ordering::SeqCst) + 1);
     *app.radio.place.granted.lock().unwrap() = None;
     tokio::spawn(async move {
         let who = if s.callsign.is_empty() { "Pilot".to_owned() } else { s.callsign };
-        let mut landing = Some((place.clone(), std::time::Instant::now() + TOUCHDOWN)).filter(|_| !leaving);
+        let mut landing = place.map(|p| (p, std::time::Instant::now() + TOUCHDOWN)).filter(|_| !leaving);
         for l in lines {
             tokio::time::sleep(Duration::from_millis(l.pause_ms)).await;
             // A newer request took over.
@@ -179,9 +218,19 @@ pub(super) async fn request(app: &St, key: bool, said: Option<Ask>) -> Result<Va
             if l.pause_ms > 2_000 {
                 *me.radio.place.granted.lock().unwrap() = landing.take();
             }
-            let long = say(&me, l.station, if l.station { landing::called(&place) } else { who.clone() }.as_str(), &l.text).await;
+            let long = say(&me, l.station, if l.station { &name } else { &who }, &l.text).await;
             tokio::time::sleep(long).await;
         }
     });
-    Ok(json!({ "ok": true, "sent": sends, "ask": ask }))
+    let what = match ask {
+        Ask::Land => "Landing",
+        Ask::Takeoff => "Takeoff",
+        Ask::Undock => "Undocking",
+    };
+    let said = match () {
+        _ if !offered => format!("{what}: the station answers you, but the game doesn't take this request from apps. Press {} in the game too.", landing::GAME_KEY),
+        _ if sends => format!("{what} requested, and the game took it. Its own answer is on the game's screen."),
+        _ => format!("{what}: the station answers you. The request itself comes from the game's own key."),
+    };
+    Ok(json!({ "ok": true, "sent": sends && offered, "ask": ask, "said": said }))
 }

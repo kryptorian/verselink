@@ -37,6 +37,7 @@
         <div class="tk-kills tk-land" id="tk-land" hidden>
           <div class="sq-head"><h2 id="tk-la-at"></h2><a href="#landing">Landing</a></div>
           <div class="tk-count"><button type="button" class="tk-b" id="tk-la-now">Request landing</button><span id="tk-la-key"></span></div>
+          <p id="tk-la-last" class="sq-soft" hidden></p>
         </div>
         <div class="tk-kills">
           <div class="sq-head"><h2>Your kills</h2><a href="#kills">Words and key</a></div>
@@ -152,8 +153,10 @@
         <div class="card-head"><h2>Request landing</h2></div>
         <div class="row"><button type="button" class="btn" id="la-now">Request landing</button><button type="button" class="btn small" id="la-other" hidden></button></div>
         <p class="sub" id="la-why"></p>
+        <p class="sub" id="la-last" role="status" hidden></p>
         <p class="sub" id="la-no" role="status"></p>
         <p class="note">Sends one request to the game. The game has one key for landing, takeoff and undocking, and so has VerseLink. It sees which one you mean: on your landing gear, or up to 3 minutes after lifting off, you want to leave. The same when your ship hasn't moved since you got in. VerseLink never sends it by itself when you arrive.</p>
+        <p class="note">You can also say it while you hold your talk key: “<span class="st-call">Command</span>, request takeoff”, “request landing” or “request undocking”.</p>
         <p class="note">You ask, the station checks and gives you a landing position, and welcomes you when you are down. Only you hear it.</p>
         <p class="note">This talk is roleplay. The game doesn't tell apps whether it really has a place for you, so its own message counts. If it has none, ask again and the station checks again.</p>
       </section>

@@ -19,8 +19,9 @@ function draw() {
   $("la-other").hidden = !ship;
   $("la-why").textContent = !ship ? "" : p.ask === "undock" ? "Your ship hasn't moved since you got in, so it looks docked. You want to leave."
     : p.ask === "land" ? "You are flying, so you want to land." : p.stoodMs === null ? "You stand on your gear, so you want to leave." : "You stood on your gear less than 3 minutes ago, so you want to leave.";
-  $("la-now").disabled = $("tk-la-now").disabled = $("la-other").disabled = !ship || offered === false;
-  $("la-no").textContent = !ship ? "Sit down in your ship first." : offered === false ? "The game doesn't let apps send this request, so this button can't. Use the game's own key." : "";
+  $("la-no").textContent = !ship ? "Sit down in your ship first." : offered === false ? `The game doesn't take this request from apps. The station still answers you, and you press ${pretty(GAME)} in the game.` : "";
+  const was = p.last && Date.now() - p.last.atMs < 10 * 60000 ? p.last : null;
+  for (const id of ["la-last", "tk-la-last"]) { $(id).hidden = !was; $(id).textContent = was ? `${new Date(was.atMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} ${was.text}` : ""; $(id).classList.toggle("ra-warn", !!was && !was.good); }
   keyButton($("la-key"), "landing", l.key, "the landing request");
   $("la-bound").checked = l.bound || own;
   $("la-bound").disabled = own || !l.key;
@@ -29,15 +30,17 @@ function draw() {
       : l.bound ? "The game sends the request, and VerseLink only lets the station answer." : offered === false ? "The game doesn't let apps send this request. Set the same key in the game, and tick the box."
         : "VerseLink sends the request to the game: one press, one request.";
   $("la-how").classList.toggle("ra-warn", !!l.key && !own && !l.bound && offered === false);
-  $("tk-land").hidden = !p.at;
-  $("tk-la-at").textContent = p.at ?? "";
+  // Standing or docked somewhere that the game doesn't name, they still want to leave.
+  $("tk-land").hidden = !p.at && (!ship || p.ask === "land") && !was;
+  $("tk-la-at").textContent = p.at ?? "Your ship";
   $("tk-la-key").textContent = l.key ? pretty(l.key) : "";
 }
 export const showLanding = (on) => { if (on) look(); };
 const ask = async (e, what = "") => {
-  e.target.disabled = true;
-  try { const r = await api("landing", { what }), w = WHAT[r.ask]; say("msg", `${w[0].toUpperCase()}${w.slice(1)} requested. The game shows its answer.`, true); } catch (x) { say("msg", x.message); }
-  draw();
+  const b = e.target;
+  b.disabled = true;
+  try { const r = await api("landing", { what }); say("msg", r.said, true); } catch (x) { say("msg", x.message); }
+  b.disabled = false;
 };
 $("la-now").onclick = $("tk-la-now").onclick = (e) => ask(e);
 $("la-other").onclick = (e) => ask(e, v.place.ask === "land" ? "leave" : "land");

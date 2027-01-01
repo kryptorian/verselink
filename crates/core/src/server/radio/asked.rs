@@ -236,6 +236,10 @@ pub(super) async fn answer_to(app: &St, id: String, name: String, message: &str)
     if few {
         return station_says(app, &format!("{name}, {me}. I hear you. Say again?"), "answer").await;
     }
+    // Only their own VerseLink may ask their game.
+    if crate::landing::spoken(message).is_some() {
+        return station_says(app, &format!("{name}, {me}. Press your own landing key, and your station takes it from there."), "answer").await;
+    }
     if ears::check(message) {
         return station_says(app, &hails::station_line(app, "check", &name), "answer").await;
     }

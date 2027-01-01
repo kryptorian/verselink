@@ -572,6 +572,12 @@ pub(super) async fn understood(app: &St, said: &str, after: Duration) {
     let waited = app.radio.hails.open.lock().unwrap().take().is_some_and(|t| t.elapsed() < NEXT);
     let Some(message) = asked::message(&names, said).or_else(|| (waited || alone).then(|| said.trim().to_owned())) else { return asked::was(app, said, "no") };
     asked::was(app, said, "yes");
+    // They want to land or to leave: the same as their key.
+    if let Some(a) = crate::landing::spoken(&message) {
+        tokio::time::sleep(after).await;
+        let _ = landing::request(app, landing::By::Voice, Some(a)).await;
+        return;
+    }
     let told = app.radio.hails.told_alone.load(Ordering::SeqCst);
     let (ids, more) = reply_to(&message, own_open(app), can && !alone, told);
     let who = if s.callsign.is_empty() { "Pilot" } else { &s.callsign };

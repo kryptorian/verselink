@@ -1133,7 +1133,7 @@ impl Running {
 
     /// The player's key for the landing request: one press, one request.
     pub async fn radio_landing(&self) {
-        if let Err(e) = landing::request(&self.app, true, None).await {
+        if let Err(e) = landing::request(&self.app, landing::By::Key, None).await {
             self.app.hub.squad(&e);
         }
     }
@@ -1505,7 +1505,7 @@ pub(super) async fn act(State(app): State<St>, Path(action): Path<String>, heade
                     "leave" => Some(crate::landing::Ask::Takeoff),
                     _ => None,
                 };
-                return landing::request(&app, false, said).await;
+                return landing::request(&app, landing::By::Page, said).await;
             }
             // Shows what the bot hears people say, once it has told them.
             "words" => listening::show_words(&app, b.on),
@@ -2361,7 +2361,7 @@ mod tests {
             f
         };
         r.app.hub.frame(&frame(false, false));
-        assert!(landing::request(&r.app, true, None).await.unwrap_err().contains("ship"));
+        assert!(landing::request(&r.app, landing::By::Key, None).await.unwrap_err().contains("ship"));
         tokio::time::timeout(Duration::from_secs(8), async { while landing::at(&r.app).as_deref() != Some("Area18") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("knows the place");
         assert_eq!(asked::called(&r.app), "Area18 Control");
         // The game has the key too: nothing is sent, and the station still answers, once.
@@ -2369,9 +2369,9 @@ mod tests {
         s["landing"]["bound"] = json!(true);
         assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
         r.app.hub.frame(&frame(true, true));
-        let a = landing::request(&r.app, true, None).await.unwrap();
+        let a = landing::request(&r.app, landing::By::Key, None).await.unwrap();
         assert_eq!((&a["sent"], &a["ask"]), (&json!(false), &json!("takeoff")));
-        assert!(landing::request(&r.app, true, None).await.is_err(), "not twice");
+        assert!(landing::request(&r.app, landing::By::Key, None).await.is_err(), "not twice");
         tokio::time::timeout(Duration::from_secs(5), async { while !said().contains("Viper, Area18 Control.") { tokio::time::sleep(Duration::from_millis(50)).await } }).await.expect("answers");
         assert!(said().contains("Area18 Control, Viper,"), "{}", said());
         // Coming in: control checks, grants, and says welcome once they stand.
@@ -2380,16 +2380,33 @@ mod tests {
         let away = |speed: f64| { let mut f = frame(true, false); f["vehicle"]["state"]["flight"]["instruments"] = json!({ "speed": speed }); f };
         r.app.hub.frame(&away(10.0));
         *r.app.radio.place.asked_for_test() = None;
-        assert_eq!(landing::request(&r.app, true, None).await.unwrap()["ask"], "takeoff");
+        assert_eq!(landing::request(&r.app, landing::By::Key, None).await.unwrap()["ask"], "takeoff");
         r.app.hub.frame(&away(150.0));
         tokio::time::timeout(Duration::from_secs(8), async { while landing::view(&r.app)["ask"] != "land" { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("comes in");
         r.app.radio.seen.lock().unwrap().clear();
         *r.app.radio.place.asked_for_test() = None;
-        assert_eq!(landing::request(&r.app, true, None).await.unwrap()["ask"], "land");
+        assert_eq!(landing::request(&r.app, landing::By::Key, None).await.unwrap()["ask"], "land");
         tokio::time::timeout(Duration::from_secs(40), async { while !said().contains("granted") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("grants");
         assert!(said().contains("hold on") && !said().contains("elcome"), "{}", said());
         r.app.hub.frame(&frame(true, true));
         tokio::time::timeout(Duration::from_secs(20), async { while !said().contains("Area18.") && !said().contains("Area18 is yours") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("welcomes");
+        // In words, somewhere that the game doesn't name: it counts like the key, and the player's own station answers.
+        let mut f = frame(true, true);
+        f["actor"]["state"]["location"]["hierarchy"] = json!([{ "id": "a", "display_name": "Stanton" }]);
+        r.app.hub.frame(&f);
+        tokio::time::timeout(Duration::from_secs(40), async { while landing::at(&r.app).is_some() { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("gone");
+        r.app.radio.seen.lock().unwrap().clear();
+        *r.app.radio.place.asked_for_test() = None;
+        hails::understood(&r.app, "Command, request takeoff.", Duration::ZERO).await;
+        tokio::time::timeout(Duration::from_secs(20), async { while !said().contains("Viper, Command.") { tokio::time::sleep(Duration::from_millis(50)).await } }).await.expect("answers");
+        // The replaced game takes no requests from here, and that is shown.
+        println!("{} {}", said(), landing::view(&r.app)["last"]);
+        assert!(!said().contains("Command, Viper,") && landing::view(&r.app)["last"]["text"].as_str().unwrap().len() > 10);
+        // On foot they are told why not.
+        r.app.hub.frame(&frame(false, false));
+        r.app.radio.seen.lock().unwrap().clear();
+        hails::understood(&r.app, "Command, request landing.", Duration::ZERO).await;
+        assert!(said().contains("Sit down in your ship first."), "{}", said());
         // In a squad the others would hear where the player is, so their own station stays.
         assert_eq!(send(format!("{base}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await.0, 200);
         assert_eq!(landing::own_station(&r.app).name, "Command");

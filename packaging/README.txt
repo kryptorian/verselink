@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.268
+  Request takeoff, landing and undocking always end in an answer. The station also talks when the game doesn't name the place,
+  and when the game doesn't take the request from apps. Then it tells you to press the game's own Alt+N.
+  You can say it: hold your talk key and say "Command, request takeoff", "request landing" or "request undocking".
+  Under the button you see what happened to your last request.
+
 New in 0.4.267
   Overlays over the game: bars are no longer cut off on the right; one that doesn't fit its window gets smaller instead. Ship
   places that 0.4.264 or 0.4.265 saved far too big are taken from the OBS scene again by themselves, so the screen where you

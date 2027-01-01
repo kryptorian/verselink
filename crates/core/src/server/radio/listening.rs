@@ -437,6 +437,15 @@ impl Desk {
         if self.app.radio.calls.lock().unwrap().iter().any(|(t, c)| t.elapsed() < Duration::from_secs(40) && ears::alike(c, &format!("{name} {message}"))) {
             return self.became(who, "call", Some(&words));
         }
+        // This player wants to land or to leave: the same as their key. Anybody else's words are only passed on.
+        if let Some(a) = crate::landing::spoken(&message) {
+            if hails::who(&self.app, &p).await.0 == crate::hail::SELF {
+                self.became(who, "passed", Some(&words));
+                let app = self.app.clone();
+                tokio::spawn(async move { let _ = landing::request(&app, landing::By::Voice, Some(a)).await; });
+                return;
+            }
+        }
         if !message.is_empty() && !ears::wants_out(&message) {
             // They answer the station about their coordinates.
             if let Some(c) = &mut self.pasted {

@@ -223,8 +223,9 @@ const CHECK_MS: [u64; 3] = [4_500, 6_000, 5_200];
 
 /// The talk around a request; `n` picks among the lines. It is roleplay: the game doesn't tell apps whether it has
 /// a place, so its own message counts. `again`: the player asked a moment ago already.
-pub fn talk(place: &str, who: &str, ask: Ask, again: bool, n: usize) -> Vec<Line> {
-    let (me, them) = (called(place), if who.is_empty() { "Pilot" } else { who });
+/// `me`: who speaks for the place.
+pub fn talk(me: &str, who: &str, ask: Ask, again: bool, n: usize) -> Vec<Line> {
+    let them = if who.is_empty() { "Pilot" } else { who };
     let sign = if who.is_empty() { String::new() } else { format!("{who}, ") };
     let set = match ask {
         Ask::Land => &LAND,
@@ -239,6 +240,37 @@ pub fn talk(place: &str, who: &str, ask: Ask, again: bool, n: usize) -> Vec<Line
         line(true, CHECK_MS[n % 3], format!("{them}, {me}. {}", set[2][n % 3])),
         line(false, 700, format!("{}{}", set[3][n % 3].trim_end_matches('.'), if who.is_empty() { ".".into() } else { format!(". {who} out.") })),
     ]
+}
+
+/// The same where the game names no station: only leaving needs no place.
+pub fn nowhere(me: &str, who: &str, n: usize) -> Vec<Line> {
+    let them = if who.is_empty() { "Pilot" } else { who };
+    let mut l = talk(me, who, Ask::Land, false, n);
+    l.truncate(1);
+    l.push(Line { station: true, text: format!("{them}, {me}. I can't see which station you are near. Follow the answer on your screen."), pause_ms: 900 });
+    l
+}
+
+/// The player told the station that they want to land or to leave: what a press of the key would ask for.
+pub fn spoken(message: &str) -> Option<Ask> {
+    let t = message.to_lowercase().replace('\'', "").replace('-', " ").replace("take off", "takeoff").replace("taking off", "takeoff").replace("lift off", "takeoff").replace("liftoff", "takeoff").replace("un dock", "undock");
+    let w: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|x| !x.is_empty()).collect();
+    let any = |l: &[&str]| w.iter().any(|x| l.contains(x));
+    if w.len() > 12 || any(&["dont", "not", "no", "never", "cant", "tell", "ask", "support", "help", "backup", "after", "before", "when", "if", "they", "he", "she", "hostiles", "enemy"]) {
+        return None;
+    }
+    let ask = match () {
+        _ if any(&["undock", "undocking"]) => Ask::Undock,
+        _ if any(&["takeoff", "launch", "launching", "departure", "depart"]) => Ask::Takeoff,
+        _ if any(&["leave", "leaving"]) && any(&["station", "hangar", "dock", "port", "pad", "permission"]) => Ask::Takeoff,
+        _ if any(&["land", "landing", "docking"]) => Ask::Land,
+        _ => return None,
+    };
+    // "We are landing" only says so.
+    let asks = any(&["request", "requesting", "requests", "permission", "clearance", "clear", "cleared", "please", "can", "could", "may"])
+        || w.len() <= 8 && any(&["want", "ready", "need", "like"])
+        || w.len() <= 4 && ["launch", "takeoff", "undock", "land"].contains(&w[0]);
+    asks.then_some(ask)
 }
 
 /// After they landed there.
@@ -342,9 +374,22 @@ mod tests {
     }
 
     #[test]
+    fn hears_a_request_in_the_words() {
+        for (said, want) in [
+            ("request takeoff", Ask::Takeoff), ("Requesting take-off.", Ask::Takeoff), ("I want to launch from the station.", Ask::Takeoff), ("launch from station", Ask::Takeoff), ("ready to take off", Ask::Takeoff),
+            ("permission to leave the hangar", Ask::Takeoff), ("request to undock", Ask::Undock), ("we'd like to undock", Ask::Undock), ("Request landing.", Ask::Land), ("Can I land at Area 18, please?", Ask::Land), ("requesting permission to land", Ask::Land),
+        ] {
+            assert_eq!(spoken(said), Some(want), "{said}");
+        }
+        for no in ["", "Landing at the outpost.", "I don't want to land", "tell Viper to land first", "I need support at the landing zone", "they are ready to launch", "hostiles at the launch pad, can you send somebody", "radio check", "missile launch on my left", "I need fuel at Yela"] {
+            assert_eq!(spoken(no), None, "{no}");
+        }
+    }
+
+    #[test]
     fn says_who_and_where() {
         for n in 0..3 {
-            let t = talk("Area18", "Viper", Ask::Land, false, n);
+            let t = talk("Area18 Control", "Viper", Ask::Land, false, n);
             assert_eq!(t.iter().map(|l| l.station).collect::<Vec<_>>(), [false, true, true, false]);
             assert!(t[0].text.starts_with("Area18 Control, Viper, ") && t[1].text.starts_with("Viper, Area18 Control. "), "{t:?}");
             assert!(t[1].text.contains("hold on") && t[2].text.contains("granted") && t[2].pause_ms > 4_000 && t[3].text.ends_with("Viper out."), "{t:?}");
