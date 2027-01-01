@@ -8,6 +8,12 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.269
+  Ask for takeoff, landing or undocking again within 3 minutes, and it is never the same talk: your pilot gets impatient,
+  the station says what keeps it, for example the doors, and clears you a little later.
+  Once you gain speed after asking to leave, the station sees that you got out and says goodbye.
+  With Gemma as your local AI, it finds new words for both. You can switch that off under Squad, Landing.
+
 New in 0.4.268
   Request takeoff, landing and undocking always end in an answer. The station also talks when the game doesn't name the place,
   and when the game doesn't take the request from apps. Then it tells you to press the game's own Alt+N.

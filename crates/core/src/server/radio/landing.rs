@@ -9,6 +9,17 @@ pub(super) struct Place {
     watch: std::sync::Mutex<landing::Watch>,
     ground: std::sync::Mutex<landing::Ground>,
     asked: std::sync::Mutex<Option<(std::time::Instant, Ask)>>,
+    /// How many times in a row they asked for that, and which lines were said lately.
+    times: std::sync::atomic::AtomicU32,
+    said: std::sync::Mutex<landing::Said>,
+    /// What the AI found for the next time: (control's reason, the pilot's question). And its last few lines.
+    written: std::sync::Mutex<(Option<String>, Option<String>)>,
+    old: std::sync::Mutex<Vec<String>>,
+    writing: std::sync::atomic::AtomicBool,
+    /// Until when the last line is heard.
+    until: std::sync::Mutex<Option<std::time::Instant>>,
+    /// They asked to leave: who answered them, and when. Control says goodbye once they fly.
+    out: std::sync::Mutex<Option<(String, Ask, std::time::Instant)>>,
     n: AtomicUsize,
     /// The request that counts: a newer one ends the talk about the last.
     talk: AtomicUsize,
@@ -43,7 +54,7 @@ pub(super) fn own_station(app: &App) -> crate::radio::Station {
 pub(super) fn view(app: &App) -> Value {
     let auto = app.radio.settings().landing.auto;
     let ask = wants(app);
-    json!({ "at": at(app), "control": at(app).filter(|_| auto).map(|p| landing::called(&p)), "ask": ask.map(|a| a.0), "stoodMs": ask.and_then(|a| a.1), "speaks": own_station(app).name, "last": *app.radio.place.last.lock().unwrap() })
+    json!({ "at": at(app), "control": at(app).filter(|_| auto).map(|p| landing::called(&p)), "ask": ask.map(|a| a.0), "stoodMs": ask.and_then(|a| a.1), "speaks": own_station(app).name, "ai": clever(app), "last": *app.radio.place.last.lock().unwrap() })
 }
 
 /// Down, out or off the dock: what the player would ask for now.
@@ -52,8 +63,12 @@ fn wants(app: &App) -> Option<(Ask, Option<i64>)> {
     app.radio.place.ground.lock().unwrap().ask(&f, app.hub.clock())
 }
 
-/// Asked again within this time, control checks again.
-const AGAIN: Duration = Duration::from_secs(90);
+/// Asked again within this time, the pilot gets impatient, and control has a reason.
+const AGAIN: Duration = Duration::from_secs(3 * 60);
+/// So long control waits for the AI's words. After that it takes a ready line, and the AI's come next time.
+const WORDS: Duration = Duration::from_millis(3_500);
+/// A request to leave counts that long.
+const LEAVING: Duration = Duration::from_secs(10 * 60);
 /// From the landing position to the ground.
 const TOUCHDOWN: Duration = Duration::from_secs(10 * 60);
 /// It has to stand that long: a bounce is no landing.
@@ -76,6 +91,18 @@ pub(in crate::server) fn begin(app: &St) {
             if ask != was {
                 was = ask;
                 changed(&app);
+            }
+            if now == Some(false) && speed(&f) > landing::AWAY {
+                let o = app.radio.place.out.lock().unwrap().take();
+                if let Some((me, ask, _)) = o.filter(|o| o.2.elapsed() < LEAVING) {
+                    // Whatever was still to be said about the doors is over.
+                    app.radio.place.talk.fetch_add(1, Ordering::SeqCst);
+                    app.radio.place.asked.lock().unwrap().take();
+                    app.radio.place.ground.lock().unwrap().gone();
+                    let t = landing::off(&me, &app.radio.settings().callsign, ask, &mut app.radio.place.said.lock().unwrap());
+                    quiet(&app).await;
+                    control(&app, &me, &t).await;
+                }
             }
             if now == Some(true) { down.get_or_insert_with(std::time::Instant::now); } else { down = None }
             if down.is_some_and(|t| t.elapsed() >= STANDS) {
@@ -101,6 +128,55 @@ pub(in crate::server) fn begin(app: &St) {
                 Move::Left(_) => control(&app, &asked::called(&app), &format!("{who}, {} has you again.", asked::called(&app))).await,
             }
         }
+    });
+}
+
+fn speed(f: &Value) -> f64 {
+    f.pointer("/vehicle/state/flight/instruments/speed").and_then(Value::as_f64).unwrap_or(0.0).abs()
+}
+
+/// Lets the last line end first.
+async fn quiet(app: &App) {
+    let t = app.radio.place.until.lock().unwrap().map(|t| t.saturating_duration_since(std::time::Instant::now()));
+    tokio::time::sleep(t.unwrap_or_default().min(Duration::from_secs(12))).await;
+}
+
+/// The smallest model mixes up who says what and why, so with that one the ready lines stay.
+fn clever(app: &App) -> bool {
+    let s = app.hub.settings.read().unwrap();
+    s.ai_engine == "ollama" || s.ai_local.starts_with("gemma") && app.ai.installed(&s.ai_local)
+}
+
+/// The AI looks for new words in the background. They are only shown and spoken, and nothing else uses them.
+fn write(app: &St, ask: Ask, times: u32) {
+    let p = &app.radio.place;
+    if !app.radio.settings().landing.ai || !clever(app) || p.writing.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        let s = app.hub.settings.read().unwrap().clone();
+        let q = landing::prompt(ask, times, &app.radio.place.old.lock().unwrap().clone());
+        let job = async { if s.ai_engine == "builtin" { app.ai.ask(&s, &q, |_| {}).await } else { crate::copilot::ask_ai(&s, &format!("{}\n\n{}", q.system, q.user), q.schema.clone()).await } };
+        match tokio::time::timeout(Duration::from_secs(60), job).await {
+            Ok(Ok(a)) => {
+                let w = landing::written(&a);
+                let mut old = app.radio.place.old.lock().unwrap();
+                let (known, n) = (old.clone(), old.len());
+                let new = |t: Option<String>| t.filter(|t| !known.contains(t));
+                let w = (new(w.0), new(w.1));
+                old.extend([&w.0, &w.1].into_iter().flatten().cloned());
+                let cut = old.len().saturating_sub(6).min(n);
+                old.drain(..cut);
+                // Asked for something else meanwhile: these words don't fit any more.
+                if app.radio.place.asked.lock().unwrap().is_some_and(|a| a.1 == ask) {
+                    *app.radio.place.written.lock().unwrap() = w;
+                }
+            }
+            Ok(Err(e)) => println!("[radio] no landing talk from the AI: {e}"),
+            Err(_) => println!("[radio] the AI took too long for the landing talk"),
+        }
+        app.radio.place.writing.store(false, Ordering::SeqCst);
     });
 }
 
@@ -130,6 +206,7 @@ async fn say(app: &St, station: bool, name: &str, text: &str) -> Duration {
             Duration::from_millis(c.text.len() as u64 * 65)
         }
     };
+    *app.radio.place.until.lock().unwrap() = Some(std::time::Instant::now() + long);
     note(app, &c.callsign, &c.text, if station { "answer" } else { "me" });
     changed(app);
     long
@@ -173,7 +250,7 @@ async fn ask_for(app: &St, by: By, said: Option<Ask>) -> Result<Value, String> {
         None if !sends => return Ok(json!({ "ok": false })),
         None => return Err("Sit down in your ship first.".into()),
     };
-    let again = {
+    let times = {
         let mut a = app.radio.place.asked.lock().unwrap();
         let again = a.is_some_and(|(t, was)| was == ask && t.elapsed() < AGAIN);
         if a.is_some_and(|(t, _)| t.elapsed() < Duration::from_secs(2)) {
@@ -181,7 +258,11 @@ async fn ask_for(app: &St, by: By, said: Option<Ask>) -> Result<Value, String> {
             return if by == By::Voice { Ok(json!({ "ok": false })) } else { Err("One request at a time.".into()) };
         }
         *a = Some((std::time::Instant::now(), ask));
-        again
+        if !again {
+            app.radio.place.times.store(0, Ordering::SeqCst);
+            *app.radio.place.written.lock().unwrap() = (None, None);
+        }
+        app.radio.place.times.fetch_add(1, Ordering::SeqCst) + 1
     };
     let leaving = ask != Ask::Land;
     // One press, one request. Nothing else in VerseLink sends it.
@@ -199,17 +280,39 @@ async fn ask_for(app: &St, by: By, said: Option<Ask>) -> Result<Value, String> {
     let place = at(app);
     let name = place.as_ref().map_or_else(|| asked::called(app), |p| landing::called(p));
     let n = app.radio.place.n.fetch_add(1, Ordering::SeqCst);
-    let mut lines = if place.is_none() && !leaving { landing::nowhere(&name, &s.callsign, n) } else { landing::talk(&name, &s.callsign, ask, again, n) };
+    *app.radio.place.out.lock().unwrap() = leaving.then(|| (name.clone(), ask, std::time::Instant::now()));
+    let more = times > 1 && (place.is_some() || leaving);
+    let mut lines = match () {
+        _ if more => {
+            let pilot = app.radio.place.written.lock().unwrap().1.take();
+            write(app, ask, times);
+            landing::again(&name, &s.callsign, ask, times, &mut app.radio.place.said.lock().unwrap(), pilot)
+        }
+        _ if place.is_none() && !leaving => landing::nowhere(&name, &s.callsign, n),
+        _ => landing::talk(&name, &s.callsign, ask, n),
+    };
     if by == By::Voice {
         lines.remove(0);
     }
     let (me, mine) = (app.clone(), app.radio.place.talk.fetch_add(1, Ordering::SeqCst) + 1);
     *app.radio.place.granted.lock().unwrap() = None;
     tokio::spawn(async move {
-        let who = if s.callsign.is_empty() { "Pilot".to_owned() } else { s.callsign };
+        let who = if s.callsign.is_empty() { "Pilot".to_owned() } else { s.callsign.clone() };
         let mut landing = place.map(|p| (p, std::time::Instant::now() + TOUCHDOWN)).filter(|_| !leaving);
-        for l in lines {
+        quiet(&me).await;
+        for mut l in lines {
             tokio::time::sleep(Duration::from_millis(l.pause_ms)).await;
+            // Control's reason: the AI's, if it has one by now.
+            if more && l.station && l.pause_ms < 2_000 {
+                let t = std::time::Instant::now();
+                let p = &me.radio.place;
+                while p.written.lock().unwrap().0.is_none() && p.writing.load(Ordering::SeqCst) && t.elapsed() < WORDS && p.talk.load(Ordering::SeqCst) == mine {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                if let Some(t) = p.written.lock().unwrap().0.take() {
+                    l.text = landing::to_them(&name, &s.callsign, &t);
+                }
+            }
             // A newer request took over.
             if me.radio.place.talk.load(Ordering::SeqCst) != mine {
                 return;

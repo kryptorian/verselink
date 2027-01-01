@@ -9,7 +9,7 @@ pub const ACTION: &str = "v_atc_request";
 /// The key the game has for it from the start.
 pub const GAME_KEY: &str = "Alt+N";
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Landing {
     /// At a station its control speaks to the player instead of their own station, until they leave.
@@ -17,6 +17,14 @@ pub struct Landing {
     pub key: String,
     /// The game has the same key for its landing request. Then VerseLink only talks, and sends nothing.
     pub bound: bool,
+    /// Asked again, the local AI finds new words for both sides, if it is there.
+    pub ai: bool,
+}
+
+impl Default for Landing {
+    fn default() -> Self {
+        Self { auto: false, key: String::new(), bound: false, ai: true }
+    }
 }
 
 impl Landing {
@@ -222,9 +230,9 @@ const WELCOME: Three = ["Touchdown confirmed. Welcome to {place}.", "You are dow
 const CHECK_MS: [u64; 3] = [4_500, 6_000, 5_200];
 
 /// The talk around a request; `n` picks among the lines. It is roleplay: the game doesn't tell apps whether it has
-/// a place, so its own message counts. `again`: the player asked a moment ago already.
+/// a place, so its own message counts.
 /// `me`: who speaks for the place.
-pub fn talk(me: &str, who: &str, ask: Ask, again: bool, n: usize) -> Vec<Line> {
+pub fn talk(me: &str, who: &str, ask: Ask, n: usize) -> Vec<Line> {
     let them = if who.is_empty() { "Pilot" } else { who };
     let sign = if who.is_empty() { String::new() } else { format!("{who}, ") };
     let set = match ask {
@@ -232,20 +240,131 @@ pub fn talk(me: &str, who: &str, ask: Ask, again: bool, n: usize) -> Vec<Line> {
         Ask::Takeoff => &LEAVE,
         Ask::Undock => &UNDOCK,
     };
-    let check = if again { "We are checking again. Please hold on, you will get an answer shortly." } else { set[1][n % 3] };
     let line = |station, pause_ms, text| Line { station, text, pause_ms };
     vec![
         line(false, 0, format!("{me}, {sign}{}", set[0][n % 3])),
-        line(true, 900, format!("{them}, {me}. {check}")),
+        line(true, 900, format!("{them}, {me}. {}", set[1][n % 3])),
         line(true, CHECK_MS[n % 3], format!("{them}, {me}. {}", set[2][n % 3])),
         line(false, 700, format!("{}{}", set[3][n % 3].trim_end_matches('.'), if who.is_empty() { ".".into() } else { format!(". {who} out.") })),
     ]
 }
 
+type Lines = &'static [&'static str];
+/// The pilot asks again: still friendly, then no more. Control says what keeps it, and at last lets them go or come.
+const AGAIN_LEAVE: [Lines; 4] = [
+    &["Checking in again. We are still waiting for the doors.", "Any news on our takeoff?", "Still here, and the doors are still shut.", "Did you get our request? We would like to leave.", "We are ready when you are.", "Just asking again. Can we go?"],
+    &["What is happening? I need these doors open.", "The doors are still closed. What is going on?", "Come on, we can't sit here all day.", "This takes long. Do we have a problem?", "Engines are running and nothing moves. Talk to me.", "Is anybody working on those doors?", "Hello? I asked for takeoff, and I'm still looking at a wall.", "I have somewhere to be. Open the doors, please."],
+    &["There is some issue with the doors. Let us have a look, we will give you clearance soon.", "The door controls don't answer. Somebody is on the way. We will clear you soon.", "There is traffic right outside your doors. Give us a moment.", "Sorry about the wait. A sensor says that something is in the way. We are looking at it.", "Your request got lost in our system. We are entering it again, hold on.", "The door program stopped halfway. We are starting it over, please wait.", "We hear you. The crew upstairs is switching your doors by hand. Stand by."],
+    &["That did it. Your doors should open now, you are cleared for takeoff.", "It works again. Cleared for takeoff, and sorry about the wait.", "The way out should be free now. You are cleared, fly safe.", "All sorted on our side. Watch the doors, you are cleared to go."],
+];
+const AGAIN_DOCK: [Lines; 4] = [
+    &["Checking in again. We are still on the clamps.", "Any news on our undocking?", "Did you get our request? We would like to undock.", "We are ready to let go when you are.", "Just asking again. Can we undock?"],
+    &["What is happening? I need these clamps off.", "We are still attached. What is going on?", "Come on, we can't hang here all day.", "This takes long. Do we have a problem?", "Hello? I asked to undock, and nothing moves."],
+    &["There is some issue with the clamps. Let us have a look, we will give you clearance soon.", "The docking arm doesn't answer. Somebody is on the way. We will clear you soon.", "There is traffic right behind you. Give us a moment.", "Your request got lost in our system. We are entering it again, hold on.", "The seal still shows pressure. We are looking at it, please wait."],
+    &["That did it. The clamps should be free, you are cleared to undock.", "It works again. Undock when you are ready, and sorry about the wait.", "All sorted on our side. You are cleared to undock."],
+];
+const AGAIN_LAND: [Lines; 4] = [
+    &["Checking in again. Do you have a place for us?", "Any news on our landing position?", "Did you get our request? We would like to land.", "Still out here, waiting for a place.", "Just asking again. Can we come in?"],
+    &["What is happening? I need a place to land.", "We are still circling. What is going on?", "Come on, I'm burning fuel out here.", "This takes long. Is everything full?", "Hello? I asked to land, and I see no markers.", "I need those doors open. Is anybody there?"],
+    &["There is some issue with the hangar doors. Let us have a look, we will give you clearance soon.", "Everything is full right now. Somebody is about to leave, hold on.", "There is traffic on your way in. Give us a moment.", "Your request got lost in our system. We are entering it again, hold on.", "A ship is parked where you should go. We are moving it, please wait."],
+    &["That did it. We have a place for you, follow your markers.", "A place is free now. You are cleared to land, and sorry about the wait.", "All sorted on our side. Come in slowly, you are cleared to land."],
+];
+/// They are on their way after they asked to leave.
+const OFF: Lines = &["I see you managed to take off. Clear skies.", "You are out, I see. Fly safe.", "Good, you are on your way. Come back soon.", "I have you moving. Nice and clean, see you next time.", "There you go. Sorry if it took a while, and fly safe."];
+const OFF_DOCK: Lines = &["I see you managed to get loose. Clear skies.", "You are clear of the dock. Fly safe.", "Good, you are on your way. Come back soon."];
+/// How fast somebody is who really left, in m/s. Slower happens inside a hangar.
+pub const AWAY: f64 = 30.0;
+
+/// Lines that were said lately don't come again so soon.
+#[derive(Default)]
+pub struct Said(std::collections::VecDeque<&'static str>);
+
+impl Said {
+    fn one(&mut self, l: Lines) -> &'static str {
+        use rand::seq::IndexedRandom;
+        let fresh: Vec<&'static str> = l.iter().copied().filter(|t| !self.0.contains(t)).collect();
+        let t = *fresh.choose(&mut rand::rng()).or(l.choose(&mut rand::rng())).unwrap();
+        self.0.push_back(t);
+        if self.0.len() > 9 {
+            self.0.pop_front();
+        }
+        t
+    }
+}
+
+/// The talk when they ask once more: `times` is 2 for the second time. What the AI found for both sides comes in their place.
+pub fn again(me: &str, who: &str, ask: Ask, times: u32, said: &mut Said, pilot: Option<String>) -> Vec<Line> {
+    let set = match ask {
+        Ask::Land => &AGAIN_LAND,
+        Ask::Takeoff => &AGAIN_LEAVE,
+        Ask::Undock => &AGAIN_DOCK,
+    };
+    let sign = if who.is_empty() { String::new() } else { format!(", {who}") };
+    let mut pick = |i: usize| said.one(set[i]).to_owned();
+    let pilot = pilot.unwrap_or_else(|| pick(usize::from(times > 2)));
+    vec![
+        Line { station: false, pause_ms: 0, text: format!("{me}{sign}. {pilot}") },
+        Line { station: true, pause_ms: 900, text: to_them(me, who, &pick(2)) },
+        Line { station: true, pause_ms: 8_000 + 1_500 * u64::from(times % 3), text: to_them(me, who, &pick(3)) },
+    ]
+}
+
+pub fn to_them(me: &str, who: &str, text: &str) -> String {
+    format!("{}, {me}. {text}", if who.is_empty() { "Pilot" } else { who })
+}
+
+/// What control says once they really left.
+pub fn off(me: &str, who: &str, ask: Ask, said: &mut Said) -> String {
+    to_them(me, who, said.one(if ask == Ask::Undock { OFF_DOCK } else { OFF }))
+}
+
+/// For the local AI: why it takes longer, and what the pilot says if they ask yet again.
+pub fn prompt(ask: Ask, times: u32, before: &[String]) -> crate::ai::Prompt {
+    use rand::seq::IndexedRandom;
+    let (what, things): (_, &[&str]) = match ask {
+        Ask::Land => ("land", &["the hangar doors", "a ship that parked in the wrong place", "traffic on the way in", "a landing pad that is being cleaned", "landing lights that don't work", "lost paperwork"]),
+        Ask::Takeoff => ("take off from a closed hangar", &["a door motor", "a door sensor that sees something", "traffic right outside", "lost paperwork", "a loader that was left in the way", "a door program that hangs", "a colleague on a break"]),
+        Ask::Undock => ("undock from a docking arm", &["a docking clamp", "a slow docking arm", "a pressure seal", "traffic behind the ship", "lost paperwork"]),
+    };
+    // Left to itself it writes the same question every time.
+    const ANGLES: [&str; 9] = [
+        "they have a delivery to make", "their crew is getting bored", "the engines are running all the time", "they ask whether anybody is awake there", "they make a dry joke about the wait", "they want somebody in charge", "they say how good the view of a closed door is",
+        "they offer to help with a wrench", "they ask for an honest answer",
+    ];
+    let mut rng = rand::rng();
+    let (thing, angle) = (things.choose(&mut rng).unwrap(), ANGLES.choose(&mut rng).unwrap());
+    let mood = if times > 3 { "very annoyed, but never rude" } else { "impatient" };
+    let old = if before.is_empty() { String::new() } else { format!("\nDon't repeat these:\n{}", before.join("\n")) };
+    crate::ai::Prompt {
+        system: format!(
+            "You write radio talk for a science fiction space game. A pilot asked a space station to {what}, and it takes too long. Answer as JSON with two lines.\n\"station\": traffic control gives one believable small reason for the delay ({thing}), says that they are working on it, and that clearance comes soon. Calm, a little human, sometimes dry humor.\n\"pilot\": the pilot asks again, {mood}: {angle}.\nEach line: one or two short spoken sentences, at most 22 words. No names, no numbers, no emergencies, no swearing. Control never gives the clearance yet."
+        ),
+        user: format!("The pilot asked {} times.{old}", ["", "one", "two", "three", "four"].get(times as usize).unwrap_or(&"many")),
+        max_tokens: 140,
+        schema: Some(serde_json::json!({ "type": "object", "properties": { "station": { "type": "string", "maxLength": 170 }, "pilot": { "type": "string", "maxLength": 170 } }, "required": ["station", "pilot"] })),
+        loose: true,
+    }
+}
+
+/// The AI's two lines, each only if it can be said: (station, pilot).
+pub fn written(answer: &str) -> (Option<String>, Option<String>) {
+    let v: Value = answer.find('{').and_then(|i| answer.rfind('}').map(|j| &answer[i..=j.max(i)])).and_then(|t| serde_json::from_str(t).ok()).unwrap_or_default();
+    let fit = |k: &str| {
+        let t = crate::radio::tidy(v[k].as_str()?, 200).replace(['*', '"', '[', ']'], "");
+        let t = t.trim();
+        let (low, n) = (t.to_lowercase(), t.split_whitespace().count());
+        let bad = t.chars().any(|c| c.is_ascii_digit()) || t.contains(':') || !t.ends_with(['.', '!', '?']);
+        // Control doesn't let them go in this line: that one comes after it.
+        let goes = k == "station" && ["you are cleared", "you're cleared", "clearance granted", "granted", "you may", "you can go", "go ahead", "cleared to", "cleared for"].iter().any(|w| low.contains(w));
+        (!bad && !goes && (3..=32).contains(&n)).then(|| t.to_owned())
+    };
+    (fit("station"), fit("pilot"))
+}
+
 /// The same where the game names no station: only leaving needs no place.
 pub fn nowhere(me: &str, who: &str, n: usize) -> Vec<Line> {
     let them = if who.is_empty() { "Pilot" } else { who };
-    let mut l = talk(me, who, Ask::Land, false, n);
+    let mut l = talk(me, who, Ask::Land, n);
     l.truncate(1);
     l.push(Line { station: true, text: format!("{them}, {me}. I can't see which station you are near. Follow the answer on your screen."), pause_ms: 900 });
     l
@@ -389,14 +508,39 @@ mod tests {
     #[test]
     fn says_who_and_where() {
         for n in 0..3 {
-            let t = talk("Area18 Control", "Viper", Ask::Land, false, n);
+            let t = talk("Area18 Control", "Viper", Ask::Land, n);
             assert_eq!(t.iter().map(|l| l.station).collect::<Vec<_>>(), [false, true, true, false]);
             assert!(t[0].text.starts_with("Area18 Control, Viper, ") && t[1].text.starts_with("Viper, Area18 Control. "), "{t:?}");
             assert!(t[1].text.contains("hold on") && t[2].text.contains("granted") && t[2].pause_ms > 4_000 && t[3].text.ends_with("Viper out."), "{t:?}");
-            assert!(talk("Area18", "", Ask::Takeoff, false, n)[2].text.starts_with("Pilot, "));
-            assert!(talk("Area18", "", Ask::Undock, false, n)[0].text.contains("undock"));
+            assert!(talk("Area18", "", Ask::Takeoff, n)[2].text.starts_with("Pilot, "));
+            assert!(talk("Area18", "", Ask::Undock, n)[0].text.contains("undock"));
             assert!(welcome("Area18", "Viper", n).contains("Area18"));
         }
-        assert!(talk("Area18", "Viper", Ask::Land, true, 1)[1].text.contains("again"));
+    }
+
+    #[test]
+    fn asking_again_is_never_the_same() {
+        let mut said = Said::default();
+        for ask in [Ask::Land, Ask::Takeoff, Ask::Undock] {
+            let mut seen = std::collections::HashSet::new();
+            for times in 2..6 {
+                let l = again("Area18 Control", "Viper", ask, times, &mut said, None);
+                assert!(l[0].text.starts_with("Area18 Control, Viper. ") && !l[0].station && l[1].text.starts_with("Viper, Area18 Control. "), "{l:?}");
+                assert!(seen.insert(l[0].text.clone()) && seen.insert(l[1].text.clone()), "{l:?}");
+                assert!(l[2].pause_ms > 6_000 && !l[1].text.contains("cleared"), "{l:?}");
+            }
+        }
+        assert_eq!(again("Command", "", Ask::Takeoff, 3, &mut said, Some("Hurry up.".into()))[0].text, "Command. Hurry up.");
+        assert!(off("Command", "", Ask::Takeoff, &mut said).starts_with("Pilot, Command. "));
+    }
+
+    #[test]
+    fn the_ais_lines_have_to_fit() {
+        let w = |s: &str, p: &str| written(&json!({ "station": s, "pilot": p }).to_string());
+        assert_eq!(w("The doors are stuck. We are on it.", "What is going on?"), (Some("The doors are stuck. We are on it.".into()), Some("What is going on?".into())));
+        assert_eq!(w("All done, you are cleared for takeoff.", "Hangar 5 is still shut."), (None, None));
+        assert_eq!(w("Pilot: hold on please.", "No"), (None, None));
+        assert_eq!(written("I can't"), (None, None));
+        assert_eq!(written("} {"), (None, None));
     }
 }

@@ -2390,6 +2390,20 @@ mod tests {
         assert!(said().contains("hold on") && !said().contains("elcome"), "{}", said());
         r.app.hub.frame(&frame(true, true));
         tokio::time::timeout(Duration::from_secs(20), async { while !said().contains("Area18.") && !said().contains("Area18 is yours") { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("welcomes");
+        // Asked again and again: the pilot gets impatient, and control has a reason each time.
+        r.app.radio.seen.lock().unwrap().clear();
+        *r.app.radio.place.asked_for_test() = None;
+        for _ in 0..3 {
+            assert_eq!(landing::request(&r.app, landing::By::Key, None).await.unwrap()["ask"], "takeoff");
+            tokio::time::sleep(Duration::from_secs(9)).await;
+        }
+        println!("{}", said());
+        let n = r.app.radio.seen.lock().unwrap().iter().filter(|e| e["text"].as_str().unwrap_or("").starts_with("Area18 Control, Viper")).count();
+        assert!(n == 3, "{}", said());
+        // And they are out.
+        r.app.hub.frame(&away(60.0));
+        tokio::time::timeout(Duration::from_secs(20), async { while !["Clear skies", "ly safe", "Come back", "next time"].iter().any(|w| r.app.radio.seen.lock().unwrap()[0]["text"].as_str().unwrap_or("").contains(w)) { tokio::time::sleep(Duration::from_millis(100)).await } }).await.expect("says goodbye");
+        println!("{}", said());
         // In words, somewhere that the game doesn't name: it counts like the key, and the player's own station answers.
         let mut f = frame(true, true);
         f["actor"]["state"]["location"]["hierarchy"] = json!([{ "id": "a", "display_name": "Stanton" }]);
@@ -2983,6 +2997,30 @@ mod tests {
             let t = std::time::Instant::now();
             let a = host.app.ai.ask(&set, &crate::ears::prompt(who, m), |_| {}).await.unwrap();
             println!("{:5} ms {} {who}: {m}\n         {a}", t.elapsed().as_millis(), if crate::ears::checked(who, m, &a).is_some() { "USED" } else { "left" });
+        }
+        host.stop().await;
+    }
+
+    /// What the AI says around a landing that takes too long. SCDASH_TEST_EARS and SCDASH_TEST_AI.
+    #[tokio::test]
+    #[ignore]
+    async fn the_ai_talks_about_the_doors() {
+        use crate::landing::{prompt, written, Ask};
+        let (host, _) = app("doors").await;
+        {
+            let mut s = host.app.hub.settings.write().unwrap();
+            (s.ai_engine, s.ai_local) = ("builtin".into(), std::env::var("SCDASH_TEST_AI").unwrap());
+        }
+        let set = host.app.hub.settings.read().unwrap().clone();
+        for ask in [Ask::Takeoff, Ask::Land, Ask::Undock] {
+            let mut old = Vec::new();
+            for times in 2..6 {
+                let t = std::time::Instant::now();
+                let a = host.app.ai.ask(&set, &prompt(ask, times, &old), |_| {}).await.unwrap();
+                let w = written(&a);
+                println!("{ask:?} {times} {} ms {}\n   {w:?}", t.elapsed().as_millis(), a.replace('\n', " "));
+                old.extend([w.0, w.1].into_iter().flatten());
+            }
         }
         host.stop().await;
     }

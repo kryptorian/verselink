@@ -14,6 +14,8 @@ function draw() {
   $("la-at").textContent = p.at ?? "Not at a station";
   $("la-who").textContent = !p.at ? `${p.speaks} is on your radio.` : p.control ? p.speaks === p.control || !inSquad ? `${p.speaks} is on your radio until you leave.` : `${p.control} answers your landing request. ${v.settings.station.name} stays the voice of your squad, because the others don't get to know where you are.` : `${p.speaks} is on your radio. Tick the box below to hear the station instead.`;
   $("la-auto").checked = l.auto;
+  $("la-ai").checked = l.ai;
+  $("la-ai-no").hidden = !l.ai || p.ai;
   $("la-now").textContent = $("tk-la-now").textContent = `Request ${WHAT[p.ask ?? "land"]}`;
   $("la-other").textContent = p.ask === "land" ? "I want to leave instead" : "I want to land instead";
   $("la-other").hidden = !ship;
@@ -47,5 +49,6 @@ $("la-other").onclick = (e) => ask(e, v.place.ask === "land" ? "leave" : "land")
 $("la-key").onclick = () => setKey("landing");
 $("la-game").onclick = () => put((s) => { s.landing.key = GAME; });
 $("la-auto").onchange = () => put((s) => { s.landing.auto = $("la-auto").checked; });
+$("la-ai").onchange = () => put((s) => { s.landing.ai = $("la-ai").checked; });
 $("la-bound").onchange = () => put((s) => { s.landing.bound = $("la-bound").checked; });
 onRender(draw);
