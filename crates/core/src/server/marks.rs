@@ -1,7 +1,7 @@
 //! Quick marks (nav/quick.rs) without leaving the game: the list over the game that "map terrain" opens,
 //! and the player's own keys for the marks. A key only ever marks our own map; the game gets no press from it.
 use super::*;
-use crate::nav::quick::{Mark, GROUND, SPACE};
+use crate::nav::{objective::AskGround, quick::{Mark, BASE_HERE, GROUND, SPACE, TERRAIN}};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The list closes by itself after this long; the numbers count as long too.
@@ -14,7 +14,7 @@ const TAKEN_MS: i64 = 60_000;
 const PHOTO_EVERY: std::time::Duration = std::time::Duration::from_millis(1500);
 /// Opens the list; the others beside the marks that can have a key.
 const LIST: &str = "map terrain";
-const MORE: [(&str, &str); 3] = [(LIST, "The list"), ("undo mark", "Undo"), ("stop filling", "Stop filling")];
+const MORE: [(&str, &str); 4] = [("find the marker", "Find a marker"), (LIST, "The list"), ("undo mark", "Undo"), ("stop filling", "Stop filling")];
 /// What picks from the open list, with a number from 1 to 9 behind it.
 const PICKS: [&str; 5] = ["Alt+", "Ctrl+", "Shift+", "Numpad", ""];
 
@@ -28,13 +28,18 @@ struct Keys {
     no_landing: bool,
     /// Nor for a picture of a place they come to that has none.
     no_picture: bool,
+    /// Nor what a spot saved by voice or key is called.
+    no_name: bool,
     /// Places (planet and name) where they said there is nothing to mark.
     nothing: BTreeSet<String>,
 }
 
-/// "Is there anything here?" after a landing.
-const LANDED: [Mark; 2] = [(LIST, "Yes, show the marks", "place"), (NOTHING, "No", "stop")];
-const NOTHING: &str = "cancel";
+/// A position typed this long after a landing still is about it.
+const LANDED_MS: i64 = 900_000;
+/// The last answers after a landing: nothing to mark; near an objective, something else than it.
+const NONE: Mark = (NOTHING, "Nothing here", "stop");
+const ELSE: Mark = (LIST, "Something else is here", "place");
+pub(super) const NOTHING: &str = "cancel";
 /// In the air this long before a landing counts, and on the ground this long before the app asks.
 const FLOWN_MS: i64 = 15_000;
 const DOWN_MS: i64 = 2_000;
@@ -78,6 +83,14 @@ struct Now {
     photo: Option<Photo>,
     /// Landed at this place (planet and name) and asked about it, until `until`; whether the app knows where that is.
     landed: Option<(String, bool)>,
+    /// When the ship last landed, until a base near it was asked about.
+    down: i64,
+    /// The base they may have landed at, as it is called.
+    base: Option<String>,
+    /// Near a mission's objective: what it is called. The question is what the ground is like.
+    ground: Option<String>,
+    /// Counts the questions, so that one that a mark led to stays on after it.
+    asked: u32,
 }
 
 /// The spot just saved: the next screenshot the player takes with the game's own key goes on it.
@@ -134,7 +147,7 @@ impl Marks {
         if !PICKS.contains(&keys.pick.as_str()) || keys.pick.is_empty() {
             keys.pick = PICKS[0].into();
         }
-        Self(std::sync::Mutex::new(Now { keys, list: Vec::new(), space: false, until: 0, hold: 0, photo: None, landed: None }))
+        Self(std::sync::Mutex::new(Now { keys, list: Vec::new(), space: false, until: 0, hold: 0, photo: None, landed: None, down: 0, base: None, ground: None, asked: 0 }))
     }
 
     /// The mark that this key would set off too.
@@ -158,11 +171,11 @@ impl Marks {
 
     fn view(&self, now: i64) -> Value {
         let s = self.0.lock().unwrap();
-        let row = |m: &Mark| json!({ "phrase": m.0, "label": m.1, "icon": m.2, "key": s.keys.keys.get(m.0) });
+        let row = |m: &Mark| json!({ "phrase": m.0, "label": s.base.as_ref().filter(|_| m.0 == BASE_HERE.0).map_or(m.1.to_owned(), |b| format!("{b} is here")), "icon": m.2, "key": s.keys.keys.get(m.0) });
         let open = now < s.until;
         let photo = s.photo.as_ref().filter(|p| now < p.until).map(|p| json!({ "id": p.id, "name": p.name, "left_ms": p.until - now, "folder": p.folder, "taken": p.shot.is_some() }));
         json!({
-            "photo": photo, "open": open, "landed": open && s.landed.is_some(), "ask_landing": !s.keys.no_landing, "ask_picture": !s.keys.no_picture, "left_ms": if open { s.until - now } else { 0 }, "space_now": s.space, "list": if open { s.list.iter().map(row).collect() } else { Vec::new() },
+            "photo": photo, "open": open, "landed": open && s.landed.is_some(), "base": s.base.as_ref().filter(|_| open), "ask_name": !s.keys.no_name, "objective": s.ground.as_ref().filter(|_| open), "ask_landing": !s.keys.no_landing, "ask_picture": !s.keys.no_picture, "left_ms": if open { s.until - now } else { 0 }, "space_now": s.space, "list": if open { s.list.iter().map(row).collect() } else { Vec::new() },
             "ground": GROUND.iter().map(row).collect::<Vec<_>>(), "space": SPACE.iter().map(row).collect::<Vec<_>>(),
             "more": MORE.iter().map(|(p, l)| row(&(*p, *l, *p))).collect::<Vec<_>>(), "pick": s.keys.pick,
         })
@@ -176,6 +189,9 @@ pub(super) fn open(app: &App) -> String {
         let mut s = app.marks.0.lock().unwrap();
         // "Yes" after a landing.
         let asked = s.landed.take();
+        if s.ground.take().is_some() {
+            app.nav.lock().unwrap().no_ground();
+        }
         (asked.is_none() && now < s.until, asked.is_none_or(|a| a.1))
     };
     if was {
@@ -195,50 +211,139 @@ pub(super) fn open(app: &App) -> String {
     *app.voice_pending.lock().unwrap() = Some((list.iter().map(|m| m.0.to_owned()).collect(), std::time::Instant::now()));
     {
         let mut s = app.marks.0.lock().unwrap();
-        (s.list, s.space, s.until) = (list, space, now + OPEN_MS);
+        (s.list, s.space, s.until, s.base) = (list, space, now + OPEN_MS, None);
     }
     app.hub.send("marks", &app.marks.view(now));
     if known { "What is here? Say its number." } else { "Type /showlocation in the chat first, then say what is here." }.into()
 }
 
-/// The ship landed: asks whether something here belongs on the map. Yes opens the marks, no is kept for this place.
+/// The ship landed: asks what is here, or near a mission's objective what the ground is like.
 pub(super) fn landed(app: &App, frame: &Value) {
     let now = wall_ms();
-    let Some((known, name)) = app.nav.lock().unwrap().landed_at(Some(frame), now) else { return };
+    let (ground, place, list, rough) = {
+        let nav = app.nav.lock().unwrap();
+        (nav.ask_ground(Some(frame), now), nav.landed_at(Some(frame), now), nav.landed_marks(), nav.base_rough(Some(frame), now))
+    };
+    if let Some(g) = ground {
+        if !app.marks.0.lock().unwrap().keys.no_landing {
+            let q = ask_ground(app, g);
+            app.hub.say(&format!("You landed. {q}"), "voice");
+        }
+        return;
+    }
+    app.marks.0.lock().unwrap().down = now;
+    if let Some(q) = base_off(app, Some(frame)) {
+        app.hub.say(&q, "voice");
+        return;
+    }
+    if let Some(b) = rough {
+        if !app.marks.0.lock().unwrap().keys.no_landing {
+            app.hub.say(&format!("You landed at {b}. Type /showlocation in the chat, and it goes exactly there on your map."), "voice");
+        }
+        return;
+    }
+    let Some((known, name)) = place else { return };
     let place = format!("{}/{name}", crate::nav::body(Some(frame)));
     {
-        let mut s = app.marks.0.lock().unwrap();
+        let s = app.marks.0.lock().unwrap();
         if s.keys.no_landing || (!name.is_empty() && s.keys.nothing.contains(&place)) || now < s.until {
             return;
         }
-        (s.list, s.space, s.until, s.landed) = (LANDED.to_vec(), false, now + OPEN_MS, Some((place, known)));
     }
-    over_the_game(app);
-    *app.voice_meant.lock().unwrap() = String::new();
-    *app.voice_pending.lock().unwrap() = Some((vec![LIST.to_owned()], std::time::Instant::now()));
-    let mut v = app.marks.view(now);
-    v["ask"] = json!({ "place": name, "known": known });
-    app.hub.send("marks", &v);
-    app.hub.say("You landed. Is there anything here worth marking? Say yes or no.", "voice");
+    app.marks.0.lock().unwrap().base = None;
+    ask(app, list.into_iter().chain([NONE]).collect(), (place, known), None, json!({ "place": name, "known": known }));
+    let first = if known { "" } else { " Type /showlocation in the chat," };
+    app.hub.say(&format!("You landed.{first} {} Say a number, or no.", if known { "What is here?" } else { "then tell me what is here." }), "voice");
 }
 
-/// The answer from a page: "yes" lets it ask what it is; "never" stops asking after landings.
-pub(super) fn landed_answer(app: &App, yes: bool, never: bool) -> String {
+/// Not long after a landing, a way off a base on the map: asks whether that base is here, and returns the words.
+/// Each base is asked about until the player has answered.
+pub(super) fn base_off(app: &App, frame: Option<&Value>) -> Option<String> {
+    let now = wall_ms();
+    let ((_, name, far), body, list) = {
+        let nav = app.nav.lock().unwrap();
+        (nav.base_off(frame, now)?, nav.fix_body(), nav.landed_marks())
+    };
+    let place = format!("{body}/{name}");
+    {
+        let mut s = app.marks.0.lock().unwrap();
+        if s.keys.no_landing || now - s.down > LANDED_MS || s.keys.nothing.contains(&place) {
+            return None;
+        }
+        (s.base, s.down) = (Some(name.clone()), 0);
+    }
+    let list = [BASE_HERE].into_iter().chain(list).take(NUMBERS.len() - 1).chain([NONE]).collect();
+    let away = crate::nav::distance_words(far);
+    ask(app, list, (place, true), None, json!({ "base": name, "away": away, "known": true }));
+    Some(format!("You are {away} from {name} on your map. Is {name} here? Say one to move it here, another number, or no."))
+}
+
+/// The question about the ground at a mission's objective; returns its words.
+fn ask_ground(app: &App, g: AskGround) -> String {
+    let list = TERRAIN.iter().copied().chain([ELSE]).collect();
+    let place = format!("{}/", crate::nav::body(app.hub.last_frame_value().as_ref()));
+    ask(app, list, (place, g.known), Some(g.name.clone()), json!({ "ground": g.name, "title": g.title, "known": g.known }));
+    format!("This is near your {}. What is the ground like here? Say a number.", lower(&g.name))
+}
+
+fn lower(t: &str) -> String {
+    t[..1].to_lowercase() + &t[1..]
+}
+
+/// A position came in, or the player marked their objective: if its ground isn't known yet, asks for it now and
+/// returns the words.
+pub(super) fn ground(app: &App) -> Option<String> {
+    let frame = app.hub.last_frame_value();
+    let g = app.nav.lock().unwrap().ask_ground(frame.as_ref(), wall_ms())?;
+    Some(ask_ground(app, g))
+}
+
+/// Whether the question after a landing is open.
+pub(super) fn landing(app: &App) -> bool {
+    let s = app.marks.0.lock().unwrap();
+    s.landed.is_some() && wall_ms() < s.until
+}
+
+/// How many questions there were so far.
+pub(super) fn asked(app: &App) -> u32 {
+    app.marks.0.lock().unwrap().asked
+}
+
+fn ask(app: &App, list: Vec<Mark>, landed: (String, bool), ground: Option<String>, about: Value) {
+    let now = wall_ms();
+    over_the_game(app);
+    *app.voice_meant.lock().unwrap() = String::new();
+    *app.voice_pending.lock().unwrap() = Some((list.iter().map(|m| m.0.to_owned()).collect(), std::time::Instant::now()));
+    {
+        let mut s = app.marks.0.lock().unwrap();
+        (s.list, s.space, s.until, s.landed, s.ground) = (list, false, now + OPEN_MS, Some(landed), ground);
+        s.asked += 1;
+    }
+    let mut v = app.marks.view(now);
+    v["ask"] = about;
+    app.hub.send("marks", &v);
+}
+
+/// The answer from a page: nothing here; "never" stops asking after landings.
+pub(super) fn landed_answer(app: &App, never: bool) -> String {
     if never {
         let mut s = app.marks.0.lock().unwrap();
         s.keys.no_landing = true;
         save(app, &s.keys);
     }
-    if !yes {
-        nothing_here(app);
-    }
+    nothing_here(app);
     close(app, None);
-    if yes { "Pick what it is." } else if never { "I won't ask after landings any more. The switch is in Quick marks." } else { "Nothing here, then." }.into()
+    if never { "I won't ask after landings any more. The switch is in Quick marks." } else { "Nothing here, then." }.into()
 }
 
 /// Nothing to mark where the player landed: not asked again there, if the place has a name.
 pub(super) fn nothing_here(app: &App) {
     let mut s = app.marks.0.lock().unwrap();
+    if s.ground.take().is_some() {
+        drop(s);
+        app.nav.lock().unwrap().no_ground();
+        return;
+    }
     if let Some((place, _)) = s.landed.take().filter(|p| !p.0.ends_with('/')) {
         s.keys.nothing.insert(place);
         save(app, &s.keys);
@@ -258,11 +363,13 @@ fn over_the_game(app: &App) -> bool {
     }
     let Some(items) = v["items"].as_array_mut() else { return false };
     if !items.iter().any(|i| i["w"] == "marks") {
-        items.push(json!({ "w": "marks", "query": "w=marks", "x": 60, "y": 220, "width": 420, "height": 520 }));
+        let mut it = json!({ "w": "marks", "query": "w=marks", "x": 60, "y": 220, "width": 420, "height": 520 });
+        layouts::mark(&mut it, None, &app.screens.lock().unwrap());
+        items.push(it);
         save_ingame(app, &v);
         let out = v.clone();
         drop(v);
-        app.hub.send("ingame", &out);
+        app.hub.send("ingame", &layouts::fit(app, &out));
     }
     true
 }
@@ -276,10 +383,32 @@ pub(super) fn close(app: &App, reply: Option<(&str, bool)>) {
             return;
         }
         s.until = 0;
-        s.landed = None;
+        (s.landed, s.ground, s.base) = (None, None, None);
     }
     *app.voice_pending.lock().unwrap() = None;
     tell(app, reply);
+}
+
+/// Shows words of the app over the game for a while.
+pub(super) fn card(app: &App, title: &str, text: &str) {
+    over_the_game(app);
+    let mut v = app.marks.view(wall_ms());
+    v["reply"] = json!({ "title": title, "text": text, "ok": true, "plain": true });
+    app.hub.send("marks", &v);
+}
+
+/// Whether the player wants to be asked what a saved spot is called.
+pub(super) fn wants_name(app: &App) -> bool {
+    !app.marks.0.lock().unwrap().keys.no_name
+}
+
+/// The base stands where the player said: no more questions about that one.
+pub(super) fn base_set(app: &App, name: &str) {
+    let mut s = app.marks.0.lock().unwrap();
+    if let Some((place, _)) = s.landed.take().filter(|p| p.0.ends_with(&format!("/{name}"))) {
+        s.keys.nothing.insert(place);
+        save(app, &s.keys);
+    }
 }
 
 fn tell(app: &App, reply: Option<(&str, bool)>) {
@@ -439,6 +568,7 @@ pub(super) async fn action(State(app): State<St>, Path(action): Path<String>, ta
             return Json(v).into_response();
         }
         "landing" => s.keys.no_landing = b["on"] != true,
+        "name" => s.keys.no_name = b["on"] != true,
         "picture" => s.keys.no_picture = b["on"] != true,
         "hold" => {
             s.hold = if b["on"] == true { wall_ms() + HOLD_MS } else { 0 };

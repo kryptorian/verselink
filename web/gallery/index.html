@@ -20,15 +20,17 @@
   <main class="gal">
     <section class="card" id="blackbox">
       <div class="card-head"><span class="eyebrow">Black box</span><span class="chip info" id="bb-count"></span><span class="bb-acts"><a class="btn small" href="/gallery/montage/">Make a montage…</a><button class="btn small" type="button" id="bb-example">Show an example</button><button class="btn small primary" type="button" id="bb-save">Save the last minute</button></span></div>
-      <p class="sub">When you die, go down, crash or lose your ship, the last minute is saved here as a replay: your own game footage from your video recorder, with your speed, height, G-force, warnings, hull, shields, health and oxygen on top. Without a video you still see the readings.</p>
+      <p class="sub">When you die, go down, crash or lose your ship, the last minute comes here as a replay: your own game footage from your video recorder, with your speed, height, G-force, warnings, hull, shields, health and oxygen on top. Without a video you still see the readings.</p>
       <ul class="bb-ready" id="bb-ready" aria-label="What is ready"></ul>
       <div class="bb-list" id="bb-list"></div>
       <p class="sub" id="bb-empty" hidden>Nothing saved yet. Press “Show an example” to see what a replay looks like.</p>
       <details class="bb-set" id="bb-set"><summary>Black box settings</summary>
         <div class="bb-grid">
           <label class="check"><input type="checkbox" id="bb-on"> Record the last minute</label>
-          <label class="check"><input type="checkbox" id="bb-damage"> Also save after heavy damage and hard crashes</label>
-          <label class="bb-f">When something is saved <select id="bb-after"><option value="open">Open the replay by itself after a death, offer it after the rest</option><option value="card">Always offer it on a small card</option><option value="off">Only save it here</option></select></label>
+          <label class="check"><input type="checkbox" id="bb-damage"> Also after heavy damage and hard crashes</label>
+          <label class="bb-f">After a death, crash or lost ship <select id="bb-auto-save"><option value="save">Save it by itself</option><option value="ask">Ask me first</option><option value="off">Save nothing by itself, only when I save it</option></select></label>
+          <p class="sub" id="bb-auto-note"></p>
+          <label class="bb-f" id="bb-after-row">When something happened <select id="bb-after"><option value="open">Open the replay by itself after a death, show a small card after the rest</option><option value="card">Always show a small card</option><option value="off">Only show it here</option></select></label>
           <label class="bb-f">My video recorder <select id="bb-recorder"><option value="nvidia">NVIDIA Instant Replay (ShadowPlay)</option><option value="amd">AMD Instant Replay (Radeon ReLive)</option><option value="gamebar">Xbox Game Bar</option><option value="auto">Any of them</option><option value="off">No video</option></select></label>
           <p class="sub" id="bb-help"></p>
           <div id="bb-key-row" class="bb-key-row">

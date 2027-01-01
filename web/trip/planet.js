@@ -8,7 +8,8 @@ import { makeFog, makeNews } from "./fog.js";
 import { paintSphere, canPaint, sideOf, keepSide } from "./sphere.js";
 import { layoutSvg, spanOf } from "./blocks.js";
 import { ringSvg } from "./people.js";
-import { guessFor, guessPicture } from "./guess.js";
+import { guessAt, guessFor, rightedPicture } from "./guess.js";
+import { makeJumpPanel, m as heightWords, least as leastWords } from "./jumpheight.js";
 import { step as goOn, WORLDS, worldOf, drawGround, groundAt, isWater, isLand, withDry } from "./ground.js";
 import { makeHeights, namedHills, roundHeights, heatRange, heightGrid, drawnGrid, paintHeat, heatRamp, scaleOf, soilOf, heatBar, heightLines, caveDabs, metres as height } from "./heights.js";
 import { makePainter } from "./painter.js";
@@ -30,10 +31,10 @@ const STEEP = 1.02, FLAT = 0, SIDE = 1.25; // how far the ground leans back: at 
 const upright = (a) => Math.max(-TOP, Math.min(TOP, a));
 
 /** `onLeave({ name, R })`: zoomed out of the planet; `onPaint(dabs | "undo" | "clear")`. */
-export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin, onCorner, onBeach, onPicture } = {}) {
-  el.innerHTML = `<canvas class="ch-stars"></canvas><canvas class="ch-field"></canvas><div class="ch-map"></div><div class="pp"></div><div class="pt"></div><aside class="ch-info" hidden></aside>${WHEEL}<footer class="ch-bar"><span>Pointer <b data-at="pointer">–</b></span><span>You <b data-at="you">–</b></span><span>One square <b data-at="square">–</b></span><span class="ch-heat" hidden><span data-at="over">Height</span> <b data-at="low"></b><i></i><b data-at="high"></b></span><span hidden>Mountains drawn <b data-at="tall"></b> higher</span></footer>`;
+export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin, onCorner, onMove, onBeach, onPicture } = {}) {
+  el.innerHTML = `<canvas class="ch-stars"></canvas><canvas class="ch-field"></canvas><div class="ch-map"></div><div class="pp"></div><div class="pt"></div><aside class="ch-info" hidden></aside><div class="jh" hidden></div>${WHEEL}<footer class="ch-bar"><span>Pointer <b data-at="pointer">–</b></span><span>You <b data-at="you">–</b></span><span>One square <b data-at="square">–</b></span><span class="ch-heat" hidden><span data-at="over">Height</span> <b data-at="low"></b><i></i><b data-at="high"></b></span><span hidden>Mountains drawn <b data-at="tall"></b> higher</span></footer>`;
   const map = el.querySelector(".ch-map"), stars = el.querySelector(".ch-stars"), field = el.querySelector(".ch-field"), id = `pl${Math.random().toString(36).slice(2, 8)}`;
-  const pictures = makePins(el.querySelector(".pp"));
+  const pictures = makePins(el.querySelector(".pp")), jumpPanel = makeJumpPanel(el.querySelector(".jh"));
   const put = (k, t) => { const b = el.querySelector(`[data-at="${k}"]`); if (b.textContent !== t) b.textContent = t; };
   /** Canvas pixels per map pixel for what is only soft or lies under the paint. */
   const soft = () => Math.min(1, 900 / W);
@@ -214,16 +215,36 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
   }
 
   /** The way from a to b along the ground, lifted in the middle: climb, cruise, come down. */
-  function arc(a, b) {
+  function arc(a, b, from = null) {
     const w = apart(a, b), lift = Math.min(0.17, 0.35 * w);
     if (w < 1e-7) return null;
     const flat = [], up = [];
     for (let i = 0; i <= 48; i++) {
       const t = i / 48, q = between(a, b, t), e = Math.min(1, Math.min(t, 1 - t) / 0.3);
-      flat.push(proj(q)); up.push(proj(q, 1 + lift * e * e * (3 - 2 * e)));
+      const s = e * e * (3 - 2 * e), u = proj(q, 1 + lift * s);
+      flat.push(proj(q));
+      // In the air already: it starts at your height, not on the ground.
+      up.push(from && t < 0.5 ? { ...u, x: u.x + from.x * (1 - s), y: u.y + from.y * (1 - s) } : u);
     }
     const path = (ps) => linePath(ps, W, H);
     return { ground: path(flat), climb: path(up.slice(0, 16)), cruise: path(up.slice(15, 34)), descend: path(up.slice(33)), all: path(up) };
+  }
+  /** You in the air, where the map shows the ground from the side: how far your arrow and the jump height stand above
+   *  `at`, your place on the ground. As exaggerated as the way's arc from far off, and never out of the map. */
+  function aloft(j, p, at) {
+    if (!j || j.landed) return null;
+    const a = proj(p), b = proj(p, 1.01), side = Math.hypot(b.x - a.x, b.y - a.y) / (R * 0.01), low = j.ground != null ? j.alt - j.ground : 0, known = j.drive && j.need > low + 100, full = known ? j.need - low : 10000, up = Math.max(0, j.alt - low);
+    if (side < 0.15 || up < 20) return null;
+    const ux = (b.x - a.x) / (R * 0.01) / side, uy = (b.y - a.y) / (R * 0.01) / side;
+    const room = Math.max(40, Math.min(uy < -0.05 ? (at.y - 30) / -uy : uy > 0.05 ? (H - 30 - at.y) / uy : 1e9, Math.abs(ux) > 0.05 ? (ux > 0 ? W - 40 - at.x : at.x - 40) / Math.abs(ux) : 1e9));
+    const top = ramp(0.15, 0.35, side) * Math.min(room / 1.5, H * 0.3, Math.max(50, 0.1 * R * side < 120 ? 0.1 * R * side : 120, (R * side * full) / metres)), part = up <= full ? up / full : 1 + 0.5 * (1 - full / up);
+    return { x: ux * top * part, y: uy * top * part, mark: known && top > 45 ? { x: ux * top, y: uy * top, nx: -uy, ny: ux, words: leastWords(j.need) } : null, part };
+  }
+  /** The line from the ground up to you, with the jump height on it. */
+  function stalk(h, g, ready) {
+    if (!h) return "";
+    const k = h.mark, end = k && h.part < 1 ? k : null, l = k && { x: g.x + k.x, y: g.y + k.y };
+    return `<g class="al${ready ? " ready" : ""}">${end ? `<path d="M${n1(g.x + h.x)} ${n1(g.y + h.y)}L${n1(l.x)} ${n1(l.y)}" class="al-rest"/>` : ""}<path d="M${n1(g.x)} ${n1(g.y)}L${n1(g.x + h.x)} ${n1(g.y + h.y)}" class="al-line"/><circle cx="${n1(g.x)}" cy="${n1(g.y)}" r="3.5" class="al-foot"/>${k ? `<path d="M${n1(l.x - 15 * k.nx)} ${n1(l.y - 15 * k.ny)}L${n1(l.x + 15 * k.nx)} ${n1(l.y + 15 * k.ny)}" class="al-need"/><text x="${n1(l.x - 20)}" y="${n1(l.y + 4)}" text-anchor="end">Jump from ${k.words}</text>` : ""}</g>`;
   }
   const track = (ps) => linePath((ps ?? []).map(latLon).flatMap((p, i, l) => {
     if (!i) return [proj(p)];
@@ -283,11 +304,11 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
     stand1 = stand;
     const stroke = painter.dabs();
     // Land and seas as they may be, where you haven't been: rough, so close to the ground they fade away.
-    const g1 = v.explore ? guessFor(name, v.points, [sx, sy], v.spin) : null, much = g1?.on ? 1 - ramp(12, 60, R / low) : 0, guess = much > 0.01 ? { picture: guessPicture(name), turn: g1.turn, much } : null;
+    const g1 = v.explore ? guessFor(name, v.points, [sx, sy], v.spin) : null, much = g1?.on ? 1 - ramp(12, 60, R / low) : 0, guess = much > 0.01 ? { picture: righted(g1), turn: g1.turn, much } : null;
     // All this stays as it is until something in it changes: the page draws the map again at every telemetry
     // message, and this is the expensive part.
     const sight = [W, H, R, lat, lon, off.x, off.y, roll, lean, steep].join("|"), t0 = performance.now(), moving = !!kept.view && sight !== kept.view && (t0 - kept.at < 250 || !!(held || around || flight || leaning));
-    const now = [sight, D(), deep, sx, sy, v.sun, name, painted.world, relief, times, foot, clear, step, guess?.turn, guess?.much, range?.low, range?.high, stroke.length, stroke.at(-1)?.join(), ...[v.lit?.length ? v.lit : null, v.areas?.length ? v.areas : null, painted.dabs, hills, caves, ...parts].map(numberOf)].join("|");
+    const now = [sight, D(), deep, sx, sy, v.sun, name, painted.world, relief, times, foot, clear, step, guess?.turn, guess?.much, numberOf(guess?.picture), range?.low, range?.high, stroke.length, stroke.at(-1)?.join(), ...[v.lit?.length ? v.lit : null, v.areas?.length ? v.areas : null, painted.dabs, hills, caves, ...parts].map(numberOf)].join("|");
     if (now !== kept.now) {
       /** Not behind a mountain. */
       const open = (l, s) => { const u = three && R > low ? under(s) : null; return !u || apart(u, l) * R < 40; };
@@ -343,7 +364,7 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
 
     // ---- spots, and those out of sight at the edge
     const lines = three ? null : net(step), tgt = v.points.find((p) => p.id === v.target), taken = [];
-    const you = v.you ? latLon(v.you) : null, me = you && !v.fit ? stand(you) : null, shown = me && me.front && inside(me, 20);
+    const you = v.you ? latLon(v.you) : null, under1 = you && !v.fit ? stand(you) : null, shown = under1 && under1.front && inside(under1, 20), air = shown ? aloft(v.jumpable, you, under1) : null, me = air ? { ...under1, x: under1.x + air.x, y: under1.y + air.y } : under1;
     if (shown) taken.push([me.x - 11, me.y - 11, me.x + 11, me.y + 11]);
     if (el.querySelector(".pt.on")) taken.push([0, 0, 190, H]);
     // A spot with a layout: the grey blocks stand at the place as big as they are, and its sign above them.
@@ -363,7 +384,7 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
       return { p, s, r, a, on: p.id === v.target };
     });
     const name1 = namer(taken, W, H);
-    const myName = shown ? name1(me.x, me.y, 11, "You", "", "you") : "";
+    const myName = shown ? name1(me.x, me.y, air && v.jumpable.drive ? 18 : 11, air ? `You, ${heightWords(v.jumpable.alt)}` : "You", "", "you") : "";
     let marks = "", rim = "";
     for (const { p, s, r, a, on } of spots) {
       const big = on || p.near ? r + 5 : r, label = name1(s.x, s.y, big, `${on ? "◎ " : ""}${pin?.id === p.id ? p.full : p.label}`, "", on ? "on" : "");
@@ -404,7 +425,8 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
 
     // ---- your ways, and you
     const via = v.via != null && v.via !== v.target ? v.points.find((p) => p.id === v.via) : null, to = tgt && latLon(tgt.pos);
-    const jump = you && tgt && v.via != null ? arc(you, via ? latLon(via.pos) : to) : null, way = you && tgt && !(jump && !via) ? arc(via ? latLon(via.pos) : you, to) : null;
+    const g0 = air && proj(you), from = air ? { x: me.x - g0.x, y: me.y - g0.y } : null;
+    const jump = you && tgt && v.via != null ? arc(you, via ? latLon(via.pos) : to, from) : null, way = you && tgt && !(jump && !via) ? arc(via ? latLon(via.pos) : you, to, jump ? null : from) : null;
     const aim = shown && nose != null ? noseAngle(you, nose) : null;
     map.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="ch-svg" role="img" aria-label="Map of ${esc(name)}, one square is ${far(square)}">
       ${ball}${slopes}${three ? "" : `<path d="${lines.d}" class="ch-net pl-net${R > least() ? " near" : ""}"/><path d="${lines.mainline}" class="pl-equator"/>`}
@@ -413,8 +435,10 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
       ${[jump, way].filter(Boolean).map((a) => `<path d="${a.ground}" class="gl-track"/>`).join("")}${jump ? `<path d="${jump.all}" class="gl-way gl-jump"/>` : ""}
       ${way ? `<path d="${way.climb}" class="gl-way gl-climb"/><path d="${way.cruise}" class="gl-way"/><path d="${way.descend}" class="gl-way gl-down"/>` : ""}
       <g class="ch-tick">${three ? "" : lines.ticks}</g>${rim}${builds}${marks}
-      ${shown ? `<g class="gl-you" transform="translate(${n1(me.x)} ${n1(me.y)})"><title>You</title><circle r="11" class="gl-pulse"/>${aim == null ? '<circle r="4" class="gl-dot"/>' : `<path class="gl-nose" d="M0 -9.5 L6.5 7 L0 3.5 L-6.5 7 Z" transform="rotate(${n1(aim)})"/>`}</g>${myName}` : ""}
+      ${air ? stalk(air, under1, v.jumpable.ready) : ""}
+      ${shown ? `<g class="gl-you" transform="translate(${n1(me.x)} ${n1(me.y)})"><title>You</title><circle r="11" class="gl-pulse"/>${jumpRing(v.jumpable)}${aim == null ? '<circle r="4" class="gl-dot"/>' : `<path class="gl-nose" d="M0 -9.5 L6.5 7 L0 3.5 L-6.5 7 Z" transform="rotate(${n1(aim)})"/>`}</g>${myName}` : ""}
       ${v.corners ? corners(v.corners, stand) : ""}${pops}<circle class="pt-brush" r="0"/></svg>`;
+    jumpPanel.update(v.jumpable ?? null);
     painter.ring(map.querySelector(".pt-brush"));
     painter.state({ name, undo: painted.undo, any: painted.dabs.some((d) => isWater(d) || isLand(d)), air: v.air, look: relief, heights: !!hills, solid, caves: holes().length });
     put("you", you ? fmtLatLon(v.you) : "not known here");
@@ -428,6 +452,12 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
     if (clear && clear < 1 && !clearing) clearing = requestAnimationFrame(() => { clearing = 0; draw(); });
   }
 
+  /** Around you: how much of the way up to the jump height you have; whole and green once you're there. */
+  function jumpRing(j) {
+    if (!j?.drive || j.need == null) return "";
+    const a = 2 * Math.PI * Math.min(0.9999, j.part), r = 17;
+    return `<g class="jh-ring${j.ready ? " ready" : ""}"><circle r="${r}"/>${j.ready ? `<circle r="${r}" class="on"/>` : a > 0.02 ? `<path d="M0 ${-r}A${r} ${r} 0 ${a > Math.PI ? 1 : 0} 1 ${n1(r * Math.sin(a))} ${n1(-r * Math.cos(a))}"/>` : ""}</g>`;
+  }
   /** Whether the height there is only estimated: the nearest point nobody measured. */
   function guessed(l) {
     if (!known?.guess?.length) return false;
@@ -444,9 +474,32 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
     return `<g class="es-pick">${at.length > 1 ? `<path d="M${round.map((c) => `${n1(c.s.x)} ${n1(c.s.y)}`).join("L")}Z"/>` : ""}${at.map((c) => `<g transform="translate(${n1(c.s.x)} ${n1(c.s.y)})"><circle r="10"/><text y="4" text-anchor="middle">${c.n}</text></g>`).join("")}</g>`;
   }
 
+  const guessOn = () => { const g = view.explore ? guessFor(name, view.points, [sx, sy], view.spin) : null; return g?.on ? g : null; };
+  /** The estimate as your own map puts it right: land and water you painted, heights you measured, spots that stand on the
+   *  ground. Worked out again only when one of these or the way it lies changes. */
+  const DRY = ["base", "camp", "city", "cave", "mining"], GROUND = ["sand", "rock", "grass", "leafy", "pines", "palms", "snow", "cave"];
+  const isDry = (p) => { const l = p.look?.icons ?? []; return DRY.includes(p.kind) || (p.kind === "mission" && !l.includes("water") && l.some((k) => GROUND.includes(k))); };
+  let right1 = { key: "" };
+  function righted(g) {
+    const spots = view.points.filter(isDry), key = [name, sx, sy, g.turn, numberOf(known), numberOf(painted.dabs), painted.dabs.length, spots.map((p) => p.id + p.kind + Math.round(p.pos.x)).join()].join("|");
+    if (right1.key === key) return right1.picture;
+    const dabs = withDry(painted.dabs, known?.dry, metres), facts = [], add = ([a, o], other) => { const k = groundAt(dabs, { lat: a, lon: o }), w = k ? (k === "edge" ? null : k === "water") : other; if (w != null) facts.push([a, o, w]); };
+    for (const d of dabs) if (d[3] === "water" || d[3] === "land") add(d, null);
+    // A height at sea level is water only where you said that there is some; well above it, it's land.
+    if (known?.sea) for (const [a, o, h] of known.ground) add([a, o], h > 15 ? false : known.water && Math.abs(h) <= 2 ? true : null);
+    for (const p of spots) { const l = latLon(p.pos); add([l.lat, l.lon], false); }
+    right1 = { key, picture: rightedPicture(name, facts, [sx, sy], g.turn) };
+    return right1.picture;
+  }
+  /** What a place you haven't uncovered may be, by the estimate (guess.js). */
+  function maybe(l) {
+    if (hills?.at(l) != null || view.lit?.some(([a, o, r]) => apart(l, { lat: a, lon: o }) <= r)) return "";
+    const g = guessOn(), kind = g && guessAt(righted(g), l, [sx, sy], g.turn);
+    return kind ? `Uncharted, maybe ${kind}` : g ? "Uncharted" : "";
+  }
   function panel() {
     const v = view, mine = pin && v.points.find((p) => p.id === pin.id), dabs = withDry(painted.dabs, known?.dry, metres);
-    const rows = (p) => { const l = latLon(p.pos); return [["Place", fmtLatLon(p.pos)], ["Height", hills?.at(l) == null ? "" : `${guessed(l) ? "≈ " : ""}${height(hills.at(l))}${guessed(l) ? ", estimated" : known.sea ? "" : " over your lowest"}`], ["Ground", { water: "Water", land: "Land", edge: "The water's edge" }[groundAt(dabs, l)] ?? (known?.sea && Math.abs(hills?.at(l) ?? 99) <= 4 ? "Water, at sea level" : "")], ["From you", v.you ? far(groundM(v.you, p.pos)) : ""], ...(p.deeds ?? [])]; };
+    const rows = (p) => { const l = latLon(p.pos); return [["Place", fmtLatLon(p.pos)], ["Height", hills?.at(l) == null ? "" : `${guessed(l) ? "≈ " : ""}${height(hills.at(l))}${guessed(l) ? ", estimated" : known.sea ? "" : " over your lowest"}`], ["Ground", { water: "Water", land: "Land", edge: "The water's edge" }[groundAt(dabs, l)] ?? (known?.sea && Math.abs(hills?.at(l) ?? 99) <= 4 ? "Water, at sea level" : p.id === -1 ? maybe(l) : "")], ["From you", v.you ? far(groundM(v.you, p.pos)) : ""], ...(p.deeds ?? [])]; };
     if (drop) { panes.pin("This place", rows({ id: -1, pos: fromLatLon({ ...drop, r: metres }) }), v.placing ? "Put the picture here" : "◎ Set waypoint here", v.beach && !v.placing ? "I'm on the beach, water is here" : ""); pictures.card(null); return; }
     if (mine) { pictures.peek(over?.id === mine.id ? mine : null); if (pin.a) panes.place(mine, v.target, rows(mine), null, holes().some((c) => c.id === mine.id) ? "◗ In 3D" : "", v.looking?.id === mine.id ? v.looking.text : ""); else panes.hide(); return; }
     const p = over && v.points.find((x) => x.id === over.id);
@@ -455,7 +508,7 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
     if (p) { panes.note(p.full, `${KIND_LABEL[p.kind] ?? KIND_LABEL.other}${p.near ? ", about here" : ""}`, rows(p), "Click to fly in"); return; }
     if (!name) { panes.hide(); return; }
     const w = WORLDS[worldOf(name, painted.world)]?.label;
-    panes.note(esc(name), `${v.moon ? "Moon" : "Planet"}${w ? `, ${w.toLowerCase()}` : ""}`, [["Spots", v.points.length], ["Explored", v.seen || "nothing yet"], ["Radius", v.r ? far(v.r) : ""]], "", onKind ? (v.moon ? "moon" : "planet") : "");
+    panes.note(esc(name), `${v.moon ? "Moon" : "Planet"}${w ? `, ${w.toLowerCase()}` : ""}`, [["Spots", v.points.length], ["Explored", v.seen || "nothing yet"], ["Uncharted", guessOn() ? "estimated look" : ""], ["Radius", v.r ? far(v.r) : ""]], "", onKind ? (v.moon ? "moon" : "planet") : "");
   }
 
   /** Keeps the pin as a spot of yours and makes it the waypoint. */
@@ -578,8 +631,8 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
       return;
     }
     const was = over;
-    over = painter.on() ? null : (near(seen, q, 12) ?? near(rims, q, 12))?.p ?? null;
-    if (over?.id !== was?.id) { map.style.cursor = over ? "pointer" : ""; panel(); }
+    over = painter.on() || view?.moving ? null : (near(seen, q, 12) ?? near(rims, q, 12))?.p ?? null;
+    if (over?.id !== was?.id) { map.style.cursor = over ? "pointer" : view?.moving ? "crosshair" : ""; panel(); }
   });
   /** The building under the pointer: its spot and which one of it. */
   const built = (e) => { const b = document.elementsFromPoint(e.clientX, e.clientY).find((x) => map.contains(x) && x.closest(".bl"))?.closest("[data-b]"); return b ? { id: +b.closest(".bl").dataset.id, block: +b.dataset.b } : null; };
@@ -594,6 +647,8 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
     painter.up(e);
     if (still) { menu(e, still); return; }
     if (!h || h.moved || e.type !== "pointerup") return;
+    // A spot being moved goes exactly there, also right beside another one.
+    if (view?.moving) { const g = h.p && under(h.q); if (g) onMove({ lat: g.lat, lon: wrap(g.lon) }); return; }
     if (view?.corners) { const s = near(seen, h.q, 14), g = !s && h.p && under(h.q); if (s) onCorner({ id: s.p.id }); else if (g) onCorner({ lat: g.lat, lon: wrap(g.lon) }); return; }
     const at0 = near(seen, h.q, 14) ?? near(rims, h.q, 14), base = !at0 && built(e), hit = at0 ?? (base && { p: { id: base.id } }), at = !hit && onPin && h.p && under(h.q), old = at && drop && stand1?.(drop);
     // On the ground: a pin that tells its height; the same place again takes it away.
@@ -631,6 +686,8 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
         flight = requestAnimationFrame(more);
       });
     },
+    /** Flies in until an area `wide` metres across fills most of the map. */
+    look({ lat, lon }, wide) { stop(); pin = drop = null; tail = false; hand = true; travel({ lat: upright(lat), lon, R: Math.min(closest(), (metres * 0.7 * Math.min(W, H)) / wide) }); },
     zoomTo,
     zoom(by) { if (cavern.isOpen()) { if (by) cavern.zoom(by > 0 ? 0.8 : 1.25); else cavern.home(); return; } if (by) { zoomTo(by > 0 ? 0.5 : 2); return; } stop(); pin = drop = null; hand = tail = false; draw(); },
     /** Turns this place to the front, unless you're looking around yourself. */

@@ -30,6 +30,11 @@ export function openMenu({ x, y }, what, c) {
     add(stop ? "Take it off the trip" : "Add to the trip", () => c.post(stop ? "trip_remove" : "trip_add", { id: b.id }));
     add("Show it on the map", () => c.show(b.id));
     add("", null);
+    if (!b.space && !one && b.local) {
+      add("Move it to where I am", () => c.post("move_here", { id: b.id }));
+      add("Move it on the map", () => c.move(b));
+      add("", null);
+    }
     add("Rename", async () => { const t = await askText("New name", b.name, { ok: "Rename" }); if (t != null) c.post("rename", { id: b.id, name: t }); });
     add("Edit type, note and icons", () => c.edit(b.id));
     if (b.shot) add("Open the picture big", () => openBig(b, b.name));
@@ -47,6 +52,7 @@ export function openMenu({ x, y }, what, c) {
     head = "This place"; under = esc(c.body() ?? "");
     add("Set waypoint here", () => c.pin(what.at, true));
     add("Save a spot here", () => c.pin(what.at, false));
+    if (s.spins?.[c.body()]) add("Map the area around here", () => c.survey(what.at));
   }
   const m = shown = document.createElement("div");
   m.className = "ex-menu"; m.setAttribute("role", "menu");

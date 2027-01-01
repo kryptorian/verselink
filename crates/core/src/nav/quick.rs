@@ -27,7 +27,9 @@ pub const GROUND: &[Mark] = &[
     ("save enemy", "Enemy", "enemy"),
     ("save location", "Location", "place"),
     ("save camp", "Camp", "camp"),
+    OBJECTIVE,
 ];
+pub const OBJECTIVE: Mark = ("save mission objective", "My mission objective", "mission");
 pub const SPACE: &[Mark] = &[
     ("save asteroid area", "Asteroids", "asteroids"),
     ("save nebula", "Nebula", "nebula"),
@@ -37,7 +39,23 @@ pub const SPACE: &[Mark] = &[
     ("save mining spot", "Ore", "mining"),
     ("save enemy", "Enemy", "enemy"),
     ("save space marker", "Marker", "other"),
+    OBJECTIVE,
 ];
+/// Puts the base the player landed at where they are (bases.rs); its name stands in the label.
+pub const BASE_HERE: Mark = ("base is here", "My base is here", "base");
+/// What the ground can be like at a mission's objective (objective.rs).
+pub const TERRAIN: [Mark; 8] = [
+    ("terrain water", "Water", "water"),
+    ("terrain beach", "Beach", "beach"),
+    ("terrain sand", "Sand", "sand"),
+    ("terrain rock", "Rock", "rock"),
+    ("terrain grass", "Grass", "grass"),
+    ("terrain forest", "Forest", "leafy"),
+    ("terrain snow", "Snow", "snow"),
+    ("terrain cave", "Cave", "cave"),
+];
+/// What can be where the player landed, by number.
+const LANDED: [&str; 7] = ["save base", "save camp", "save cave", "save mining spot", "save wreck", "save enemy", "save location"];
 /// While water spreads with the ship this takes the place of "fill with water".
 const STOP: Mark = ("stop filling", "Stop filling", "stop");
 
@@ -46,10 +64,12 @@ pub(super) enum Done {
     /// A stroke on this planet, by its number (paint.rs).
     Painted(String, u64),
     Saved(u64),
+    Moved(Box<Bookmark>),
+    Cleared(bases::Cleared),
 }
 
 /// Where a mark goes: the position, its time, and whether it comes from the ship's own numbers.
-type Spot = (Pos, i64, bool);
+pub(super) type Spot = (Pos, i64, bool);
 
 impl Nav {
     pub fn quick_marks(&self, space: bool) -> Vec<Mark> {
@@ -58,6 +78,12 @@ impl Nav {
             list[0] = STOP;
         }
         list
+    }
+
+    /// What to offer after a landing; the objective only with a mission tracked.
+    pub fn landed_marks(&self) -> Vec<Mark> {
+        let own = self.tracked().is_some().then_some(OBJECTIVE);
+        own.into_iter().chain(LANDED.iter().filter_map(|p| GROUND.iter().find(|m| m.0 == *p).copied())).collect()
     }
 
     /// Whether marks are about space now, not about the ground below.
@@ -77,7 +103,7 @@ impl Nav {
         self.explore.speed <= 20.0 && self.fixes.last().is_none_or(|f| now_ms - f.at_ms > NOW_MS)
     }
 
-    fn spot_now(&self, frame: Option<&Value>, now_ms: i64) -> Result<Spot, String> {
+    pub(super) fn spot_now(&self, frame: Option<&Value>, now_ms: i64) -> Result<Spot, String> {
         let f = self.fixes.last().ok_or("No position yet: type /showlocation in the game chat first.")?;
         let at_fix = (f.pos, f.at_ms, false);
         let age = now_ms - f.at_ms;
@@ -152,6 +178,8 @@ impl Nav {
                 self.explore_changed();
                 Ok("Took the last mark off the map.".into())
             }
+            Done::Moved(was) => self.put_back(*was),
+            Done::Cleared(what) => Ok(self.bring_back(what)),
             Done::Saved(id) => {
                 let name = self.saved.bookmarks.iter().find(|b| b.id == id).map(|b| b.name.clone()).ok_or("That spot is gone already.")?;
                 self.delete(id);
@@ -162,7 +190,7 @@ impl Nav {
 }
 
 /// Metres along the ground between two places of a planet.
-fn sphere_m(a: Pos, b: Pos) -> f64 {
+pub(super) fn sphere_m(a: Pos, b: Pos) -> f64 {
     let k = a.len().max(1.0) / b.len().max(1.0);
     a.sub(Pos { x: b.x * k, y: b.y * k, z: b.z * k }).len()
 }
@@ -218,8 +246,8 @@ mod tests {
         // There now: exact, and it can be shared.
         n.land_here(Some(&f), true, t).unwrap();
         let id = n.save_here("", "cave", "", Some(&f), t).unwrap().id;
-        n.fix(pos, "", "Daymar", true, t + 1_000);
-        n.move_here(id).unwrap();
+        n.fix(Pos { z: 1.0, ..pos }, "", "Daymar", true, t + 1_000);
+        n.move_here(Some(id), None, t + 1_000).unwrap();
         assert!(n.share(id, "Cave", "Daymar").is_ok());
     }
 
@@ -254,7 +282,7 @@ mod tests {
     #[test]
     fn every_mark_is_a_command_for_the_app_only() {
         use crate::copilot::{parse, Command};
-        for (p, label, _) in GROUND.iter().chain(SPACE).chain([&STOP]) {
+        for (p, label, _) in GROUND.iter().chain(SPACE).chain(&TERRAIN).chain([&STOP]) {
             assert!(matches!(parse(p), Some(Command::Nav(_))), "{p}");
             assert!(!label.is_empty());
         }

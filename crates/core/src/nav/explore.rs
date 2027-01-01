@@ -93,6 +93,7 @@ pub(super) struct Explore {
     /// That jump goes to a planet or moon itself.
     to_globe: bool,
     arrived: Option<Arrived>,
+    pub(super) objective: Option<objective::Objective>,
     over: Option<Over>,
     last_ms: i64,
     pub(super) speed: f64,
@@ -278,7 +279,7 @@ impl Nav {
         self.explore.speed = v;
         let qt = &ship["quantum_travel"];
         if qt["state"] == "QUANTUM_TRAVEL_STATE_TRAVELING" {
-            (self.explore.arrived, self.explore.over) = (None, None);
+            (self.explore.arrived, self.explore.over, self.explore.objective) = (None, None, None);
             let left = qt["remaining_distance_m"].as_f64();
             let name = qt.pointer("/destination/display_name").and_then(Value::as_str).unwrap_or("").trim();
             let j = self.explore.jump.get_or_insert_with(|| (String::new(), 0.0, None));
@@ -307,6 +308,12 @@ impl Nav {
                     }
                     out.ask = Some(name.clone());
                 }
+                // What the mission sends you to, by its own marker or by the place in its text.
+                let sent = blank || self.tracked().is_some_and(|(t, o)| self.place_in(o, t).as_deref() == Some(name.as_str()));
+                let kind = if sent { self.at_objective(now_ms) } else { None };
+                if titled && out.ask.is_some() {
+                    out.ask = kind;
+                }
                 if !titled {
                     out.bare = self.bare_spot(&name);
                 }
@@ -318,6 +325,7 @@ impl Nav {
             (self.explore.arrived, self.explore.over) = (None, None);
             return out;
         }
+        self.leave_objective(v * dt, now_ms);
         if let Some(a) = &mut self.explore.arrived {
             a.flown_m += v * dt;
             if a.flown_m > ARRIVED_M || now_ms - a.at_ms > ARRIVED_MS {
@@ -468,27 +476,26 @@ impl Nav {
             Over { body: f.body_key().to_owned(), fix_ms: f.at_ms, lat: (l.z / r).asin(), lon: l.y.atan2(l.x), r, moved: 0.0, measured: 0.0 }
         });
         self.store_explored(f.at_ms);
-        if !self.saved.found_off && self.calib.is_none() {
-            self.find_place(f, place, ins("altitude"));
+        if self.calib.is_none() {
+            let at = f.at_ms;
+            let own = !self.saved.found_off && self.find_place(f, place, ins("altitude"));
+            self.objective_fix(own, frame, at);
         }
         if let Some(c) = cave {
             self.explore.news = Some(self.explore.news.take().map_or(c.clone(), |n| format!("{n} {c}")));
         }
     }
 
-    fn find_place(&mut self, mut f: Fix, at: Option<String>, alt: Option<f64>) {
+    /// Whether this position belongs to a place with a name of its own (a mission's objective: objective.rs).
+    fn find_place(&mut self, mut f: Fix, at: Option<String>, alt: Option<f64>) -> bool {
         let near = self.explore.arrived.take_if(|a| f.at_ms - a.at_ms <= ARRIVED_MS);
-        let (exact, titled) = (at.is_some(), at.is_none() && near.as_ref().is_some_and(|a| a.titled));
-        let Some(mut name) = at.or(near.map(|a| a.name)) else { return };
+        let exact = at.is_some();
+        let Some(name) = at.or(near.filter(|a| !a.titled).map(|a| a.name)) else { return false };
         let system = system_of(&f.body, &f.path).to_owned();
         if f.body == name {
             (f.body, f.surface) = (space_in(&system), false);
         }
-        if titled {
-            let Some(own) = self.mission_name(&name, &f) else { return };
-            name = own;
-        }
-        if let Some(b) = self.saved.bookmarks.iter_mut().find(|b| !titled && b.is_named(&name) && (b.system().is_empty() || system.is_empty() || b.system() == system)) {
+        if let Some(b) = self.saved.bookmarks.iter_mut().find(|b| b.is_named(&name) && (b.system().is_empty() || system.is_empty() || b.system() == system)) {
             // Now you're really there: that position is better than the one from the jump.
             if exact && b.near {
                 (b.pos, b.saved_ms, b.body, b.path, b.surface, b.near, b.flown) = (f.pos, f.at_ms, f.body.clone(), f.path.clone(), f.surface, false, false);
@@ -496,10 +503,10 @@ impl Nav {
                 self.store();
             }
             self.explore.bare = self.bare_spot(&name);
-            return;
+            return true;
         }
         if self.saved.found_hidden.contains(&name) || self.saved.bookmarks.len() >= MAX_BOOKMARKS {
-            return;
+            return true;
         }
         // In space or high over a planet it's a station (the player can change the type).
         let high = is_space(&f.body) || alt.is_some_and(|a| a > self.high_over(&f.body));
@@ -513,6 +520,7 @@ impl Nav {
         self.explore.bare = Some((self.saved.next_id, name.clone()));
         self.explore.pictured.insert(self.saved.next_id);
         self.store();
+        true
     }
 
     /// The place you're at by the game's location names: not the planet, the star system or your ship.
@@ -558,16 +566,6 @@ impl Nav {
     pub fn unhide_found(&mut self) {
         self.saved.found_hidden.clear();
         self.store();
-    }
-
-    /// Puts a spot where the last position was taken.
-    pub fn move_here(&mut self, id: u64) -> Result<String, String> {
-        let f = self.fixes.last().ok_or("No position yet: type /showlocation in the game chat first.")?;
-        let b = self.saved.bookmarks.iter_mut().find(|b| b.id == id).ok_or("No such bookmark.")?;
-        (b.pos, b.saved_ms, b.body, b.path, b.surface, b.near, b.flown) = (f.pos, f.at_ms, f.body.clone(), f.path.clone(), f.surface, false, false);
-        let said = format!("{} is now where you took your last position.", b.name);
-        self.store();
-        Ok(said)
     }
 
     /// Covers a planet's map again.
@@ -762,13 +760,14 @@ mod tests {
         assert_eq!(n.deeds_view()[0]["missions"], json!([["Haul", 1]]));
         let (s, _) = go(&mut n, 100_000, "Kudre Ore", "Haul", "Deliver 0/8 boxes to Kudre Ore");
         assert_eq!((s.ask, s.bare), (None, None));
-        // No place in the text: the mission's own name, another number for another place.
-        for (i, name) in [(5.0, "Clear the wreck"), (9.0, "Clear the wreck 2")] {
+        // No place in the text: the type of objective, another number for another place.
+        for (i, name) in [(5.0, "Combat objective"), (9.0, "Combat objective 2")] {
             let t = 1_000_000 * i as i64;
             let (s, f) = go(&mut n, t, "Mission Objective", "Clear the wreck", "Eliminate hostiles 0/5");
-            assert_eq!(s.ask.as_deref(), (i == 5.0).then_some("Clear the wreck"));
+            assert_eq!(s.ask.as_deref(), (i == 5.0).then_some("Combat objective"));
             typed(&mut n, p(i), &f, t + 5_000);
-            assert_eq!(n.saved.bookmarks.last().unwrap().name, name);
+            let b = n.saved.bookmarks.last().unwrap();
+            assert_eq!((b.name.as_str(), b.kind.as_str(), b.note.as_str(), b.near), (name, "mission", "Mission: Clear the wreck", true));
         }
         let (_, f) = go(&mut n, 20_000_000, "", "Clear the wreck", "Eliminate hostiles 0/5");
         typed(&mut n, Pos { x: p(9.0).x + 500.0, ..p(9.0) }, &f, 20_005_000);

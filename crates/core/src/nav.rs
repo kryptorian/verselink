@@ -18,10 +18,13 @@ mod share;
 mod track;
 mod aim;
 mod areas;
+mod bases;
 mod blocks;
 mod bodies;
 mod deeds;
+mod marker;
 mod mission;
+pub mod objective;
 use bodies::{by_id, is_globe, station_name};
 mod explore;
 mod fields;
@@ -34,9 +37,12 @@ mod sections;
 pub mod quick;
 mod sky;
 mod still;
+mod survey;
+pub use survey::SurveyNews;
 mod trip;
 
 pub use fields::SharedField;
+pub use marker::distance_in;
 pub use paint::SharedMap;
 pub use planets::{stations, system_of_body};
 pub use pictures::{Cut, Look, ICONS};
@@ -53,8 +59,8 @@ const FIX_PAIR_MS: i64 = 15 * 60 * 1000;
 pub const CALIB_GAP_MS: i64 = 60_000;
 /// Height above sea level from which a quantum drive can engage, per planet and moon: the game's
 /// quantum "obstruction radius" minus the body's radius (api.star-citizen.wiki, Dec 2026). Bodies
-/// not listed (the Nyx planets had no value) are learned from the player's own jumps.
-const JUMP_ALT_M: [(&str, f64); 32] = [
+/// not listed are learned from the player's own jumps, and a jump from lower down corrects the list.
+const JUMP_ALT_M: [(&str, f64); 33] = [
     ("Hurston", 8_900.0), ("Arial", 5_050.0), ("Aberdeen", 5_048.0), ("Magda", 5_017.0), ("Ita", 4_000.0),
     ("Crusader", 90_000.0), ("Cellin", 3_667.0), ("Daymar", 3_833.0), ("Yela", 4_000.0),
     ("ArcCorp", 7_130.0), ("Lyria", 4_000.0), ("Wala", 3_167.0),
@@ -62,7 +68,7 @@ const JUMP_ALT_M: [(&str, f64); 32] = [
     ("Pyro I", 8_000.0), ("Monox", 8_000.0), ("Pyro II", 8_000.0), ("Bloom", 8_000.0), ("Pyro III", 8_000.0), ("Pyro IV", 8_000.0),
     ("Pyro V", 72_700.0), ("Terminus", 8_000.0), ("Pyro VI", 8_000.0),
     ("Ignis", 4_000.0), ("Vatra", 4_000.0), ("Adir", 4_000.0), ("Fairo", 4_000.0), ("Fuego", 4_000.0), ("Vuur", 4_000.0),
-    ("Delamar", 8_000.0),
+    ("Nyx I", 8_900.0), ("Delamar", 2_000.0),
 ];
 /// Air this thin (share of the density at sea level) counts as thin.
 const THIN: f64 = 0.10;
@@ -389,7 +395,7 @@ impl Fix {
 }
 
 /// Bookmark kinds the page (web/placekinds.js) and voice know. Unknown values become "other".
-pub const KINDS: [&str; 18] = ["place", "station", "rockstation", "planet", "moon", "asteroids", "nebula", "gate", "city", "base", "camp", "cave", "mining", "wreck", "secret", "favourite", "enemy", "other"];
+pub const KINDS: [&str; 19] = ["place", "station", "rockstation", "planet", "moon", "asteroids", "nebula", "gate", "city", "base", "camp", "cave", "mining", "wreck", "secret", "favourite", "enemy", "mission", "other"];
 
 fn default_kind() -> String {
     "place".into()
@@ -426,6 +432,9 @@ pub struct Fix {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
+    /// The mapping mission under way (nav/survey.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    survey: Option<survey::Survey>,
     /// Whether the game's compass numbers run the other way round from ours (learned from two
     /// fixes in a moving ship, whose heading the game reports). None: not known yet.
     #[serde(default)]
@@ -470,6 +479,8 @@ struct Saved {
     /// Places the player took off the map, and the ones told about already.
     #[serde(default)]
     found_hidden: Vec<String>,
+    /// The last marker found by flying at it (marker.rs): done again, it moves.
+    marker: Option<u64>,
     #[serde(default)]
     found_asked: Vec<String>,
     /// What the player says a named place is, one of KINDS (nav/bodies.rs).
@@ -504,6 +515,7 @@ pub struct Nav {
     trip_msg: Option<String>,
     /// Which way the ship points in space, learned from how it flies (nav/aim.rs).
     aim: aim::Aim,
+    finder: Option<marker::Finder>,
     /// How you moved since the last fix, for the map of space (nav/sky.rs).
     sky: sky::Sky,
     explore: explore::Explore,
@@ -546,7 +558,7 @@ impl Nav {
             saved.trip.started = false;
         }
         let track = path.as_deref().map(Self::load_track).unwrap_or_default();
-        let mut nav = Self { track, explore: Default::default(), paint: Default::default(), fields: Default::default(), galaxy: Default::default(), deeds: Default::default(), quick: Vec::new(), trip_msg: None, aim: Default::default(), sky: Default::default(), path, saved, fixes: Vec::new(), calib: None, calib_msg: None, trail: Vec::new(), calib_said: 0, last_alt: None, in_quantum: false, went_to: None, air_dirty: false, air_saved_ms: 0 };
+        let mut nav = Self { track, explore: Default::default(), paint: Default::default(), fields: Default::default(), galaxy: Default::default(), deeds: Default::default(), quick: Vec::new(), trip_msg: None, aim: Default::default(), finder: None, sky: Default::default(), path, saved, fixes: Vec::new(), calib: None, calib_msg: None, trail: Vec::new(), calib_said: 0, last_alt: None, in_quantum: false, went_to: None, air_dirty: false, air_saved_ms: 0 };
         // Shared spots from before they said who mapped them.
         nav.saved.bookmarks.iter_mut().filter(|b| b.by.is_empty() && b.note == "Shared with you.").for_each(|b| b.by = share::FRIEND.into());
         nav.load_explored();
@@ -665,6 +677,11 @@ impl Nav {
         Ok(())
     }
 
+    /// How high over sea level the quantum drive needs you at `body`, when known.
+    pub fn jump_height(&self, body: &str) -> Option<f64> {
+        self.heights()[body]["jump_m"].as_f64()
+    }
+
     /// Heights to climb to, per body: { jump_m, jump_from: "data" | "seen", thin_m, airless }.
     fn heights(&self) -> Value {
         let mut out = serde_json::Map::new();
@@ -673,6 +690,10 @@ impl Nav {
         }
         for (n, a) in &self.saved.air {
             let v = out.entry(n.clone()).or_insert_with(|| json!({ "jump_m": a.jump_seen_m, "jump_from": "seen" }));
+            if let Some(seen) = a.jump_seen_m.filter(|s| v["jump_m"].as_f64().is_some_and(|m| *s < m)) {
+                v["jump_m"] = json!(seen);
+                v["jump_from"] = json!("seen");
+            }
             v["thin_m"] = json!(a.thin_m());
             v["airless"] = json!(a.airless);
         }
@@ -1673,6 +1694,14 @@ mod tests {
     }
 
     #[test]
+    fn a_lower_jump_corrects_the_list() {
+        let (mut n, q) = (Nav::load(None), |s: &str| json!({ "state": format!("QUANTUM_TRAVEL_STATE_{s}") }));
+        n.observe(&ship("Daymar", Some(3_500.0), 3_400.0, 0.1, q("IDLE")), 1_000);
+        n.observe(&ship("Daymar", None, 0.0, 0.0, q("TRAVELING")), 2_000);
+        assert_eq!((n.heights()["Daymar"]["jump_m"].as_f64(), n.heights()["Daymar"]["jump_from"].as_str()), (Some(3_500.0), Some("seen")));
+    }
+
+    #[test]
     fn learns_air_and_jump_height() {
         let mut n = Nav::load(None);
         let idle = json!({ "state": "QUANTUM_TRAVEL_STATE_IDLE" });
@@ -1682,11 +1711,11 @@ mod tests {
         }
         let thin = n.saved.air["Nyx I"].thin_m().unwrap();
         assert!((thin - 10_000.0).abs() < 1.0, "{thin}");
-        assert!(n.heights()["Nyx I"]["jump_m"].is_null(), "not known until you jump");
+        assert_eq!((n.heights()["Nyx I"]["jump_m"].as_f64(), n.heights()["Nyx I"]["jump_from"].as_str()), (Some(8_900.0), Some("data")));
         n.observe(&ship("Nyx I", Some(9_500.0), 9_000.0, 0.13, idle.clone()), 5_000);
         let going = json!({ "state": "QUANTUM_TRAVEL_STATE_TRAVELING", "destination": { "id": "x", "display_name": "Outpost A" } });
         assert!(n.observe(&ship("Nyx I", None, 0.0, 0.0, going), 6_000));
-        assert_eq!(n.heights()["Nyx I"]["jump_m"], 9_500.0);
+        assert_eq!(n.heights()["Nyx I"]["jump_m"], 8_900.0, "a jump from higher up says nothing new");
         assert_eq!(n.heights()["Hurston"]["jump_m"], 8_900.0);
         // Out of the jump and low over the planet: the destination is a place there.
         let idle2 = json!({ "state": "QUANTUM_TRAVEL_STATE_IDLE" });

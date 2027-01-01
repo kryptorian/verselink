@@ -806,6 +806,11 @@ fn water_from(ground: &[(f64, f64, f64)], level: Option<f64>, reach: f64) -> Vec
             }
         }
     }
+    pools(&wet, &dry, SQUARE_M)
+}
+
+/// Round pools (x, y, radius in metres) that cover the squares `wet`, each `square` metres wide; `dry` are the ones around.
+pub(super) fn pools(wet: &std::collections::BTreeSet<(i32, i32)>, dry: &std::collections::BTreeSet<(i32, i32)>, square: f64) -> Vec<(f64, f64, f64)> {
     // Big pools first; each covers the squares well inside it.
     let far = |a: &(i32, i32), b: &(i32, i32)| f64::from(a.0 - b.0).hypot(f64::from(a.1 - b.1));
     let mut left: Vec<((i32, i32), f64)> = wet.iter().map(|w| (*w, dry.iter().map(|d| far(w, d)).fold(f64::INFINITY, f64::min))).collect();
@@ -819,7 +824,7 @@ fn water_from(ground: &[(f64, f64, f64)], level: Option<f64>, reach: f64) -> Vec
         // Out to where its edge gets soft; the shore itself may lie in that edge.
         done.extend(left.iter().filter(|(w, edge)| far(w, &c) <= room * if *edge < 1.5 { 1.0 } else { 0.8 }).map(|(w, _)| *w));
         // The outer part of a dab is its soft edge.
-        pools.push((f64::from(c.0) * SQUARE_M, f64::from(c.1) * SQUARE_M, room * SQUARE_M * 1.15));
+        pools.push((f64::from(c.0) * square, f64::from(c.1) * square, room * square * 1.15));
     }
     pools
 }
@@ -834,7 +839,7 @@ pub(super) fn every(up: Option<f64>) -> f64 {
 }
 
 /// A ship's height above sea level, and the ground's under it.
-fn ship_heights(frame: &Value) -> Option<(f64, f64)> {
+pub(super) fn ship_heights(frame: &Value) -> Option<(f64, f64)> {
     let ins = |k: &str| frame.pointer(&format!("/vehicle/state/flight/instruments/{k}")).and_then(Value::as_f64);
     let (alt, up) = (ins("altitude")?, ins("radar_altitude")?);
     // 0 while moving fast: no radar echo from up there.

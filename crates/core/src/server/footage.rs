@@ -61,7 +61,7 @@ pub(super) async fn list(State(app): State<St>) -> Json<Value> {
         let set = settings(&app);
         let clips = clips_now(&app, &set);
         let mut of: std::collections::HashMap<String, Value> = Default::default();
-        for b in crate::blackbox::list(&blackbox_dir(&app)) {
+        for b in blackbox_all(&app) {
             if let Some(c) = clip_for(&app, &b, &clips) {
                 of.entry(c.id).or_insert_with(|| json!({ "id": b.id, "kind": b.kind }));
             }

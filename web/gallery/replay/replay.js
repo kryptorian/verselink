@@ -576,6 +576,10 @@ $("cut-save").addEventListener("click", async () => {
 
 const kept = (on) => { $("keep").setAttribute("aria-pressed", String(on)); $("keep").lastChild.textContent = on ? "Kept" : "Keep"; };
 $("keep").addEventListener("click", () => { box.keep = !box.keep; kept(box.keep); api("/api/blackbox/keep", { id, keep: box.keep }).catch(() => { box.keep = !box.keep; kept(box.keep); }); });
+$("save-it").addEventListener("click", async () => {
+  try { await api("/api/blackbox/savethis", { id }); box.unsaved = false; $("unsaved").hidden = true; $("keep").hidden = $("del").hidden = false; } catch (e) { $("meta").textContent = e.message; }
+});
+$("drop-it").addEventListener("click", async () => { try { await api("/api/blackbox/delete", { id }); } catch { /* gone already */ } close(); });
 $("del").addEventListener("click", async () => {
   if (!(await ask("Delete this recording? Your video file stays.", { ok: "Delete", danger: true }))) return;
   try { await api("/api/blackbox/delete", { id }); close(); } catch (e) { $("meta").textContent = e.message; }
@@ -597,7 +601,8 @@ async function start() {
   $("title").textContent = ship?.name || "On foot";
   $("meta").textContent = [box.place, example ? "a made-up fight, to show what a replay looks like" : new Date(box.atMs).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" }), box.demo && !example ? "demo data" : ""].filter(Boolean).join(" · ");
   const tablet = await fetch("/api/client").then((r) => r.json()).then((c) => !!c.tablet).catch(() => false);
-  $("keep").hidden = $("del").hidden = example || tablet;
+  $("keep").hidden = $("del").hidden = example || tablet || !!box.unsaved;
+  $("unsaved").hidden = tablet || !box.unsaved;
   kept(!!box.keep); text($("time-of"), ` / ${clock(T1 - T0).replace("+", "").replace(/\.\d$/, "")}`);
   $("main").hidden = false;
   buildStats(); buildMarks(); buildTracks(); buildSlow(); clipText(""); trimState();

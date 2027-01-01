@@ -122,6 +122,7 @@ body.layout-line .trip-rail { width: 220px; margin: 0; flex: none; }
 .navv-read { width: 100%; }
 .navv-tape .navv-big { display: none; }
 .navv-big { font: 700 24px var(--mono); color: var(--text); }
+.navv.brief .navv-big { display: block; font-size: 17px; line-height: 1.2; } .navv.brief .navv-big:empty, .navv.brief .navv-dl, .navv.brief .navv-hint { display: none; } .navv.brief .navv-turn:empty { display: none; }
 .navv-dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 10px; margin: 4px 0 0; }
 .navv-dl dt { grid-row: 1; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .navv-dl dd { grid-row: 2; margin: 0; font: 600 15px var(--mono); color: var(--text); }
@@ -315,3 +316,18 @@ html.perf *:not(.talking .bar) { animation-duration: .001s !important; animation
 /* Your body and the air around you (bodycards.js) */
 body #root > .panel.body-ov { width: max-content; --bs-ok: var(--accent); --bs-good: var(--good); --bs-warn: var(--warn); --bs-bad: var(--bad); }
 body #root > .panel.body-ov[hidden] { display: none; }
+
+/* The quantum jump height in the compass (0.4.254). */
+.navv-jump { width: 100%; max-width: 460px; }
+.navv-jump[hidden], .jl[hidden] { display: none; }
+.jl { position: relative; padding: 4px 10px 7px; text-align: center; color: rgb(var(--k9fe9ff, 159, 233, 255)); font: 600 13px/1.25 var(--sans); }
+.jl b { font-weight: 600; } .jl small { margin-left: 8px; font-size: 11px; color: var(--muted); }
+.jl i { position: absolute; left: 0; right: 0; bottom: 1px; height: 3px; background: rgba(120, 160, 180, .25); }
+.jl i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--part, 0%); background: currentColor; }
+.jl[data-tone="ready"] { color: #5ff0a0; }
+.jl.now { background: rgba(95, 240, 160, .14); outline: 1px solid rgba(95, 240, 160, .7); }
+.jl.now b { font-size: 17px; font-weight: 700; } .jl.now small { display: block; margin: 0; }
+.navv-jump label { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
+.navv-ov .jl.now { animation: jl-now 1s ease-in-out 5 both !important; }
+.navv-ov[data-moves="off"] .jl.now, .navv-ov[data-moves="light"] .jl.now { animation: none !important; }
+@keyframes jl-now { 0%, 100% { background: rgba(95, 240, 160, .12); } 50% { background: rgba(95, 240, 160, .42); } }

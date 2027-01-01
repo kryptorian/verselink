@@ -20,10 +20,7 @@ async fn main() {
         std::future::pending::<()>().await;
     }
     let opts = Options { mode: Mode::Mock, data_dir: dir.clone(), config_path: dir.join("config.json"), ..Options::default() };
-    let running = match start(opts.clone()).await {
-        Ok(r) => r,
-        Err(_) => start(Options { port: 0, ..opts }).await.unwrap(),
-    };
+    let running = start(Options { any_port: true, ..opts }).await.unwrap();
     running.window_attach();
     if kind != "old" {
         single::serving(&dir, running.addr.port());

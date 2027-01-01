@@ -331,3 +331,46 @@ dialog.lay { width: min(1120px, calc(100vw - 32px)); box-sizing: border-box; } .
 .big-top { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); } .big-top b { font-size: 19px; overflow-wrap: anywhere; } .big-acts { display: flex; align-items: center; gap: 6px; margin-left: auto; } .big-acts output { min-width: 56px; text-align: center; font: 14px var(--mono); }
 .big-view { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; cursor: zoom-in; } .big-view.near { cursor: grab; } .big-view.near:active { cursor: grabbing; }
 .big-view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; } .big-view img[hidden] { display: none; } .big-view p { position: absolute; inset: 0; margin: auto; height: 1.5em; text-align: center; }
+/* Your height over the planet and the height a quantum jump needs (web/trip/jumpheight.js) */
+.jh { --c: #9fb4c6; position: absolute; left: 12px; bottom: 46px; z-index: 1; display: flex; gap: 14px; width: 236px; padding: 12px 14px; font-size: 13px; background: rgba(5, 14, 24, .88); border: 1px solid rgba(var(--k3fe0ff, 63, 224, 255), .35); border-left: 3px solid var(--c); pointer-events: none; }
+.jh[hidden] { display: none; } .jh[data-tone=climb] { --c: rgb(var(--k3fe0ff, 63, 224, 255)); } .jh[data-tone=ready] { --c: #5ff0a0; border-color: rgba(95, 240, 160, .55); }
+.jh-bar { position: relative; flex: none; width: 12px; margin: 4px 0; background: rgba(160, 200, 225, .12); } .jh-bar > * { position: absolute; left: 0; right: 0; }
+.jh-zone { bottom: var(--need); top: 0; background: repeating-linear-gradient(135deg, rgba(95, 240, 160, .4) 0 3px, transparent 3px 6px); }
+.jh-fill { bottom: 0; height: var(--at); background: var(--c); opacity: .55; transition: height .5s linear; }
+.jh-line { bottom: var(--need); height: 2px; margin: 0 -4px -1px; background: #5ff0a0; }
+.jh-me { bottom: var(--at); left: 9px; right: auto; width: 0; height: 0; margin-bottom: -6px; border: 6px solid transparent; border-right: 9px solid #fff; border-left: 0; transition: bottom .5s linear; }
+.jh.unknown .jh-zone, .jh.unknown .jh-line { display: none; }
+.jh-text { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; flex: 1; min-width: 0; } .jh-text [hidden] { display: none; }
+.jh-k { color: var(--muted, #8fa0b2); } .jh-text strong { font: 600 19px var(--mono); color: #fff; text-align: right; } .jh-n { font: 13px var(--mono); color: #5ff0a0; text-align: right; }
+.jh-s { grid-column: 1 / -1; color: var(--muted, #8fa0b2); font-size: 12px; line-height: 1.4; } .jh-text [data-j=ground] { text-align: right; } .jh-head { grid-column: 1 / -1; margin-top: 5px; font-size: 14.5px; color: var(--c); }
+.jh-ring { fill: none; } .jh-ring circle { stroke: rgba(2, 8, 14, .7); stroke-width: 5; } .jh-ring path { stroke: rgb(var(--k3fe0ff, 63, 224, 255)); stroke-width: 3; } .jh-ring circle.on { stroke: #5ff0a0; stroke-width: 3; }
+.mp.mini .jh, .mp-planet:has(> .pt.on) .jh { display: none; }
+@media (max-width: 700px) { .jh { width: 178px; padding: 6px 10px; gap: 10px; font-size: 12px; } .jh-text strong { font-size: 15px; } .jh-head { font-size: 12.5px; margin: 0; } .jh-s, .jh [data-j=need], .jh [data-j=needk] { display: none; } }
+
+/* You in the air on the tilted planet map: a line down to the ground and the height a quantum jump needs (0.4.254). */
+.al { pointer-events: none; } .al path { fill: none; }
+.al-line { stroke: #fff; stroke-width: 2; opacity: .9; } .al-rest { stroke: rgb(var(--k3fe0ff, 63, 224, 255)); stroke-width: 1.5; stroke-dasharray: 3 4; opacity: .8; }
+.al-foot { fill: rgba(2, 8, 14, .8); stroke: #fff; stroke-width: 1.5; }
+.al-need { stroke: rgb(var(--k3fe0ff, 63, 224, 255)); stroke-width: 3; } .al.ready .al-need { stroke: #5ff0a0; }
+.al text { font: 600 12px var(--sans); fill: #a5e8ff; paint-order: stroke; stroke: rgba(2, 8, 14, .9); stroke-width: 3px; } .al.ready text { fill: #5ff0a0; }
+
+/* The mapping mission (explore/survey.js): its own preview in place of the planet map. */
+.side-tabs button { padding-inline: 2px; } .gl-wrap.surveying > .gl, .gl-wrap.surveying > .gl-shore, .sv-view[hidden] { display: none; }
+.sv-view { flex: 1 1 0; min-width: 0; height: var(--map-h); display: flex; flex-direction: column; border: 1px solid rgba(var(--k3fe0ff, 63, 224, 255), .3); background: #02070e; }
+.sv-pic { position: relative; flex: 1; min-height: 0; } .sv-pic canvas, .sv-pic svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; } .sv-pic svg { cursor: crosshair; }
+.sv-key { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 7px 12px; font-size: 12.5px; color: var(--muted, #8fa0b2); border-top: 1px solid var(--line); } .sv-key span { display: inline-flex; align-items: center; gap: 6px; } .sv-key i { width: 14px; height: 12px; } .sv-key b { margin-left: auto; color: var(--text); font: 600 13px var(--mono); min-height: 1.3em; }
+.k-sure { background: #a88258; } .k-est { background: repeating-linear-gradient(135deg, #5f5142 0 4px, #41413f 4px 6px); } .k-no { background: #07101a; outline: 1px solid #17304a; outline-offset: -1px; } .k-water { background: #2577b8; } .sv-key .k-maybe { height: 0; width: 20px; border-top: 3px dashed #8fd0ff; }
+.sv-line { stroke: rgba(63, 224, 255, .55); stroke-width: 2; stroke-dasharray: 9 8; } .sv-line.done { stroke: rgba(160, 255, 200, .3); stroke-dasharray: none; } .sv-did { fill: rgba(140, 240, 180, .75); }
+.sv-maybe { fill: none; stroke: #8fd0ff; stroke-width: 15; stroke-opacity: .45; stroke-dasharray: 16 12; stroke-linejoin: round; } .sv-way { stroke: #ffc45a; stroke-width: 2.5; stroke-dasharray: 3 7; }
+.sv-pic g text { text-anchor: middle; font: 700 19px var(--sans); fill: #04121c; pointer-events: none; } .sv-pic g > circle { stroke: rgba(0, 0, 0, .65); stroke-width: 2; }
+.sv-stop circle { fill: #7fb8cc; } .sv-stop.now circle { fill: #ffc45a; stroke: #fff; stroke-width: 3; } .sv-low circle { fill: #8fd0ff; } .sv-gap circle { fill: #d9a6ff; } .sv-drop { fill: #e6f6ff; stroke: #0b4a7c; stroke-width: 3; }
+.sv-me { fill: #ffd68c; } .sv-me.out { fill: none; stroke: #ffd68c !important; } .sv-pic #sv-you text { fill: #ffe2a0; paint-order: stroke; stroke: rgba(0, 0, 0, .8); stroke-width: 5px; }
+.sv { display: flex; flex-direction: column; gap: 10px; } .side-pane.sv > * { flex: none; margin-block: 0; } .sv-h { font-size: 17px; } .sv-how { margin: 0; padding-left: 20px; display: grid; gap: 6px; } .sv form { display: grid; gap: 10px; } .sv form label { display: grid; grid-template-columns: 70px 1fr; align-items: center; } .sv form select { min-width: 0; padding: 7px; font: inherit; color: var(--text); background: #071521; border: 1px solid var(--line); }
+.sv-step { padding: 9px 11px; border-left: 3px solid var(--line); background: rgba(255, 255, 255, .025); display: grid; gap: 8px; } .sv-step.now { border-color: #ffc45a; background: rgba(255, 196, 90, .07); } .sv-step.done { border-color: #5fd08a; } .sv-step p, .sv-step .bar { margin: 0; }
+.sv-step h4 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 15px; } .sv-step h4 i { width: 21px; height: 21px; flex: none; display: grid; place-items: center; border-radius: 50%; font: 700 12px var(--sans); color: #04121c; background: #7fb8cc; } .sv-step.now h4 i { background: #ffc45a; } .sv-step.done h4 i { background: #5fd08a; } .sv-step h4 span { margin-left: auto; font: 600 13px var(--mono); color: var(--muted); }
+.sv-next { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; } .sv-next span { margin-left: auto; color: #ffd68c; } .sv-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .sv-end { justify-content: space-between; } .sv-ask { display: flex; gap: 6px; align-items: center; } .sv-ask span { flex: 1; min-width: 0; } .sv-level { display: grid; grid-template-columns: auto 1fr 64px; gap: 8px; align-items: center; } .sv-level input { min-width: 0; } .sv-level b { text-align: right; font: 600 13px var(--mono); }
+.sv-list { margin: 6px 0 0; padding-left: 28px; display: grid; gap: 3px; } .sv-list .done { opacity: .5; text-decoration: line-through; } .sv-list .now { color: #ffc45a; }
+@media (max-width: 900px) { .sv-view { flex: 1 1 100%; } }
+.px-toast.moving { grid-template-columns: 1fr; }
+.sp-clear { width: min(520px, 94vw); } .sp-clear .sc-list { max-height: 50vh; overflow: auto; display: grid; gap: 8px; margin: 10px 0; }
+.sp-clear .sc-list input { flex: none; width: auto; margin: 0; } .sp-clear .sc-list label { display: flex; align-items: center; gap: 8px; } .sp-clear small { display: block; color: var(--muted); }

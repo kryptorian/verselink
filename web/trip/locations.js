@@ -84,6 +84,7 @@ export function initLocations(es) {
   planner = initPlanner(ctx);
   trips = initHistory({ post });
   $("nv-fix").addEventListener("click", () => post("fix"));
+  $("nv-marker").addEventListener("click", () => post("marker"));
   $("nv-clear").addEventListener("click", () => post("target", { id: null }));
   let lastFix = null;
   const take = (v) => { state = v; render(); if (lastFix !== null && v.fix?.at_ms !== lastFix) trips.load(); lastFix = v.fix?.at_ms ?? 0; };

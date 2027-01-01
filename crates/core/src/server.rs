@@ -48,6 +48,8 @@ pub enum Mode {
 pub struct Options {
     pub mode: Mode,
     pub port: u16,
+    /// The desktop app: the port the player picked for OBS (else 8642) instead of `port`, or a spare one if that is taken.
+    pub any_port: bool,
     pub host: IpAddr,
     pub game: String,
     pub speed: f64,
@@ -67,7 +69,8 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             mode: Mode::Live,
-            port: 8642,
+            port: obs::USUAL_PORT,
+            any_port: false,
             host: IpAddr::V4(Ipv4Addr::LOCALHOST),
             game: "127.0.0.1:2942".into(),
             speed: 1.0,
@@ -90,9 +93,12 @@ enum Squad {
 
 mod hail_place;
 mod marks;
+mod naming;
 mod roleplay;
 mod footage;
+mod layouts;
 mod montage;
+mod obs;
 mod pins;
 mod radio;
 pub use marks::MarkKey;
@@ -139,6 +145,7 @@ struct App {
     /// "Did you mean" options waiting for a new press (and when they were offered).
     voice_pending: std::sync::Mutex<Option<(Vec<String>, std::time::Instant)>>,
     marks: marks::Marks,
+    naming: std::sync::Mutex<Option<naming::Naming>>,
     /// The last voice tries, for the voice log on the Copilot page.
     voice_log: std::sync::Mutex<std::collections::VecDeque<Value>>,
     /// Desktop window options: {desktop, alwaysOnTop}. Saved in data_dir/window.json.
@@ -153,6 +160,12 @@ struct App {
     /// The overlays' colour theme. OBS and the overlay windows can't see the app's own setting
     /// (it lives in the app window's storage), so it is kept here too, in data_dir/overlay-theme.json.
     overlay_theme: std::sync::Mutex<OverlayTheme>,
+    /// The fixed links for OBS: their port, and what each overlay shows.
+    obs: obs::Obs,
+    /// The screens over which the overlays can lie, the main one first (layouts.rs).
+    screens: std::sync::Mutex<Vec<layouts::Screen>>,
+    /// Where the player sits: a ship's name, layouts::FOOT, or "" outside the game.
+    seat: std::sync::Mutex<String>,
     /// Looks linked to ships (shiplook.rs), and the one worn now: {ship, theme, colour}.
     ship_looks: std::sync::Mutex<crate::shiplook::ShipLooks>,
     ship_look: std::sync::Mutex<Value>,
@@ -303,7 +316,14 @@ impl Running {
     /// Overlays over the game: {enabled, editing, items:[{w, query, x, y, width, height}]}.
     /// The desktop app opens one see-through window per item; "ingame" events say when it changed.
     pub fn ingame(&self) -> Value {
-        self.app.ingame.lock().unwrap().clone()
+        let v = self.app.ingame.lock().unwrap().clone();
+        layouts::fit(&self.app, &v)
+    }
+
+    /// The screens there are now, [x, y, width, height] in the numbers the overlays use, the main one first. The
+    /// overlays follow with an "ingame" event when the resolution changes. True: they changed.
+    pub fn ingame_screens(&self, now: Vec<[f64; 4]>) -> bool {
+        layouts::screens(&self.app, now)
     }
 
     /// Where the player put an overlay window (logical pixels), saved when they lock them.
@@ -314,6 +334,7 @@ impl Running {
             it["y"] = json!(y.round());
             it["width"] = json!(width.round().max(60.0));
             it["height"] = json!(height.round().max(30.0));
+            layouts::mark(it, None, &self.app.screens.lock().unwrap());
         }
         save_ingame(&self.app, &v);
     }
@@ -327,7 +348,7 @@ impl Running {
         save_ingame(&self.app, &v);
         let out = v.clone();
         drop(v);
-        self.app.hub.send("ingame", &out);
+        self.app.hub.send("ingame", &layouts::fit(&self.app, &out));
     }
 
     /// Lock or unlock from the tray menu (same as the Overlays page buttons).
@@ -336,7 +357,7 @@ impl Running {
         v["editing"] = json!(on);
         let out = v.clone();
         drop(v);
-        self.app.hub.send("ingame", &out);
+        self.app.hub.send("ingame", &layouts::fit(&self.app, &out));
     }
 
     /// The desktop app couldn't use the overlay hotkey (taken by another program, or unknown).
@@ -348,7 +369,7 @@ impl Running {
         v["hotkeyError"] = json!(msg);
         let out = v.clone();
         drop(v);
-        self.app.hub.send("ingame", &out);
+        self.app.hub.send("ingame", &layouts::fit(&self.app, &out));
     }
 
     pub fn ingame_set_enabled(&self, on: bool) {
@@ -360,7 +381,7 @@ impl Running {
         save_ingame(&self.app, &v);
         let out = v.clone();
         drop(v);
-        self.app.hub.send("ingame", &out);
+        self.app.hub.send("ingame", &layouts::fit(&self.app, &out));
     }
 
     pub fn always_on_top(&self) -> bool {
@@ -391,6 +412,16 @@ impl Running {
     /// Whether "did you mean" options are waiting for an answer.
     pub fn choosing(&self) -> bool {
         pending_options(&self.app).is_some()
+    }
+
+    /// Whether the app asked what a spot is called, so any words count.
+    pub fn naming(&self) -> bool {
+        naming::open(&self.app)
+    }
+
+    /// Whether the app asked how far a marker is: numbers count, whatever they are.
+    pub fn asks_distance(&self) -> bool {
+        self.app.nav.lock().unwrap().finder_waits(wall_ms())
     }
 
     /// One push-to-talk try: runs the phrase if one was heard clearly (or picks a "did you mean"
@@ -507,6 +538,7 @@ impl Running {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(2), m.leave()).await;
         }
         self.app.tablet.shutdown();
+        self.app.obs.stop();
         self.task.abort();
     }
 
@@ -528,24 +560,8 @@ pub async fn start(opts: Options) -> Result<Running, String> {
     let hub = Hub::new(mode, opts.record.clone(), settings, Some(sessions.clone()))?;
     let bb = org::read_config(&opts.config_path).blackbox;
     hub.blackbox.lock().unwrap().set(bb.on, bb.damage);
-    // After an update restart the old copy may still hold the port for a moment.
-    let mut tries = 0;
-    let bound = loop {
-        match tokio::net::TcpListener::bind(SocketAddr::new(opts.host, opts.port)).await {
-            Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && opts.port != 0 && tries < 12 => {
-                tries += 1;
-                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            }
-            other => break other,
-        }
-    };
-    let listener = bound.map_err(|e| {
-        if e.kind() == std::io::ErrorKind::AddrInUse {
-            format!("Port {} is already in use. Is the dashboard already running?", opts.port)
-        } else {
-            format!("Couldn't open port {}: {e}", opts.port)
-        }
-    })?;
+    hub.blackbox.lock().unwrap().auto = crate::blackbox::Auto::named(&bb.auto);
+    let listener = obs::bind(&opts).await?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let secret_path = opts.data_dir.join("passphrase.bin");
     let passphrase = match opts.passphrase.clone() {
@@ -597,6 +613,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
         boost_auto_on: std::sync::atomic::AtomicBool::new(false),
         voice_pending: std::sync::Mutex::new(None),
         marks: marks::Marks::load(&opts.data_dir),
+        naming: Default::default(),
         voice_log: std::sync::Mutex::new(std::collections::VecDeque::new()),
         ptt: std::sync::Mutex::new(json!({ "method": "", "setupError": null, "state": "idle", "detail": "", "atMs": 0, "lastPressMs": 0 })),
         recorder: std::sync::OnceLock::new(),
@@ -615,6 +632,9 @@ pub async fn start(opts: Options) -> Result<Running, String> {
         mapper: std::sync::Mutex::new(crate::mapper::Mapper::load(opts.data_dir.join("mapper.json"))),
         music: std::sync::Mutex::new(crate::music::Music::load(opts.data_dir.join("music.json"))),
         overlay_theme: std::sync::Mutex::new(OverlayTheme::load(&opts.data_dir)),
+        obs: obs::Obs::load(&opts.data_dir),
+        screens: Default::default(),
+        seat: Default::default(),
         press_keys: Default::default(),
         footage: crate::footage::Footage::new(&opts.data_dir),
         replay_key: std::sync::Mutex::new(bb.replay_key.clone()),
@@ -635,6 +655,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
             if !v["items"].is_array() {
                 v["items"] = json!([]);
             }
+            layouts::tidy(&mut v);
             if !v["hotkey"].is_string() {
                 v["hotkey"] = json!(DEFAULT_INGAME_KEY);
             }
@@ -675,7 +696,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
             let (at, count) = (wall_ms(), clipboard_count());
             note_copy(count, at);
             // Also while the player's own call for support is open: that is how those who come find them.
-            let (auto, hail) = (app.nav.lock().unwrap().auto(), radio::hails::wants_spot(&app) || radio::command::sharing(&app));
+            let (auto, hail) = ({ let n = app.nav.lock().unwrap(); n.auto() || n.finding(at) }, radio::hails::wants_spot(&app) || radio::command::sharing(&app));
             if !auto && !hail {
                 primed = false;
                 continue;
@@ -783,7 +804,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
                 Err(_) => break,
             };
             let Some(app) = weak.upgrade() else { break };
-            if app.hub.status()["state"] != "live" && !(cfg!(debug_assertions) && std::env::var_os("VERSELINK_TEST_LIVE").is_some()) {
+            if !from_game(&app) {
                 continue;
             }
             let (now, mut m) = (wall_ms(), app.mapper.lock().unwrap());
@@ -825,6 +846,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
     let (weak, mut events) = (Arc::downgrade(&app), app.hub.subscribe());
     tokio::spawn(async move {
         let mut approach = crate::approach::Approach::default();
+        let mut jump_height = crate::jumpheight::JumpHeight::default();
         let mut sky_sent = 0;
         let (mut uncovered, mut told) = (false, 0);
         loop {
@@ -858,16 +880,20 @@ pub async fn start(opts: Options) -> Result<Running, String> {
                 }
             }
             // New places and uncovered ground, from the real game only.
-            if app.hub.status()["state"] == "live" {
+            if from_game(&app) {
                 let now = wall_ms();
-                let (step, view) = {
+                let (step, view, survey) = {
                     let mut nav = app.nav.lock().unwrap();
                     let step = nav.explore_step(&f, now);
+                    let survey = nav.survey_step(&f, now);
                     let new = nav.witness(&f, now);
-                    (step, new.then(|| nav.view(now)))
+                    (step, new.then(|| nav.view(now)), survey)
                 };
                 if let Some(v) = view {
                     app.hub.send("nav", &v);
+                }
+                if let Some(n) = survey {
+                    surveyed(&app, n);
                 }
                 if let Some(line) = step.ask.filter(|_| alerts.quantum).and_then(|p| alerts.wording.line("new_place", &[("place", p.as_str())])) {
                     app.hub.say(&line, "alert");
@@ -888,7 +914,10 @@ pub async fn start(opts: Options) -> Result<Running, String> {
             }
             let name = |k: &str| f.pointer(&format!("/vehicle/state/quantum_travel/destination/{k}")).and_then(Value::as_str).unwrap_or("");
             let way = app.nav.lock().unwrap().marker_way(&[name("display_name"), name("id")]).filter(|_| alerts.approach);
-            for (id, vars) in approach.step(&f, way.as_ref(), app.hub.clock(), &alerts.limits) {
+            let body = crate::nav::body(Some(&f));
+            let need = app.nav.lock().unwrap().jump_height(&body);
+            let high = jump_height.step(&f, &body, need, app.hub.clock(), &alerts.limits).filter(|_| alerts.jump_height);
+            for (id, vars) in approach.step(&f, way.as_ref(), app.hub.clock(), &alerts.limits).into_iter().chain(high) {
                 let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
                 if let Some(line) = alerts.wording.line(id, &vars) {
                     app.hub.say(&line, "alert");
@@ -950,6 +979,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
     let task = tokio::spawn(async move {
         let _ = axum::serve(listener, router).await;
     });
+    obs::begin(&app, addr, opts.any_port);
     Ok(Running { addr, app, task })
 }
 
@@ -1018,12 +1048,13 @@ fn router(app: St) -> Router {
         .route("/api/nav/paint", post(nav_paint).layer(DefaultBodyLimit::max(256 * 1024)))
         .route("/api/nav/share", post(nav_share))
         .route("/api/nav/corners", post(nav_corners))
+        .route("/api/nav/survey_now", get(|State(a): State<St>| async move { Json(a.nav.lock().unwrap().survey_view(wall_ms())) }))
         .route("/api/nav/list_write", post(nav_list_write).layer(DefaultBodyLimit::max(1024 * 1024)))
         .route("/api/nav/list_read", post(nav_list_read).layer(DefaultBodyLimit::max(32 * 1024 * 1024)))
         .route("/api/nav/list_import", post(nav_list_import).layer(DefaultBodyLimit::max(32 * 1024 * 1024)))
         .route("/api/nav/shared", post(nav_shared).layer(DefaultBodyLimit::max(30 * 1024 * 1024)))
         .route("/api/nav/{action}", post(nav_post))
-        .route("/api/ingame", get(|State(a): State<St>| async move { Json(a.ingame.lock().unwrap().clone()) }))
+        .route("/api/ingame", get(|State(a): State<St>| async move { { let v = a.ingame.lock().unwrap().clone(); Json(layouts::fit(&a, &v)) } }))
         .route("/api/music", get(|State(a): State<St>| async move { Json(a.music.lock().unwrap().view()) }))
         .route("/api/footage", get(footage::list))
         .route("/api/footage/save", post(footage::save).layer(DefaultBodyLimit::disable()))
@@ -1046,8 +1077,16 @@ fn router(app: St) -> Router {
         .route("/api/radio/picture/{name}", get(radio::faces::picture))
         .route("/api/mapper", get(mapper_get).post(mapper_set))
         .route("/api/marks", get(marks::info))
+        .route("/api/naming", get(naming::info))
+        .route("/api/marker", get(marker_get))
         .route("/api/marks/{action}", post(marks::action))
-        .route("/api/ingame/{action}", post(ingame_action))
+        .route("/api/ingame/{action}", post(ingame_action).layer(DefaultBodyLimit::max(64 * 1024)))
+        .route("/api/obs", get(obs::info))
+        .route("/api/obs/{action}", post(obs::act).layer(DefaultBodyLimit::max(1024 * 1024)))
+        .route("/api/cockpit", get(layouts::picture).post(layouts::picture_set).layer(DefaultBodyLimit::max(16 * 1024 * 1024)))
+        .route("/obs/{w}", get(obs::page))
+        .route("/obs/scene", get(|| obs::scene(None)))
+        .route("/obs/scene/{id}", get(|p: Path<u32>| obs::scene(Some(p))))
         .route("/api/overlay-theme", get(|State(a): State<St>| async move { Json(overlay_view(&a)) }).post(overlay_theme_set))
         .route("/api/ship-look", get(|State(a): State<St>| async move { Json(a.ship_look.lock().unwrap().clone()) }))
         .route("/api/foot-look", post(foot_pick_set))
@@ -1109,7 +1148,7 @@ async fn nav_fix(app: &App, text: &str, at: Option<i64>) -> Result<(), String> {
     let place = frame.as_ref().map(crate::copilot::place).unwrap_or_default();
     let surface = crate::nav::near_body(frame.as_ref());
     let heading = frame.as_ref().and_then(|f| f.pointer("/vehicle/state/flight/instruments/heading")).and_then(Value::as_f64);
-    let live = app.hub.status()["state"] == "live";
+    let live = from_game(app);
     let mut nav = app.nav.lock().unwrap();
     let body = nav.body_at(pos, frame.as_ref());
     nav.fix(pos, &place, &body, surface, at.unwrap_or_else(wall_ms)).path = crate::nav::path(frame.as_ref());
@@ -1126,6 +1165,30 @@ async fn nav_fix(app: &App, text: &str, at: Option<i64>) -> Result<(), String> {
     Ok(())
 }
 
+/// Something happened in the mapping mission: points, a card on the overlay, a line, and the pages look again.
+fn surveyed(app: &App, n: crate::nav::SurveyNews) {
+    if n.points > 0 {
+        let now = wall_ms();
+        let mut m = app.mapper.lock().unwrap();
+        let card = m.survey(n.title, n.text, n.points, now);
+        let mut view = m.view(now);
+        drop(m);
+        view["news"] = json!([card.json()]);
+        app.hub.send("mapper", &view);
+        let view = app.nav.lock().unwrap().view(now);
+        app.hub.send("nav", &view);
+        app.hub.send("explored", &json!({}));
+    }
+    if let Some(line) = n.say {
+        app.hub.say(&line, "voice");
+    }
+}
+
+/// The frames come from the real game, not from the demo (our browser tests say so themselves).
+fn from_game(app: &App) -> bool {
+    app.hub.status()["state"] == "live" || (cfg!(debug_assertions) && std::env::var_os("VERSELINK_TEST_LIVE").is_some())
+}
+
 /// A position typed just now that the app hasn't taken yet comes first.
 async fn fresh_fix(app: &App) {
     let copied = tokio::task::spawn_blocking(read_clipboard).await.ok().and_then(Result::ok).unwrap_or_default();
@@ -1140,9 +1203,12 @@ fn nav_action(n: crate::copilot::NavCmd) -> (&'static str, &'static str) {
     use crate::copilot::NavCmd;
     match n {
         NavCmd::Save(k) => ("save_here", k),
+        NavCmd::Terrain(k) => ("ground", k),
         NavCmd::Beach => ("beach", ""),
         NavCmd::Marks => ("marks", ""),
         NavCmd::UndoMark => ("undo_mark", ""),
+        NavCmd::BaseHere => ("move_here", ""),
+        NavCmd::Marker => ("marker", ""),
         NavCmd::Mapping => ("mapping", ""),
         NavCmd::Update => ("fix", ""),
         NavCmd::Next => ("next", ""),
@@ -1168,9 +1234,19 @@ async fn nav_do(app: &App, action: &str, v: &Value) -> (bool, String) {
         "fix" => match nav_fix(app, text, None).await {
             Ok(()) => {
                 let mut nav = app.nav.lock().unwrap();
-                Ok(match nav.take_calib_msg() {
-                    Some((_, line)) => line,
-                    None => nav.fix_words().unwrap_or_else(|| "Position updated.".into()),
+                if let Some(said) = nav.finder_fix(wall_ms()) {
+                    drop(nav);
+                    finder_changed(app, Some(&said));
+                    return (true, said);
+                }
+                let (calib, line) = match nav.take_calib_msg() {
+                    Some((_, line)) => (true, line),
+                    None => (false, nav.fix_words().unwrap_or_else(|| "Position updated.".into())),
+                };
+                drop(nav);
+                Ok(match marks::ground(app).or_else(|| marks::base_off(app, app.hub.last_frame_value().as_ref())).filter(|_| !calib) {
+                    Some(q) => format!("{line} {q}"),
+                    None => line,
                 })
             }
             Err(e) => Err(e),
@@ -1215,6 +1291,13 @@ async fn nav_do(app: &App, action: &str, v: &Value) -> (bool, String) {
             Err(e) => Err(e),
         },
         // By voice or from the Dashboard: where the player is now, also a while after /showlocation.
+        // The objective of the tracked mission: then it's the ground that matters, not the sort of place.
+        "save_here" if v["kind"] == "mission" && v["name"].as_str().unwrap_or("").is_empty() => {
+            fresh_fix(app).await;
+            let frame = app.hub.last_frame_value();
+            let r = app.nav.lock().unwrap().objective_here(frame.as_ref(), wall_ms());
+            r.map(|said| marks::ground(app).map_or(said.clone(), |q| format!("{said} {q}")))
+        }
         "save_here" => {
             fresh_fix(app).await;
             nav_save(app, v)
@@ -1226,7 +1309,15 @@ async fn nav_do(app: &App, action: &str, v: &Value) -> (bool, String) {
             r
         }
         "marks" => Ok(marks::open(app)),
-        "landed" => Ok(marks::landed_answer(app, v["yes"] == true, v["never"] == true)),
+        "landed" => Ok(marks::landed_answer(app, v["never"] == true)),
+        // What the ground is like at a mission's objective, or at the spot the player is at.
+        "ground" => {
+            fresh_fix(app).await;
+            let frame = app.hub.last_frame_value();
+            let r = app.nav.lock().unwrap().set_ground(v["kind"].as_str().unwrap_or(""), frame.as_ref(), wall_ms());
+            app.hub.send("explored", &json!({}));
+            r
+        }
         "mapping" => Ok(app.mapper.lock().unwrap().words()),
         "target" => {
             let mut nav = app.nav.lock().unwrap();
@@ -1292,6 +1383,7 @@ async fn nav_do(app: &App, action: &str, v: &Value) -> (bool, String) {
         "rename" => {
             let r = app.nav.lock().unwrap().rename(id.unwrap_or(0), v["name"].as_str().unwrap_or(""));
             marks::renamed(app, id.unwrap_or(0));
+            naming::done(app, id.unwrap_or(0));
             r.map(|()| "Renamed.".into())
         }
         "kind" => app.nav.lock().unwrap().set_kind(id.unwrap_or(0), v["kind"].as_str().unwrap_or(""), v["ore"].as_str().unwrap_or("")).map(|()| "Changed.".into()),
@@ -1323,7 +1415,39 @@ async fn nav_do(app: &App, action: &str, v: &Value) -> (bool, String) {
             }
         }
         "forget_deeds" => app.nav.lock().unwrap().forget_deeds(id.unwrap_or(0)).map(|()| "Forgotten.".into()),
-        "move_here" => app.nav.lock().unwrap().move_here(id.unwrap_or(0)),
+        "move_here" => {
+            fresh_fix(app).await;
+            let frame = app.hub.last_frame_value();
+            let mut nav = app.nav.lock().unwrap();
+            let r = nav.move_here(id, frame.as_ref(), wall_ms());
+            let name = r.as_ref().ok().and_then(|(id, _)| nav.spot_name(*id));
+            drop(nav);
+            if let Some(n) = name {
+                marks::base_set(app, &n);
+            }
+            r.map(|(_, said)| said)
+        }
+        "marker" => {
+            let said = app.nav.lock().unwrap().finder_start(wall_ms());
+            finder_changed(app, Some(&said));
+            Ok(said)
+        }
+        "marker_stop" => {
+            app.nav.lock().unwrap().finder_stop();
+            finder_changed(app, None);
+            Ok("Stopped looking for the marker.".into())
+        }
+        "marker_far" => match crate::nav::distance_in(text) {
+            Some(m) => marker_far(app, m),
+            None => Err("Type the distance as a number of kilometres, such as 12.4.".into()),
+        },
+        "move_to" => app.nav.lock().unwrap().move_to(id.unwrap_or(0), v["lat"].as_f64().unwrap_or(f64::NAN), v["lon"].as_f64().unwrap_or(f64::NAN), wall_ms()),
+        "clear_spots" => {
+            let ids: Vec<u64> = v["ids"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
+            let r = app.nav.lock().unwrap().clear_spots(&ids, v["blocks"] == true);
+            marks::spot_gone(app);
+            r
+        }
         "target_body" => app.nav.lock().unwrap().target_body(v["body"].as_str().unwrap_or(""), v["space"].as_str().unwrap_or(""), v["kind"].as_str().unwrap_or(""), wall_ms()),
         "pin" => app.nav.lock().unwrap().drop_pin(v["body"].as_str().unwrap_or(""), v["lat"].as_f64().unwrap_or(f64::NAN), v["lon"].as_f64().unwrap_or(f64::NAN), wall_ms()),
         "sea" => app.nav.lock().unwrap().at_sea(wall_ms()),
@@ -1360,6 +1484,21 @@ async fn nav_do(app: &App, action: &str, v: &Value) -> (bool, String) {
             app.hub.send("explored", &json!({}));
             r
         }
+        // The mapping mission (nav/survey.rs).
+        "survey_start" => {
+            let num = |k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+            app.nav.lock().unwrap().survey_start(v["body"].as_str().unwrap_or(""), num("lat"), num("lon"), num("size"), v["lines"].as_u64().unwrap_or(0) as usize, wall_ms())
+        }
+        "survey_end" => { app.nav.lock().unwrap().survey_end(); Ok("Mission ended. What you put on the map stays.".into()) }
+        "survey" => {
+            let r = app.nav.lock().unwrap().survey_do(v, wall_ms());
+            r.map(|(line, news)| {
+                if let Some(n) = news {
+                    surveyed(app, n);
+                }
+                line
+            })
+        }
         "drop_height" => app.nav.lock().unwrap().drop_height(v["body"].as_str().unwrap_or("")),
         "cover" => {
             app.nav.lock().unwrap().cover(v["body"].as_str().unwrap_or(""));
@@ -1367,6 +1506,7 @@ async fn nav_do(app: &App, action: &str, v: &Value) -> (bool, String) {
         }
         "delete" => {
             app.nav.lock().unwrap().delete(id.unwrap_or(0));
+            naming::done(app, id.unwrap_or(0));
             Ok("Deleted.".into())
         }
         _ => Err("Unknown action".into()),
@@ -1404,14 +1544,61 @@ fn nav_save(app: &App, v: &Value) -> Result<String, String> {
     Ok(format!("Saved {}{}{} as {}{}.", if b.flown { "about here: " } else { "" }, kind_words(&b.kind), if in_space { " in space" } else { "" }, b.name, if is_jump { ", a quantum destination" } else { "" }))
 }
 
+/// The pages and the card over the game follow the search for a marker.
+fn finder_changed(app: &App, said: Option<&str>) {
+    let v = app.nav.lock().unwrap().finder_view(wall_ms());
+    if let Some(s) = said {
+        marks::card(app, match v["step"].as_u64() { Some(3) => "How far is it?", Some(4) => "Waypoint set", _ => "Find a marker" }, s);
+    }
+    app.hub.send("marker", &v);
+}
+
+/// The distance to the marker, said or typed.
+fn marker_far(app: &App, m: f64) -> Result<String, String> {
+    let r = app.nav.lock().unwrap().finder_far(m, wall_ms());
+    let said = match &r {
+        Ok((_, s)) | Err(s) => s.clone(),
+    };
+    finder_changed(app, Some(&said));
+    r.map(|(_, s)| s)
+}
+
+async fn marker_get(State(app): State<St>) -> Json<Value> {
+    Json(app.nav.lock().unwrap().finder_view(wall_ms()))
+}
+
+/// Words said while the distance to a marker is asked for; the line that answers them.
+fn marker_said(app: &App, said: &str) -> Option<String> {
+    if !app.nav.lock().unwrap().finder_waits(wall_ms()) {
+        return None;
+    }
+    let line = marker_far(app, crate::nav::distance_in(said)?).unwrap_or_else(|e| e);
+    app.hub.send("nav", &app.nav.lock().unwrap().view(wall_ms()));
+    app.hub.say(&line, "voice");
+    Some(line)
+}
+
 /// A new position came in by itself: show the "What is this spot?" pop-up, and say the way to
 /// the waypoint if one is set, else ask.
 fn nav_ask(app: &App) {
+    // The line to a marker of the game.
+    let said = app.nav.lock().unwrap().finder_fix(wall_ms());
+    if let Some(said) = said {
+        app.hub.send("nav", &app.nav.lock().unwrap().view(wall_ms()));
+        finder_changed(app, Some(&said));
+        app.hub.say(&said, "voice");
+        return;
+    }
     let (view, words) = {
         let nav = app.nav.lock().unwrap();
         (nav.view(wall_ms()), nav.fix_words())
     };
     app.hub.send("nav", &view);
+    // At a mission's objective: what the ground is like.
+    if let Some(q) = marks::ground(app).or_else(|| marks::base_off(app, app.hub.last_frame_value().as_ref())) {
+        app.hub.say(&words.map_or(q.clone(), |w| format!("{w} {q}")), "voice");
+        return;
+    }
     // Heading for a waypoint: just say the way (no pop-up at every update while you walk).
     if words.is_none() {
         app.hub.send("nav_ask", &json!({ "fix": view["fix"], "guidance": words }));
@@ -1440,6 +1627,7 @@ fn kind_words(k: &str) -> &'static str {
         "secret" => "secret location",
         "favourite" => "favourite",
         "enemy" => "enemy location",
+        "mission" => "mission objective",
         "other" => "spot",
         _ => "location",
     }
@@ -1736,8 +1924,10 @@ async fn nav_post(State(app): State<St>, Path(action): Path<String>, headers: He
         }
         _ => (action, v),
     };
+    let asked = marks::asked(&app);
+    let answer = quick || (matches!(action.as_str(), "save_here" | "ground" | "move_here") && marks::landing(&app));
     let (ok, line) = nav_do(&app, &action, &v).await;
-    if quick && action != "marks" {
+    if answer && action != "marks" && asked == marks::asked(&app) {
         marks::close(&app, Some((&line, ok)));
     }
     let mut view = app.nav.lock().unwrap().view(wall_ms());
@@ -1894,6 +2084,7 @@ async fn stream_events(State(app): State<St>) -> Sse<impl Stream<Item = Result<S
         first.push(Ok(SseEvent::default().event("frame").data(&*f)));
     }
     first.push(Ok(SseEvent::default().event("overlaytheme").data(overlay_view(&app).to_string())));
+    first.push(Ok(SseEvent::default().event("obs").data(obs::view(&app).to_string())));
     first.push(Ok(SseEvent::default().event("shiplook").data(app.ship_look.lock().unwrap().to_string())));
     let live = BroadcastStream::new(app.hub.subscribe()).filter_map(|r| async move {
         match r {
@@ -2190,6 +2381,7 @@ async fn voice_command(app: &St, text: &str) -> Value {
     use crate::meaning::resolve;
     let heard = text.chars().take(120).collect::<String>();
     let frame = app.hub.last_frame_value();
+    let asked = marks::asked(app);
     let (reply, ok, action) = match resolve(&heard) {
         None => ("Sorry, I didn't catch that.".to_owned(), false, None),
         Some(Command::Query(q)) => (answer(q, frame.as_ref()), true, None),
@@ -2238,8 +2430,20 @@ async fn voice_command(app: &St, text: &str) -> Value {
     if !(ok && matches!(resolve(&heard), Some(Command::Radio(_)))) {
         app.hub.say(&reply, "voice");
     }
-    if !matches!(resolve(&heard), Some(Command::Nav(crate::copilot::NavCmd::Marks))) {
+    // A question that came up with it stays on.
+    if asked == marks::asked(app) && !matches!(resolve(&heard), Some(Command::Nav(crate::copilot::NavCmd::Marks))) {
         marks::close(app, Some((&reply, ok)));
+    }
+    if let Some(Command::Nav(n)) = resolve(&heard).filter(|_| ok) {
+        match n {
+            crate::copilot::NavCmd::Save(_) => {
+                if let Some(id) = marks::saved_now(app)["id"].as_u64() {
+                    naming::ask(app, id);
+                }
+            }
+            crate::copilot::NavCmd::UndoMark => naming::drop_it(app),
+            _ => {}
+        }
     }
     let v = json!({ "heard": heard, "reply": reply, "ok": ok, "action": action });
     app.hub.send("voice", &v);
@@ -2612,6 +2816,24 @@ async fn voice_attempt(app: &Arc<App>, a: VoiceAttempt) {
         entry["said"] = json!(w);
     }
     let pending = pending_options(app);
+    // How far the marker is.
+    if let Some(w) = a.said.as_deref().filter(|_| pending.is_none()) {
+        if marker_said(app, w).is_some() {
+            set_ptt(app, "heard", w);
+            entry["result"] = json!("heard");
+            log_voice(app, entry);
+            return;
+        }
+    }
+    // The name of the spot just saved.
+    if let Some(w) = a.said.as_deref().filter(|_| pending.is_none() && naming::open(app)) {
+        if naming::said(app, w).is_some() {
+            set_ptt(app, "heard", w);
+            entry["result"] = json!("heard");
+            log_voice(app, entry);
+            return;
+        }
+    }
     // Words the player taught or confirmed are clear, even if they sound like a question.
     let known = |q: &str| a.heard.is_some() && crate::listen::match_said(q, true, &app.listen.learned()).is_some();
     if let Some(q) = a.said.as_deref().filter(|q| talks(app) && !known(q) && crate::copilot::is_question(q, a.heard.as_deref())) {
@@ -2802,6 +3024,12 @@ async fn choose(app: &St, n: usize, pending: Option<Vec<String>>) {
         return;
     };
     *app.voice_pending.lock().unwrap() = None;
+    if phrase == marks::NOTHING {
+        marks::nothing_here(app);
+        marks::close(app, None);
+        set_ptt(app, "nothing", "Nothing here");
+        return;
+    }
     set_ptt(app, "heard", &phrase);
     let said = std::mem::take(&mut *app.voice_meant.lock().unwrap());
     // Lights on or off for the same words: they don't tell which, so ask again next time.
@@ -2878,6 +3106,7 @@ fn streak_window(item: &mut Value) {
 
 fn save_ingame(app: &App, v: &Value) {
     let mut keep = v.clone();
+    layouts::keep(&mut keep);
     keep["editing"] = json!(false);
     keep["hotkeyError"] = Value::Null;
     let _ = std::fs::create_dir_all(&app.data_dir);
@@ -2905,14 +3134,21 @@ async fn ingame_action(State(app): State<St>, Path(action): Path<String>, tablet
         "place" => {
             for p in b["items"].as_array().into_iter().flatten().take(40) {
                 let Some(it) = v["items"].as_array_mut().and_then(|a| a.iter_mut().find(|i| i["w"] == p["w"])) else { continue };
-                for (key, least, most) in [("x", -20_000.0, 20_000.0), ("y", -20_000.0, 20_000.0), ("width", 60.0, 7680.0), ("height", 30.0, 4320.0), ("scale", 0.3, 3.0)] {
+                for (key, least, most) in [("x", -20_000.0, 20_000.0), ("y", -20_000.0, 20_000.0), ("width", 60.0, 7680.0), ("height", 30.0, 4320.0), ("scale", 0.1, 3.0)] {
                     if let Some(n) = p[key].as_f64().filter(|n| n.is_finite()) {
                         it[key] = json!((n.clamp(least, most) * 1000.0).round() / 1000.0);
                     }
                 }
+                layouts::mark(it, layouts::screen_of(&b["on"]), &app.screens.lock().unwrap());
             }
             save_ingame(&app, &v);
             return Json(json!({ "ok": true })).into_response();
+        }
+        // Places of its own for a ship: see layouts::set.
+        "layout" => {
+            if let Err(e) = layouts::set(&app, &mut v, &b) {
+                return error(StatusCode::BAD_REQUEST, e);
+            }
         }
         "edit" => v["editing"] = json!(b["on"].as_bool().unwrap_or(false)),
         "hotkey" => {
@@ -2926,12 +3162,11 @@ async fn ingame_action(State(app): State<St>, Path(action): Path<String>, tablet
         }
         "add" | "remove" => {
             let w = b["w"].as_str().unwrap_or("");
-            if !["stats", "perf", "ship", "body", "trip", "copilot", "alerts", "compass", "globe", "terrain", "aim", "ball", "marks", "mapper", "roleplay", "radio", "hail"].contains(&w) {
+            if !obs::OVERLAYS.contains(&w) {
                 return error(StatusCode::BAD_REQUEST, "Unknown overlay");
             }
-            // Only the overlay's own options (letters, numbers, = & , . -), never another address.
             let query = b["query"].as_str().unwrap_or("");
-            if query.len() > 400 || !query.bytes().all(|c| c.is_ascii_alphanumeric() || b"=&,.-_%".contains(&c)) {
+            if !obs::clean(query) {
                 return error(StatusCode::BAD_REQUEST, "Bad overlay options");
             }
             let items = v["items"].as_array_mut().unwrap();
@@ -2953,7 +3188,9 @@ async fn ingame_action(State(app): State<St>, Path(action): Path<String>, tablet
                     None => {
                         let n = items.len() as f64;
                         let at = |k: &str, usual: f64| b[k].as_f64().filter(|v| v.is_finite()).map_or(usual, |v| v.clamp(0.0, 10_000.0));
-                        items.push(json!({ "w": w, "query": query, "x": at("x", 40.0), "y": at("y", 120.0 + n * 90.0), "width": width, "height": height }));
+                        let mut it = json!({ "w": w, "query": query, "x": at("x", 40.0), "y": at("y", 120.0 + n * 90.0), "width": width, "height": height });
+                        layouts::mark(&mut it, None, &app.screens.lock().unwrap());
+                        items.push(it);
                     }
                 }
                 v["enabled"] = json!(true);
@@ -2964,6 +3201,7 @@ async fn ingame_action(State(app): State<St>, Path(action): Path<String>, tablet
     save_ingame(&app, &v);
     let out = v.clone();
     drop(v);
+    let out = layouts::fit(&app, &out);
     app.hub.send("ingame", &out);
     Json(out).into_response()
 }
@@ -3072,7 +3310,9 @@ async fn follow_look(app: std::sync::Weak<App>) {
                 *app.foot_pick.lock().unwrap() = None;
             }
             settled = now;
+            layouts::sit(&app, &settled);
         }
+        layouts::follow(&app);
         wear_look(&app, &settled);
     }
 }
@@ -3382,6 +3622,9 @@ async fn copilot_action(State(app): State<St>, Path(action): Path<String>, heade
         "voice" => {
             // Typed: a command or question from the list, or else a question for the AI.
             let said = text("text");
+            if let Some(reply) = Some(()).filter(|()| pending_options(&app).is_none()).and_then(|()| marker_said(&app, &said).or_else(|| naming::said(&app, &said))) {
+                return Json(json!({ "ok": true, "heard": said, "reply": reply, "action": null })).into_response();
+            }
             let known = crate::listen::match_said(&said, false, &app.listen.learned());
             if let Some(p) = known.filter(|_| crate::meaning::resolve(&said).is_none()) {
                 return Json(voice_command(&app, &p).await).into_response();
@@ -3600,6 +3843,19 @@ fn blackbox_dir(app: &App) -> PathBuf {
     app.data_dir.join("blackbox")
 }
 
+/// Every recording, newest first: the saved ones, and those that wait for the player's answer.
+fn blackbox_all(app: &App) -> Vec<crate::blackbox::BlackBox> {
+    let mut v: Vec<_> = app.hub.blackbox.lock().unwrap().waiting().cloned().collect();
+    v.extend(crate::blackbox::list(&blackbox_dir(app)));
+    v.sort_by_key(|b| -b.at_ms);
+    v
+}
+
+fn blackbox_one(app: &App, id: &str) -> Option<crate::blackbox::BlackBox> {
+    let waiting = app.hub.blackbox.lock().unwrap().waiting().find(|b| b.id == id).cloned();
+    waiting.or_else(|| crate::blackbox::load(&blackbox_dir(app), id))
+}
+
 fn blackbox_tick(app: &App, flush: bool) -> Option<String> {
     let b = {
         let mut r = app.hub.blackbox.lock().unwrap();
@@ -3613,7 +3869,7 @@ fn blackbox_tick(app: &App, flush: bool) -> Option<String> {
     // A reminder only: the app never presses the recorder's key.
     if !flush && set.remind && b.kind != crate::blackbox::Kind::Manual && matches!(set.recorder.as_str(), "nvidia" | "amd" | "gamebar") {
         let how = clip_how(app).unwrap_or_else(|| "press your replay key".into());
-        app.hub.say(&format!("Black box saved. {}{} now to keep the video.", how[..1].to_uppercase(), &how[1..]), "alert");
+        app.hub.say(&format!("Black box {}. {}{} now to keep the video.", if b.unsaved { "ready" } else { "saved" }, how[..1].to_uppercase(), &how[1..]), "alert");
     }
     Some(b.id)
 }
@@ -3667,6 +3923,13 @@ async fn save_replay(app: &St, by: By) -> Result<Value, SaveError> {
     }
     let mut clip = None;
     let dir = blackbox_dir(app);
+    // Something just happened and waits for an answer: this is the answer.
+    let asked = app.hub.blackbox.lock().unwrap().waiting().next().filter(|b| wall_ms() - b.at_ms < crate::blackbox::BEFORE_MS).map(|b| b.id.clone());
+    if let Some(id) = asked {
+        app.hub.blackbox.lock().unwrap().save_waiting(&id).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        app.hub.send("footage", &json!({ "saved": id }));
+        return Ok(json!({ "ok": true, "id": id, "key": key }));
+    }
     if by_key {
         // Pressed right after a death: that replay is about this minute, and the video goes with it.
         let d = dir.clone();
@@ -3735,7 +3998,7 @@ async fn blackbox_info(State(app): State<St>) -> Json<Value> {
         let places = crate::clips::Places::now();
         let folders = crate::clips::folders(&set, &places);
         let clips = clips_now(&app, &set);
-        let items: Vec<Value> = crate::blackbox::list(&blackbox_dir(&app))
+        let items: Vec<Value> = blackbox_all(&app)
             .iter()
             .map(|b| {
                 let mut v = b.summary();
@@ -3761,7 +4024,7 @@ async fn blackbox_info(State(app): State<St>) -> Json<Value> {
 }
 
 async fn blackbox_get(State(app): State<St>, Path(id): Path<String>) -> Response {
-    match tokio::task::spawn_blocking(move || crate::blackbox::load(&blackbox_dir(&app), &id)).await.ok().flatten() {
+    match tokio::task::spawn_blocking(move || blackbox_one(&app, &id)).await.ok().flatten() {
         Some(b) => Json(b).into_response(),
         None => error(StatusCode::NOT_FOUND, "That recording is gone."),
     }
@@ -3778,7 +4041,7 @@ fn clip_for(app: &App, b: &crate::blackbox::BlackBox, clips: &[crate::clips::Cli
 
 async fn blackbox_clips(State(app): State<St>, Path(id): Path<String>) -> Response {
     let found = tokio::task::spawn_blocking(move || {
-        let b = crate::blackbox::load(&blackbox_dir(&app), &id)?;
+        let b = blackbox_one(&app, &id)?;
         let set = org::read_config(&app.discord.config_path).blackbox;
         let clips = clips_now(&app, &set);
         let clip = clip_for(&app, &b, &clips);
@@ -3872,7 +4135,11 @@ async fn blackbox_action(State(app): State<St>, Path(action): Path<String>, head
             if let Err(e) = new.check().and_then(|_| footage::usable(&cfg.blackbox, &mut new)) {
                 return error(StatusCode::BAD_REQUEST, e);
             }
-            app.hub.blackbox.lock().unwrap().set(new.on, new.damage);
+            {
+                let mut r = app.hub.blackbox.lock().unwrap();
+                r.set(new.on, new.damage);
+                r.auto = crate::blackbox::Auto::named(&new.auto);
+            }
             *app.replay_key.lock().unwrap() = new.replay_key.clone();
             cfg.blackbox = new;
             match org::write_config(&app.discord.config_path, &cfg) {
@@ -3931,10 +4198,25 @@ async fn blackbox_action(State(app): State<St>, Path(action): Path<String>, head
             }
         }
         "delete" => {
-            if crate::blackbox::delete(&dir, &text("id")) { done() } else { gone() }
+            let id = text("id");
+            if app.hub.blackbox.lock().unwrap().forget(&id) || crate::blackbox::delete(&dir, &id) { done() } else { gone() }
+        }
+        // One that waited for the player's answer. Saved already is fine too.
+        "savethis" => {
+            let id = text("id");
+            let r = app.hub.blackbox.lock().unwrap().save_waiting(&id);
+            match r {
+                Ok(true) => {
+                    app.hub.send("footage", &json!({ "saved": id }));
+                    done()
+                }
+                Ok(false) if crate::blackbox::load(&dir, &id).is_some() => done(),
+                Ok(false) => gone(),
+                Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+            }
         }
         "keep" | "link" => {
-            let Some(mut b) = crate::blackbox::load(&dir, &text("id")) else { return gone() };
+            let Some(mut b) = blackbox_one(&app, &text("id")) else { return gone() };
             if action == "keep" {
                 b.keep = body.get("keep").and_then(Value::as_bool).unwrap_or(true);
             } else {
@@ -3943,6 +4225,11 @@ async fn blackbox_action(State(app): State<St>, Path(action): Path<String>, head
                     return error(StatusCode::NOT_FOUND, "That video is gone.");
                 }
                 b.clip = c;
+            }
+            // Not saved yet: remembered with it, in memory.
+            if let Some(w) = app.hub.blackbox.lock().unwrap().waiting_mut(&b.id) {
+                *w = b;
+                return done();
             }
             match crate::blackbox::save(&dir, &b) {
                 Ok(()) => done(),
@@ -4421,6 +4708,212 @@ mod tests {
         let (_, f) = send("nav/list_write", json!({ "spots": [{ "id": id, "name": "Lake", "body": "", "picture": false }] })).await;
         assert!(!f["file"].as_str().unwrap().contains("Pines"));
         r.stop().await;
+    }
+
+    /// Each ship its own places, over the game and in OBS: they follow the seat, and are still there after a restart.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn overlays_fit_the_screen() {
+        let dir = std::env::temp_dir().join(format!("scdash-fit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Saved for a wide screen by a version that didn't write the screen down.
+        std::fs::write(dir.join("ingame.json"), r#"{"enabled":true,"items":[{"w":"perf","query":"w=perf","x":3040,"y":1350,"width":400,"height":90,"scale":1.2}]}"#).unwrap();
+        let r = start(Options { mode: Mode::Live, port: 0, game: "127.0.0.1:9".into(), config_path: dir.join("config.json"), data_dir: dir.clone(), ..Default::default() }).await.unwrap();
+        let c = reqwest::Client::builder().no_proxy().build().unwrap();
+        let base = format!("http://{}", r.addr);
+        let at = |r: &Running| { let i = r.ingame()["items"][0].clone(); ["x", "y", "width", "height", "scale"].map(|k| i[k].as_f64().unwrap_or(0.0)) };
+        let (wide, small) = ([0.0, 0.0, 3440.0, 1440.0], [0.0, 0.0, 1760.0, 990.0]);
+        let first = [3040.0, 1350.0, 400.0, 90.0, 1.2];
+        assert!(r.ingame_screens(vec![wide]));
+        assert!(!r.ingame_screens(vec![wide]));
+        assert_eq!(at(&r), first);
+        // The game switches to a smaller resolution: still in the corner, as large a part of the screen. And back again.
+        assert!(r.ingame_screens(vec![small]));
+        assert_eq!(at(&r), [1555.0, 944.0, 205.0, 46.0, 0.614]);
+        r.ingame_screens(vec![wide]);
+        assert_eq!(at(&r), first);
+        // From a full HD scene, while the big screen is there: a third bigger, in its middle and at the top.
+        let scene = json!({ "key": "", "on": [0, 0, 1920, 1080], "items": [{ "w": "perf", "query": "w=perf", "x": 660, "y": 0, "width": 600, "height": 60, "scale": 0.9 }] });
+        assert_eq!(post(&c, format!("{base}/api/ingame/layout"), scene).send().await.unwrap().status(), 200);
+        assert_eq!(at(&r), [1320.0, 0.0, 800.0, 80.0, 1.2]);
+        r.ingame_screens(vec![small]);
+        assert_eq!(at(&r), [605.0, 0.0, 550.0, 55.0, 0.825]);
+        // Moved there: that counts for the small screen, and the big one follows. A second screen keeps its own.
+        let put = |x: i32, on: [f64; 4]| post(&c, format!("{base}/api/ingame/place"), json!({ "on": on, "items": [{ "w": "perf", "x": x, "y": 0, "width": 550, "height": 55, "scale": 0.825 }] })).send();
+        put(1210, small).await.unwrap();
+        r.ingame_screens(vec![wide]);
+        assert_eq!(at(&r)[0], 2640.0);
+        // A window's spare room may reach past the right edge.
+        put(3000, wide).await.unwrap();
+        r.ingame_screens(vec![small]);
+        assert_eq!(at(&r)[0], 1535.0);
+        r.ingame_screens(vec![wide]);
+        let second = |x: f64| [x, 0.0, 1920.0, 1080.0];
+        r.ingame_screens(vec![wide, second(3440.0)]);
+        put(3500, second(3440.0)).await.unwrap();
+        r.ingame_screens(vec![small, second(1760.0)]);
+        assert_eq!(at(&r)[0], 1820.0);
+        r.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn oversized_ship_places_come_from_the_scene_again() {
+        let dir = std::env::temp_dir().join(format!("scdash-refit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // What 0.4.264 made of the scene, and 0.4.266 marked while the game ran: the ship's box is off the screen.
+        let on = json!([0.0, 0.0, 1760.0, 990.0]);
+        let big = json!([{ "w": "perf", "query": "w=perf", "x": 25, "y": 0, "width": 1800, "height": 80, "scale": 1.86, "on": on }, { "w": "ship", "query": "w=ship", "x": 2700, "y": 20, "width": 700, "height": 90, "scale": 1.86 }]);
+        let fine = json!([{ "w": "perf", "query": "w=perf", "x": 50, "y": 60, "width": 500, "height": 50, "scale": 0.7, "on": on }]);
+        let ingame = json!({ "enabled": true, "items": fine, "layouts": { "": fine, "RSI Constellation": big, "RSI Aurora MR": fine } });
+        std::fs::write(dir.join("ingame.json"), ingame.to_string()).unwrap();
+        let of = |w: &str, x: i32| json!({ "w": w, "query": format!("w={w}"), "x": x, "y": 0, "width": 960, "height": 48, "scale": 0.96 });
+        let scene = json!({ "id": 1, "name": "Main", "width": 1920, "height": 1080, "items": [], "ships": [{ "ship": "RSI Constellation", "items": [of("perf", 0), of("ship", 960)] }, { "ship": "RSI Aurora MR", "items": [of("perf", 900)] }] });
+        std::fs::write(dir.join("obs.json"), json!({ "port": 8642, "items": {}, "scenes": [scene] }).to_string()).unwrap();
+        let r = start(Options { mode: Mode::Live, port: 0, game: "127.0.0.1:9".into(), config_path: dir.join("config.json"), data_dir: dir.clone(), ..Default::default() }).await.unwrap();
+        r.ingame_screens(vec![[0.0, 0.0, 1760.0, 990.0]]);
+        let at = |r: &Running| r.ingame()["items"].as_array().unwrap().iter().map(|i| ["x", "width", "scale"].map(|k| i[k].as_f64().unwrap())).collect::<Vec<_>>();
+        layouts::sit(&r.app, &Place { ship: Some(("RSI Constellation".into(), String::new())), on_foot: Some(false) });
+        assert_eq!(at(&r), [[0.0, 880.0, 0.88], [880.0, 880.0, 0.88]]);
+        layouts::sit(&r.app, &Place { ship: Some(("RSI Aurora MR".into(), String::new())), on_foot: Some(false) });
+        assert_eq!(at(&r), [[50.0, 500.0, 0.7]], "these were fine");
+        r.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn overlays_follow_the_ship() {
+        let dir = std::env::temp_dir().join(format!("scdash-seat-{}-{}", std::process::id(), rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Saved by a version without layouts.
+        std::fs::write(dir.join("ingame.json"), r#"{"enabled":true,"items":[{"w":"perf","query":"w=perf","x":5,"y":5,"width":600,"height":90}]}"#).unwrap();
+        let opts = || Options { mode: Mode::Live, port: 0, game: "127.0.0.1:9".into(), config_path: dir.join("config.json"), data_dir: dir.clone(), ..Default::default() };
+        let c = reqwest::Client::builder().no_proxy().build().unwrap();
+        let r = start(opts()).await.unwrap();
+        let base = format!("http://{}", r.addr);
+        let send = async |path: &str, b: Value| post(&c, format!("{base}/api/{path}"), b).send().await.unwrap().status().as_u16();
+        let at = |ship: &str, foot: bool| Place { ship: (!ship.is_empty()).then(|| (ship.to_owned(), String::new())), on_foot: Some(foot) };
+        let over = |r: &Running| { let v = r.ingame(); (v["profile"].as_str().unwrap().to_owned(), v["items"].as_array().unwrap().iter().map(|i| (i["w"].as_str().unwrap().to_owned(), i["x"].as_f64().unwrap())).collect::<Vec<_>>()) };
+        let item = |w: &str, x: i32| json!({ "w": w, "query": format!("w={w}"), "x": x, "y": 20, "width": 400, "height": 90 });
+        let usual = vec![("perf".to_owned(), 5.0)];
+        layouts::sit(&r.app, &at("Drake Cutlass Black", false));
+        assert_eq!(over(&r), (String::new(), usual.clone()), "no places of its own yet");
+        // A copy of the usual ones first; moving there leaves the usual ones alone.
+        assert_eq!(send("ingame/layout", json!({ "key": "Drake Cutlass Black" })).await, 200);
+        assert_eq!(send("ingame/place", json!({ "items": [item("perf", 300)] })).await, 200);
+        assert_eq!(over(&r), ("Drake Cutlass Black".into(), vec![("perf".into(), 300.0)]));
+        // From the editor, for a ship the player isn't in: nothing moves now.
+        assert_eq!(send("ingame/layout", json!({ "key": "RSI Aurora MR", "items": [item("ship", 70), item("other", 1)] })).await, 200);
+        assert_eq!(over(&r).0, "Drake Cutlass Black");
+        for bad in [json!({ "key": "@other" }), json!({ "key": "", "remove": true })] {
+            assert_eq!(send("ingame/layout", bad).await, 400);
+        }
+        // The maker's name may be missing.
+        layouts::sit(&r.app, &at("Aurora MR", false));
+        assert_eq!(over(&r), ("RSI Aurora MR".into(), vec![("ship".into(), 70.0)]));
+        layouts::sit(&r.app, &Place { ship: None, on_foot: Some(false) });
+        assert_eq!(over(&r).0, "RSI Aurora MR", "a gunner's ship may be left out");
+        // Nothing jumps away while the player arranges.
+        r.ingame_set_editing(true);
+        layouts::sit(&r.app, &at("", true));
+        assert_eq!(over(&r).0, "RSI Aurora MR");
+        r.ingame_set_editing(false);
+        layouts::follow(&r.app);
+        assert_eq!(over(&r), (String::new(), usual.clone()));
+        // OBS scenes.
+        let scene = json!({ "id": 1, "name": "Live", "width": 1920, "height": 1080, "items": [item("perf", 1)], "ships": [{ "ship": "Drake Cutlass Black", "items": [item("ship", 2), item("ship", 3)] }, { "ship": "@foot", "items": [] }, { "ship": "@x", "items": [] }] });
+        assert_eq!(send("obs/scene", scene).await, 200);
+        let shown = || { let v = obs::view(&r.app); (v["scenes"][0]["shown"].as_str().unwrap().to_owned(), v["scenes"][0]["ships"].as_array().unwrap().len()) };
+        assert_eq!(shown(), ("@foot".into(), 2));
+        layouts::sit(&r.app, &at("Cutlass Black", false));
+        assert_eq!(shown().0, "Drake Cutlass Black");
+        layouts::sit(&r.app, &at("Anvil Carrack", false));
+        assert_eq!(shown().0, "");
+        // Cockpit pictures.
+        let pic = format!("{base}/api/cockpit?ship=Drake%20Cutlass%20Black");
+        let mut jpg = std::io::Cursor::new(Vec::new());
+        image::RgbImage::new(8, 8).write_to(&mut jpg, image::ImageFormat::Jpeg).unwrap();
+        let data = format!("data:image/jpeg;base64,{}", base64::Engine::encode(&base64::engine::general_purpose::STANDARD, jpg.into_inner()));
+        assert_eq!(c.get(&pic).send().await.unwrap().status(), 404);
+        assert_eq!(post(&c, pic.clone(), json!({ "data": "data:image/jpeg;base64,PGh0bWw+" })).send().await.unwrap().status(), 400);
+        assert_eq!(post(&c, pic.clone(), json!({ "data": data })).send().await.unwrap().status(), 200);
+        assert_eq!(c.get(&pic).send().await.unwrap().headers()["content-type"], "image/jpeg");
+        assert_eq!(post(&c, pic.clone(), json!({ "remove": true })).send().await.unwrap().status(), 200);
+        assert_eq!(c.get(&pic).send().await.unwrap().status(), 404);
+        // Taken away again: the usual places there too. The other ship's are still there after a restart.
+        layouts::sit(&r.app, &at("Aurora MR", false));
+        assert_eq!(send("ingame/layout", json!({ "key": "RSI Aurora MR", "remove": true })).await, 200);
+        assert_eq!(over(&r), (String::new(), usual.clone()));
+        layouts::sit(&r.app, &at("Drake Cutlass Black", false));
+        r.ingame_set_enabled(true);
+        r.stop().await;
+        drop(r);
+        let r = start(opts()).await.unwrap();
+        assert_eq!(over(&r), (String::new(), usual));
+        layouts::sit(&r.app, &at("Drake Cutlass Black", false));
+        assert_eq!(over(&r), ("Drake Cutlass Black".into(), vec![("perf".into(), 300.0)]));
+        assert_eq!(obs::view(&r.app)["scenes"][0]["shown"], "Drake Cutlass Black");
+        r.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The OBS links: the same port after a restart, also when it was taken for a while, and options that stay out of the link.
+    #[tokio::test]
+    async fn obs_links_stay_the_same() {
+        let dir = std::env::temp_dir().join(format!("scdash-obs-{}-{}", std::process::id(), rand::random::<u32>()));
+        let free = || std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let (port, taken) = (free(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+        let c = reqwest::Client::builder().no_proxy().build().unwrap();
+        let opts = || Options { mode: Mode::Mock, port: 0, config_path: dir.join("config.json"), data_dir: dir.clone(), ..Default::default() };
+        let r = start(opts()).await.unwrap();
+        let base = format!("http://{}", r.addr);
+        let send = async |action: &str, b: Value| post(&c, format!("{base}/api/obs/{action}"), b).send().await.unwrap().status().as_u16();
+        assert_eq!(send("options", json!({ "w": "ship", "query": "w=ship&box=0" })).await, 200);
+        for bad in [json!({ "w": "ship", "query": "w=ship</script>" }), json!({ "w": "ship", "query": "w=perf" }), json!({ "w": "other", "query": "w=other" })] {
+            assert_eq!(send("options", bad).await, 400);
+        }
+        assert_eq!(send("port", json!({ "port": taken.local_addr().unwrap().port() })).await, 409, "another program has it");
+        assert_eq!(send("port", json!({ "port": 80 })).await, 400);
+        assert_eq!(send("port", json!({ "port": port })).await, 200);
+        let page = async || c.get(format!("http://127.0.0.1:{port}/obs/ship")).send().await.ok()?.text().await.ok();
+        assert!(page().await.unwrap().contains(r#""query":"w=ship&box=0""#), "answers there at once");
+        // A scene: kept with its places, without what isn't an overlay, and with a number of its own.
+        let module = |w: &str, query: &str| json!({ "w": w, "query": query, "x": 10.5, "y": 20, "width": 400, "height": 90, "scale": 9 });
+        assert_eq!(send("scene", json!({ "id": 1, "name": "Live", "width": 2560, "height": 1440, "items": [module("ship", "w=ship"), module("ship", "w=ship"), module("other", "w=other"), module("perf", "w=ship")] })).await, 200);
+        assert_eq!((send("scene", json!({ "id": 7, "name": "x" })).await, send("scene-remove", json!({ "id": 1 })).await, send("scene-new", json!({ "name": " ", "like": 1 })).await), (404, 200, 200));
+        let v: Value = c.get(format!("{base}/api/obs")).send().await.unwrap().json().await.unwrap();
+        assert_eq!((v["scenes"][0]["items"].as_array().unwrap().len(), v["scenes"][0]["items"][0]["scale"].as_f64(), v["scenes"][0]["width"].as_u64()), (1, Some(3.0), Some(2560)), "{v}");
+        assert_eq!((v["scenes"][1]["id"].as_u64(), v["scenes"][1]["name"].as_str(), &v["scenes"][1]["items"]), (Some(2), Some("Scene 2"), &v["scenes"][0]["items"]));
+        assert!(c.get(format!("{base}/obs/scene/2")).send().await.unwrap().text().await.unwrap().contains(r#"scdashScene = {"id":2"#));
+        assert!(c.get(format!("{base}/obs/scene")).send().await.unwrap().text().await.unwrap().contains(r#"scdashScene = {"id":1"#));
+        assert_eq!(c.get(format!("{base}/obs/nothing")).send().await.unwrap().status(), 404);
+        r.stop().await;
+        drop(r);
+        // The next start, as the desktop app: straight on that port, with the same options.
+        let r = start(Options { any_port: true, ..opts() }).await.unwrap();
+        assert_eq!(r.addr.port(), port);
+        assert!(page().await.unwrap().contains("box=0"));
+        assert_eq!(obs::view(&r.app)["scenes"][0]["name"], "Live");
+        r.stop().await;
+        drop(r);
+        // Another program has it: the app starts elsewhere, and the links work again once it is free.
+        let other = loop {
+            if let Ok(l) = std::net::TcpListener::bind(("127.0.0.1", port)) { break l; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        let r = start(Options { any_port: true, ..opts() }).await.unwrap();
+        assert_ne!(r.addr.port(), port);
+        let info: Value = c.get(format!("http://{}/api/obs", r.addr)).send().await.unwrap().json().await.unwrap();
+        assert_eq!((info["port"].as_u64(), info["open"].as_bool()), (Some(port as u64), Some(false)));
+        drop(other);
+        for _ in 0..80 {
+            if page().await.is_some() { break; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(page().await.is_some(), "the links came back by themselves");
+        r.stop().await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The arranging screen saves places and sizes; other options of an overlay keep its size.

@@ -80,8 +80,11 @@ are also served at http://127.0.0.1:8642/ so you can open them in a browser or o
 
 ### OBS overlays
 
-On the Overlays page, pick what each overlay shows and copy its URL. In OBS: Sources › + ›
-Browser, paste the URL and use the size shown. Performance figures need **Game Telemetry Debug
+On the Overlays page, pick what each overlay shows and copy its link. In OBS: Sources › + ›
+Browser, paste the link and use the size shown. The links (`http://127.0.0.1:8642/obs/ship`) stay the same: what
+an overlay shows is kept in `obs.json` in the data folder, and the port can be changed on that page. **OBS scene: one source** puts
+several overlays in one source (`/obs/scene`). A scene, and the overlays
+over the game, can have other places for each ship and on foot; cockpit pictures for arranging are in `cockpits` in the data folder. Performance figures need **Game Telemetry Debug
 Info** on in the game (console: `server.game.telemetry.debug.displayinfo 1`). The shard name is
 off by default because it helps stream snipers. The licence doesn't mention streaming;
 overlays show only your own data, but if you stream publicly, ask RSI's developer contact to

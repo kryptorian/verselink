@@ -19,7 +19,7 @@ export function showTab(name, keep = true) {
 function fit() {
   const wrap = document.querySelector(".gl-wrap"), z = +document.documentElement.style.zoom || 1, top = (wrap.getBoundingClientRect().top + scrollY) / z;
   // Under it: the zoom buttons and the frame of the card and of the page.
-  const under = (document.querySelector("main").getBoundingClientRect().bottom - $("gl").getBoundingClientRect().bottom) / z;
+  const under = (document.querySelector("main").getBoundingClientRect().bottom - (document.querySelector(".gl-wrap.surveying") ? $("sv-view") : $("gl")).getBoundingClientRect().bottom) / z;
   wrap.style.setProperty("--map-round", `${Math.ceil(top + Math.min(120, Math.max(40, under)))}px`);
 }
 export function initSide() {

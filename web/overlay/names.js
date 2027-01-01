@@ -23,3 +23,6 @@ export const TAGS = {
 // size (with lines at most this long) and is drawn bigger or smaller as a whole. "width": as wide as the
 // player makes it, and as high as that needs. "fill": it fills any size.
 export const FORM = { stats: 1900, perf: 1900, ship: 1200, body: "fill", trip: 900, copilot: 700, alerts: 900, marks: 420, ball: 270, radio: 640, hail: 480, roleplay: 600, compass: "width", globe: "width", terrain: "fill", aim: "fill", mapper: "fill" };
+
+// The real window gets this much more room than the example needs, for longer names and more lines.
+export const ROOM = { hail: [1.05, 1.8], roleplay: [1.05, 1.2], copilot: [1.05, 1.4], radio: [1.05, 1.2], marks: [1, 1.15], compass: [1, 1.12], globe: [1, 1.12] };

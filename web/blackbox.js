@@ -54,13 +54,25 @@ export function onBlackbox(v) {
   el.id = "bb-ask";
   el.setAttribute("role", "status");
   el.innerHTML = `<div class="na-head"><b></b><button type="button" class="na-x" title="Close" aria-label="Close">✕</button></div><p class="bb-cause"></p><p class="bb-key" hidden></p><div class="bb-foot"><button type="button" class="btn small primary">▶ Watch the last minute</button><span class="sub">Also in the Gallery</span></div>`;
+  if (v.unsaved) {
+    el.querySelector(".bb-foot").innerHTML = '<button type="button" class="btn small primary">Save it</button><button type="button" class="btn small" data-watch>▶ Watch</button><button type="button" class="btn small" data-drop>Don\'t save</button>';
+  }
   el.querySelector("b").textContent = KINDS[v.kind]?.offer ?? "Black box saved";
-  el.querySelector(".bb-cause").textContent = v.cause || [v.ship, v.place].filter(Boolean).join(" · ") || "The last minute is saved.";
+  el.querySelector(".bb-cause").textContent = v.cause || [v.ship, v.place].filter(Boolean).join(" · ") || (v.unsaved ? "Save the last minute?" : "The last minute is saved.");
   const rec = RECORDERS[v.recorder];
   if (rec) { const k = el.querySelector(".bb-key"); k.hidden = false; k.textContent = `To keep the video too, press ${rec.keys} now.`; }
   const close = () => { clearTimeout(timer); el.remove(); };
   el.querySelector(".na-x").addEventListener("click", close);
-  el.querySelector(".primary").addEventListener("click", () => openReplay(v.id));
+  if (v.unsaved) {
+    const answer = async (what) => {
+      const r = await fetch(`/api/blackbox/${what}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: v.id }) }).catch(() => null);
+      if (!r?.ok && r?.status !== 404) { el.querySelector(".bb-cause").textContent = "That didn't work. Try it in the Gallery."; return; }
+      close(); window.dispatchEvent(new CustomEvent("scdash-blackbox", { detail: v }));
+    };
+    el.querySelector(".primary").addEventListener("click", () => answer("savethis"));
+    el.querySelector("[data-drop]").addEventListener("click", () => answer("delete"));
+    el.querySelector("[data-watch]").addEventListener("click", () => openReplay(v.id));
+  } else el.querySelector(".primary").addEventListener("click", () => openReplay(v.id));
   document.body.append(el);
   timer = setTimeout(close, 90000);
 }

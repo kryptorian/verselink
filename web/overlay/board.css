@@ -27,8 +27,9 @@ body { background: rgba(3, 8, 14, .38); }
 #list button:hover { background: #14293c; } #list button.on { background: #1d3d55; }
 #list button:focus-visible, #panel button:focus-visible { outline: 2px solid #3fe0ff; }
 #list small { margin-left: auto; font-size: 13px; color: #a6b4c6; }
-#panel :is(footer, #one, header) button { font: inherit; font-size: 15px; color: #eef4fb; background: #173049; border: 1px solid #2c5668; padding: 4px 12px; cursor: pointer; }
+#panel :is(footer, #one, header, #whose) button { font: inherit; font-size: 15px; color: #eef4fb; background: #173049; border: 1px solid #2c5668; padding: 4px 12px; cursor: pointer; }
 #panel button:hover:not(:disabled) { filter: brightness(1.25); } #panel button:disabled { opacity: .4; cursor: default; }
 #one { display: flex; align-items: center; gap: 8px; margin-top: 8px; } #size { min-width: 48px; text-align: center; } #off { margin-left: auto; }
 #panel footer { display: flex; justify-content: space-between; margin-top: 10px; }
 #panel footer #done.go { color: #02121c; background: #3fe0ff; border-color: #3fe0ff; padding: 4px 26px; }
+#whose { padding: 6px 9px; color: #eef4fb; background: #10263a; } #whose button { display: block; margin-top: 5px; }

@@ -52,5 +52,6 @@ fn post(path: &str, body: &str) -> Option<String> {
 
 /// One request to the app on this PC. None if it isn't running or refused.
 fn request(method: &str, path: &str, body: &str) -> Option<String> {
-    scdash_core::single::request(scdash_core::Options::default().port, method, path, body)
+    let port = scdash_core::single::running_port(&scdash_core::Options::default().data_dir);
+    scdash_core::single::request(port, method, path, body)
 }

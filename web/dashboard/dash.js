@@ -21,6 +21,7 @@ import { mountAiMeter } from "../aimeter.js";
 import { updateQtPopup, qtPopupStyle, setQtPopup, qtSeeThrough, setQtSeeThrough } from "../qtpopup.js";
 import { seeFuel, fuelText, fuelLow } from "../qtfuel.js";
 import { mountMarks } from "../marks.js";
+import { fitNav } from "./navfit.js";
 import { inShip, onPlanet, onJump, spaceWay, justPinged, jumpBody, mountNav, GONE_MS } from "../navview.js";
 import { smoothHeading } from "../smooth.js";
 import { measure, backgroundLook } from "../bgdim.js";
@@ -2253,6 +2254,7 @@ if (migrated) { committed = migrated; record(); scheduleSave(); $("saved-note").
 renderProfiles();
 const dashEs = connectTelemetry({ onFrame, onSay, onFlight, calm: true });
 navPanel = mountNav($("d-nav"), { es: dashEs, globeWhen: localStorage.getItem("scdash.globeWhen") || "planet", controls: true, mapKey: "dash", onPick: (id) => fetch("/api/nav/target", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) }) });
+fitNav($("d-nav"));
 squadPanel = mountSquad(dashEs);
 // The waypoint guide of the Trip page, as a panel of its own (in More until you put it out).
 wayPanel = mountNav($("d-way"), { es: dashEs, globe: false });

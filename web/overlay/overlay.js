@@ -1,37 +1,12 @@
 // Overlay builder: pick what each OBS browser source shows and copy its URL.
 import { keyName } from "../keys.js";
 import { TAGS } from "./names.js";
+import { OVERLAYS, OPTIONS, THEMES, themeOptions, options } from "./catalog.js";
+import { FOOT, seatName } from "./seats.js";
 import { connectTelemetry } from "../common.js";
+import { ask } from "../dialog.js";
 import { setIconText, fillIcons } from "../icons.js";
 fillIcons();
-
-const OVERLAYS = [
-  { w: "stats", size: [620, 200], layouts: true, desc: "Counters the game doesn't show: deaths, downs, jumps, distance, time, aUEC.",
-    fields: [["time", "Time", 1], ["deaths", "Deaths", 1], ["downed", "Downed", 1], ["respawns", "Respawns"], ["jumps", "QT jumps", 1], ["qdist", "QT distance", 1], ["flight", "Distance flown"], ["uec", "aUEC this session"], ["hits", "Times under fire"], ["objectives", "Objectives done"]] },
-  { w: "perf", size: [620, 200], layouts: true, desc: "Client FPS, server FPS, ping and VRAM. Needs Game Telemetry Debug Info on in the game.",
-    fields: [["fps", "FPS", 1], ["frametime", "Frame time"], ["gpu", "GPU time"], ["server", "Server FPS", 1], ["ping", "Ping", 1], ["loss", "Packet loss"], ["vram", "VRAM", 1], ["hitches", "Server hitches"], ["shard", "Shard name (helps stream snipers)"]] },
-  { w: "ship", size: [460, 210], layouts: true, desc: "Shield ring per face, hull, master mode and quantum ETA.", fields: [] },
-  { w: "body", size: [780, 420], desc: "Your body and the air around you on foot, in the same seven designs as the Vitals page: health, heart rate, blood oxygen, water, food, body temperature, air, outside temperature, pressure and gravity; radiation and intoxication show when they are above 0. A card turns amber or red when it needs you, and is drawn again only when it changes, so it's one of the lightest overlays. The cards arrange themselves to fill the size you give it.",
-    selects: [["design", "Design", [["first", "What needs you first"], ["dials", "Precision dials"], ["rows", "Readout rows"], ["tubes", "Liquid capsules"], ["hex", "Honeycomb"], ["trend", "Trends, last 10 minutes"], ["", "Cards, compact"]]], ["look", "Shape", [["", "Wide"], ["tall", "Tall"], ["row", "Long and low"]]], ["cards", "Cards", [["", "All"], ["main", "Most important and alerts"]]], ["live", "Heartbeat", [["", "Still"], ["1", "Moving: one dot follows it"]]]], fields: [["seat", "Also show in a seat"]] },
-  { w: "trip", size: [520, 170], layouts: true, desc: "Destination, progress, ETA and distance. Only visible while you're in quantum travel (and \"Arrived\" for a few seconds); invisible the rest of the time.", fields: [["arrived", "Show \"Arrived\" for 4 seconds", 1]] },
-  { w: "copilot", size: [700, 240], desc: "An original drone character that talks and shows its answers to your questions and voice commands.", fields: [["alerts", "Also show spoken alerts"], ["always", "Always show the copilot (otherwise it flies in to talk, then leaves)"], ["head", "Look: 3D hologram head that moves its mouth (instead of the drone icon)"]] },
-  { w: "compass", size: [440, 250], desc: "Your saved waypoint on a heading tape: how many degrees left or right, distance, speed and arrival time. Turns in a ship on a planet or moon you calibrated (Exploration page); elsewhere it shows distance and degrees off course from your last two /showlocation fixes. Shows only in a ship, or in a ground vehicle on a planet or moon.", selects: [["fx", "Animations", [["", "Full: opens like a hologram, scans at each /showlocation"], ["light", "Light: just fades in and out"], ["off", "Off"]]]], fields: [["dial", "Look: round dial instead of the heading tape"], ["foot", "Also show on foot"]] },
-  { w: "ball", size: [270, 310], desc: "A ball around your ship with a dot for your waypoint in space. Full dot: it's in front of you. Hollow dot: it's behind you. Turn until the full dot is in the middle. The dot moves at each /showlocation, because the game doesn't tell the app where your ship points: the first two teach it your direction (fly straight, then pull up once). It goes pale when the app notices that you turned. Shows only in a ship in space with a waypoint set.", selects: [["fx", "Animations", [["", "Full: opens like a hologram, scans at each /showlocation"], ["light", "Light: just fades in and out"], ["off", "Off"]]]], fields: [] },
-  { w: "aim", size: [1100, 760], desc: "Shows where to turn for a waypoint in space, over the middle of the screen. Each /showlocation is a ping: the waypoint appears where it lies from your nose, or an arrow points to it, then it fades until the next one. The game doesn't tell the app where your ship points, so it works that out from how you fly: the first two pings tell you to fly straight and to pull up once. After you turn, the marker is out of date until you ping again. The other look stays on screen: the star, planets and stations around the waypoint, to line up with the real ones. Shows only in a ship in space with a waypoint set.", selects: [["shows", "Shows", [["", "Ping: where to turn, at each /showlocation"], ["sky", "Stays: star and planets around the waypoint"]]], ["hold", "Ping fades after", [["", "20 seconds"], ["10", "10 seconds"], ["40", "40 seconds"], ["60", "1 minute"]]], ["fov", "Field of view set in the game", [["", "90"], ...[60, 65, 70, 75, 80, 85, 95, 100, 105, 110, 115, 120].map((v) => [String(v), String(v)])]], ["fx", "Animations", [["", "Full: opens like a hologram, scans at each /showlocation"], ["light", "Light: just fades in and out"], ["off", "Off"]]]], fields: [] },
-  { w: "globe", size: [340, 380], desc: "Our own simple globe of the planet or moon you're on, with your saved spots, your position and the line to your waypoint. It turns as you fly, so you stay in the middle; near your waypoint or a spot it changes to a flat close-up map, north up. Spots outside the picture show small at the edge. In space with a waypoint your ship is in the middle of a disc, with the waypoint and the places you know around it (a post up: above you, a post down: below you); without a waypoint it is a star map with the line you fly along. The disc shows only in a ship. In space and on foot it comes up when you type /showlocation and fades out after 5 minutes; in a ship near a planet it stays.", fields: [["when", "Only with a waypoint set"]], selects: [["space", "In space", [["", "Your ship in the middle: where to turn"], ["map", "Star map in 3D: shows what is above or below you"], ["flat", "Star map from above"], ["rings", "Plain rings (lighter)"]]], ["range", "Places around your ship", [["", "All you know"], ["100000", "Up to 100 km"], ["1000000", "Up to 1,000 km"], ["10000000", "Up to 10,000 km"], ["100000000", "Up to 100,000 km"], ["1000000000", "Up to 1 Gm"], ["10000000000", "Up to 10 Gm"]]], ["shown", "Show it", [["", "In space and on foot: after /showlocation, then fade out"], ["near", "Always near a planet, also on foot"]]], ["view", "Map", [["", "Globe, close-up near a spot"], ["globe", "Always the globe"], ["close", "Always the close-up"]]], ["zoom", "Globe size", [["", "Fits by itself"], ["1", "Whole planet"], ["2", "2 times"], ["4", "4 times"], ["8", "8 times"], ["16", "16 times"], ["32", "32 times"]]], ["fx", "Animations", [["", "Full: opens like a hologram, scans at each /showlocation"], ["light", "Light: just fades in and out"], ["off", "Off"]]]] },
-  { w: "terrain", size: [560, 390], desc: "The ground rises under your ship as you fly low (up to about 3 km over the ground), with a line for every step in height; ground you haven't flown over is a dark net. The game tells only the height straight below you, so the ground beside your line is worked out: fly back next to it and the two join into hills. It shows by itself in low flight and hides the rest of the time. Works on any planet or moon; with “Ground and water” colours it shows water in blue and bare ground in our colours for that planet: water is what you marked on the Exploration map, else ground about at sea level; to keep the ground on your Exploration map the planet has to be calibrated: type /showlocation once and every few minutes.", selects: [["fx", "Look", [["", "Full scan: light curtain, waves, ground that builds up"], ["light", "Light: no animations, least work for your PC"]]], ["col", "Colours", [["", "Blue scan"], ["ground", "Ground and water"]]], ["side", "Side view of the heights", [["", "Small, in the corner"], ["big", "Large, under the 3D view"], ["only", "Only the side view, no 3D (least work for your PC)"], ["off", "Off"]]]], fields: [] },
-  { w: "marks", size: [420, 520], desc: "For one monitor: say “map terrain” (or “map space”), or press your own key for it, and a list of marks opens over the game: water, no water, island, beach, cave, ore and more on a planet, asteroids, nebula, station and more in space. Say the name or the number, or press the number keys you picked, and it closes again; it also closes by itself after 30 seconds. Set the keys on the Dashboard: Quick marks, then Set keys. Invisible the rest of the time.", fields: [] },
-  { w: "mapper", size: [1100, 410], desc: "Big words over the game when you fly low and fast: each near miss, and a name for 2, 3, 5, 7, 10 and 15 in a row. When a streak of 3 or more ends, a card shows its totals, then turns over to show your session: title, points, near misses, distance flown low and area mapped. New titles and newly mapped sections show too. Invisible the rest of the time. All your numbers are on the Exploration page under Mapper; spoken call-outs are switched on there too.",
-    selects: [["fx", "Animations", [["", "Full: words slam in, the card spins"], ["light", "Light: no movement, least work for the PC"]]]], fields: [] },
-  { w: "roleplay", size: [600, 460], desc: "What to say to the other pilots when something happens to your ship or suit, and how to act it: report it, ask for support or give an order. Read it out yourself, or send it in your chosen voice with a press, without your numbers or place.",
-    selects: [["others", "Other cards", [["", "Show what else I can ask for"], ["0", "Only the card"]]], ["fx", "Animations", [["", "Full: slides in, with a time bar"], ["light", "Light: no movement"]]]], fields: [] },
-  { w: "radio", size: [640, 220], desc: "Whoever speaks on your squad radio: their own picture, their name and the words. The station, and anyone without a picture, gets a voice wave. It shows for your own calls and your real voice, and for squadmates. While you hold your talk key it says whether VerseLink is listening, processing or done, or what went wrong; only you see that. If your station listens in the voice channel, it also shows who is talking there. When two others talk directly, it says so. You add your picture on the Squad page, under My character. Only you see this overlay. Invisible the rest of the time.", fields: [["words", "Show the words", 1], ["pics", "Show pictures (off: a voice wave for everybody)", 1], ["live", "Also show who talks in the voice channel (when your station listens)", 1]] },
-  { w: "hail", size: [500, 440], desc: "Your squad in one small card. When somebody asks for support: who, what they need, who comes, and your keys to answer. Once you say that you come, their position is your waypoint and this shows how far it is. In a direct call: who you talk with, and the key that ends it. When all is quiet: your quick calls with their keys, while you hold your talk key. Set the keys on the Squad page, under My calls. Invisible the rest of the time.", selects: [["keys", "Your quick calls", [["", "Show while I hold my talk key"], ["1", "Always show when all is quiet"], ["0", "Never show"]]]], fields: [] },
-  { w: "alerts", size: [700, 80], desc: "One line with the latest spoken alert.", fields: [] },
-];
-
-const THEMES = { default: "Star Citizen style", glass: "Holo Glass", amber: "Amber Cockpit", carbon: "Tactical Carbon", nebula: "Deep Nebula" };
-const themeOptions = Object.entries(THEMES).map(([v, name]) => `<option value="${v}">${name}</option>`).join("");
 
 const $ = (id) => document.getElementById(id);
 const box = $("overlays");
@@ -61,11 +36,44 @@ function showIngame(v) {
   $("ingame-key-msg").textContent = v.hotkeyError || (v.enabled ? `Press ${v.hotkey} in game to arrange the overlays, again to go back.${document.documentElement.classList.contains("os-linux") ? "" : " The game lets go of the mouse in between, so stop your ship first."}` : "");
   $("ingame-key-msg").style.color = v.hotkeyError ? "var(--red)" : "";
   $("ingame-list").textContent = v.editing ? "Arrange them on the screen that opened, then press Done. Clicks go to the game again after that." : "";
+  // Places for each ship: whose are in use, and what can be done about it.
+  const own = v.profile || "", seat = v.seat || "";
+  $("seat-text").textContent = own ? `In use: your places for ${seatName(own)}. What you tick and move now counts for ${own === FOOT ? "on foot" : "this ship"} only.` : seat ? `In use: the usual places. You're ${seat === FOOT ? "on foot" : `in the ${seat}`}.` : "In use: the usual places.";
+  $("seat-add").hidden = !seat || !!own; $("seat-add").textContent = seat === FOOT ? "Make places for on foot" : `Make places for the ${seat}`;
+  $("seat-drop").hidden = !own;
   for (const c of document.querySelectorAll(".ov-card")) {
     const cb = c.querySelector(".ov-ingame input");
     if (cb) cb.checked = ingameOn(c.dataset.w);
   }
 }
+
+// The links for OBS: one port and one short address for each overlay, whatever it shows.
+let obs = await fetch("/api/obs").then((r) => r.json()).catch(() => ({ port: 8642, usual: 8642, open: true, items: {} }));
+async function obsPost(action, body) {
+  const r = await fetch("/api/obs/" + action, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  const v = await r?.json().catch(() => null);
+  if (r?.ok) showObs(v);
+  return r?.ok ? "" : v?.error || "VerseLink doesn't answer.";
+}
+function showObs(v) {
+  obs = v;
+  for (const c of document.querySelectorAll(".ov-card")) {
+    c.querySelector(".ov-url input").value = `http://127.0.0.1:${v.port}/obs/${c.dataset.w}`;
+    c.dataset.long = `http://127.0.0.1:${v.port}/overlay/view.html?${c.dataset.query}`;
+  }
+  if (document.activeElement !== $("obs-port")) $("obs-port").value = v.port;
+  $("obs-usual").hidden = v.port === v.usual;
+  $("obs-taken").hidden = v.open;
+  $("obs-taken").textContent = `Port ${v.port} is taken by another program or by Windows right now, so the links can't work yet. They work again by themselves once it is free. If this keeps happening, pick another port above, for example 18642, and paste the new links once.`;
+}
+async function setPort(port) {
+  const was = obs.port, wrong = await obsPost("port", { port });
+  $("obs-port-msg").textContent = wrong || (obs.port === was ? "" : "Saved. Paste the new links in OBS once; they stay like this from now on.");
+  $("obs-port-msg").style.color = wrong ? "var(--red)" : "";
+  $("obs-port").value = obs.port;
+}
+$("obs-port").addEventListener("change", () => setPort(Number($("obs-port").value)));
+$("obs-usual").addEventListener("click", () => setPort(obs.usual));
 
 for (const o of OVERLAYS) {
   [o.title, o.colour] = TAGS[o.w];
@@ -73,58 +81,21 @@ for (const o of OVERLAYS) {
   card.className = "card ov-card";
   card.dataset.w = o.w;
   card.style.setProperty("--tag", o.colour);
-  card.innerHTML = `<div class="card-head"><span class="eyebrow"></span><span class="chip"></span></div><p class="sub"></p><div class="ov-fields"></div>
-    <label class="field-inline ov-layout" hidden>Layout <select><option value="grid">Grid</option><option value="line">One line</option><option value="column">Column</option></select></label>
-    <label class="field-inline ov-layout ov-own-theme">Theme <select><option value="">Same as the overlay theme</option>${themeOptions}</select></label>
-    <label class="check"><input type="checkbox" class="boxed" checked> Dark backing panel</label>
+  card.innerHTML = `<div class="card-head"><span class="eyebrow"></span><span class="chip"></span></div><p class="sub"></p>${OPTIONS}
     <label class="check ov-ingame" hidden><input type="checkbox"> Show over the game (one monitor)</label>
-    <div class="ov-url"><input readonly><button class="btn" type="button">Copy</button></div>
+    <div class="ov-url"><input readonly aria-label="Link for OBS"><button class="btn" type="button">Copy</button></div>
+    <p class="sub ov-long">Need it twice in OBS with different options? <button type="button" class="link">Copy a link with these options fixed in it</button></p>
     ${o.w === "globe" ? `<div class="ov-where" role="group" aria-label="Preview">Preview <button type="button" class="btn on" data-s="1" aria-pressed="true">In space</button><button type="button" class="btn" data-s="" aria-pressed="false">At a planet</button><small></small></div>` : ""}
     ${["mapper", "roleplay", "radio", "hail"].includes(o.w) ? `<div class="ov-try"><button class="btn" type="button">Show an example in my overlay</button> <small>Plays once over the game and in OBS, so you can check where it sits.</small></div>` : ""}
     <div class="ov-preview"><iframe title="preview"></iframe></div>`;
   card.querySelector(".eyebrow").textContent = o.title;
   card.querySelector(".chip").textContent = `${o.size[0]} × ${o.size[1]}`;
   card.querySelector(".sub").textContent = o.desc;
-  const fields = card.querySelector(".ov-fields");
-  const checks = o.fields.map(([key, label, def]) => {
-    const l = document.createElement("label");
-    l.className = "check";
-    l.innerHTML = "<input type=checkbox> <span></span>";
-    l.querySelector("span").textContent = label;
-    l.querySelector("input").checked = !!def;
-    fields.appendChild(l);
-    return [key, l.querySelector("input")];
-  });
-  const picks = (o.selects ?? []).map(([key, label, opts]) => {
-    const l = document.createElement("label");
-    l.className = "field-inline";
-    l.innerHTML = `${label} <select>${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
-    fields.appendChild(l);
-    return [key, l.querySelector("select")];
-  });
+  const opt = options(o, card);
   const input = card.querySelector(".ov-url input");
   const frame = card.querySelector("iframe");
-  const layoutSel = card.querySelector(".ov-layout select");
-  const themeSel = card.querySelector(".ov-own-theme select");
-  card.querySelector(".ov-layout").hidden = !o.layouts;
-  card.querySelector(".ov-own-theme").hidden = o.w === "mapper"; // each step of a streak has its own colour
-  // Suggested OBS size for the chosen layout and number of stats shown.
-  const sizeFor = () => {
-    const lay = o.layouts ? layoutSel.value : "grid";
-    const n = o.w === "ship" ? 4 : Math.max(1, checks.filter(([, c]) => c.checked).length);
-    if (o.w === "trip") return lay === "line" ? [900, 64] : lay === "column" ? [320, 240] : o.size;
-    if (o.w === "compass" || o.w === "globe") return o.w === "compass" && checks[0][1].checked ? [300, 330] : o.size;
-    if (o.w === "body") {
-      const [design, look, cards] = picks.map(([, s]) => s.value), k = cards ? 0.78 : 1, size = { tall: design ? [420, 680] : [372, 489], row: design ? [1120, 330] : [692, 263] }[look] ?? (design ? o.size : [479, 376]);
-      return size.map((n) => Math.round(n * k));
-    }
-    if (lay === "line") return [Math.min(1920, 190 + n * 180), 70];
-    if (lay === "column") return [o.w === "ship" ? 280 : 260, o.w === "ship" ? 380 : 70 + n * 52];
-    if (["ship", "terrain", "aim", "ball", "marks", "mapper", "roleplay", "radio", "hail"].includes(o.w)) return o.size;
-    return [620, 70 + Math.ceil(n / 3) * 62];
-  };
   const update = () => {
-    const [sw, sh] = sizeFor();
+    const [sw, sh] = opt.size();
     card.querySelector(".chip").textContent = `${sw} × ${sh}`;
     card.querySelector(".chip").title = "Suggested OBS browser source width × height";
     frame.style.width = `${sw}px`;
@@ -144,24 +115,16 @@ for (const o of OVERLAYS) {
     };
     requestAnimationFrame(fitPreview);
     if (!frame.dataset.fitWatch) { frame.dataset.fitWatch = "1"; addEventListener("resize", () => requestAnimationFrame(fitPreview)); }
-    const p = new URLSearchParams({ w: o.w });
-    if (o.layouts && layoutSel.value !== "grid") p.set("layout", layoutSel.value);
-    if (o.w === "copilot") { if (checks[0][1].checked) p.set("alerts", "1"); if (checks[1][1].checked) p.set("drone", "always"); if (checks[2][1].checked) p.set("style", "head"); }
-    else if (o.w === "trip") { if (!checks[0][1].checked) p.set("arrived", "0"); }
-    else if (o.w === "compass") { if (checks[0][1].checked) p.set("look", "dial"); if (checks[1][1].checked) p.set("foot", "1"); }
-    else if (o.w === "globe") { if (checks[0][1].checked) p.set("when", "waypoint"); }
-    else if (o.w === "body") { if (checks[0][1].checked) p.set("seat", "1"); }
-    else if (o.w === "radio") { for (const [k, c] of checks) if (!c.checked) p.set(k, "0"); }
-    else if (checks.length) p.set("show", checks.filter(([, c]) => c.checked).map(([k]) => k).join(","));
-    for (const [key, s] of picks) if (s.value) p.set(key, s.value);
-    if (!card.querySelector(".boxed").checked) p.set("box", "0");
-    if (themeSel.value) p.set("theme", themeSel.value);
+    const p = opt.query();
     const url = `${location.origin}/overlay/view.html?${p}`;
-    input.value = url;
-    card.dataset.query = p.toString();
+    input.value = `http://127.0.0.1:${obs.port}/obs/${o.w}`;
+    card.dataset.long = `http://127.0.0.1:${obs.port}/overlay/view.html?${p}`;
+    card.dataset.query = p;
     card.dataset.size = `${sw},${sh}`;
     // Already over the game: send the new options so the window follows.
     if (ingameOn(o.w) && !card.dataset.quiet) ingameAdd(o.w, card);
+    // And keep them for the link in OBS, which stays the same.
+    if (!card.dataset.quiet) obsPost("options", { w: o.w, query: card.dataset.query });
     // The trip, compass and globe overlays hide themselves at times; the preview here always shows them.
     // relay=1: the preview gets its data from this page instead of opening its own stream
     // (browsers allow only 6 connections to the app, and every open stream holds one).
@@ -185,41 +148,39 @@ for (const o of OVERLAYS) {
   card.querySelector(".ov-ingame input").addEventListener("change", (e) => {
     if (e.target.checked) ingameAdd(o.w, card); else ingamePost("remove", { w: o.w, query: "" });
   });
-  card.querySelector(".ov-url button").onclick = async () => {
-    input.select();
-    try { await navigator.clipboard.writeText(input.value); } catch { document.execCommand("copy"); }
-    card.querySelector(".ov-url button").textContent = "Copied";
-    setTimeout(() => { card.querySelector(".ov-url button").textContent = "Copy"; }, 1500);
+  const copy = async (button, text) => {
+    const was = button.textContent;
+    try { await navigator.clipboard.writeText(text); } catch { const t = input.value; input.value = text; input.select(); document.execCommand("copy"); input.value = t; }
+    if (was === "Copied") return;
+    button.textContent = "Copied";
+    setTimeout(() => { button.textContent = was; }, 1500);
   };
+  card.querySelector(".ov-url button").onclick = (e) => copy(e.currentTarget, input.value);
+  card.querySelector(".ov-long button").onclick = (e) => copy(e.currentTarget, card.dataset.long);
   const quietUpdate = () => { card.dataset.quiet = "1"; update(); delete card.dataset.quiet; };
   quietUpdate();
   // An overlay that is already over the game: show the options it has there, so changing one of
   // them (its theme, say) keeps the others.
-  card.showOptions = (query) => {
-    const p = new URLSearchParams(query);
-    if (o.layouts) layoutSel.value = p.get("layout") ?? "grid";
-    themeSel.value = p.get("theme") ?? "";
-    if (themeSel.selectedIndex < 0) themeSel.value = "";
-    card.querySelector(".boxed").checked = p.get("box") !== "0";
-    const shown = p.get("show")?.split(",");
-    const special = { copilot: { alerts: p.get("alerts") === "1", always: p.get("drone") === "always", head: p.get("style") === "head" }, trip: { arrived: p.get("arrived") !== "0" }, compass: { dial: p.get("look") === "dial", foot: p.get("foot") === "1" }, globe: { when: p.get("when") === "waypoint" }, radio: { words: p.get("words") !== "0", pics: p.get("pics") !== "0", live: p.get("live") !== "0" } }[o.w];
-    for (const [key, c] of checks) c.checked = special ? special[key] : shown ? shown.includes(key) : c.checked;
-    for (const [key, s] of picks) { s.value = p.get(key) ?? ""; if (s.selectedIndex < 0) s.value = ""; }
-    quietUpdate();
-  };
+  card.showOptions = (query) => { opt.set(query); quietUpdate(); };
   box.appendChild(card);
+  if (obs.items[o.w]) card.showOptions(obs.items[o.w]);
 }
+showObs(obs);
 // Only in the desktop app (it opens the windows).
 fetch("/api/window").then((r) => r.json()).then((w) => {
   if (!w.desktop) return;
+  desktop = true;
+  document.querySelector(".ov-tabs .game-only").hidden = false;
+  showTab();
   $("ingame-card").hidden = false;
   for (const el of document.querySelectorAll(".ov-ingame")) el.hidden = false;
   fetch("/api/ingame").then((r) => r.json()).then((v) => {
-    for (const i of v.items) document.querySelector(`.ov-card[data-w="${i.w}"]`)?.showOptions(i.query);
     showIngame(v);
   }).catch(() => {});
 }).catch(() => {});
 addEventListener("focus", () => fetch("/api/ingame").then((r) => r.json()).then(showIngame).catch(() => {}));
+$("seat-add").addEventListener("click", () => ingamePost("layout", { key: ingame.seat }));
+$("seat-drop").addEventListener("click", async () => { const key = ingame.profile; if (key && (await ask(`Delete the places for ${seatName(key)}? The usual places are used there again.`, { ok: "Delete", danger: true }))) ingamePost("layout", { key, remove: true }); });
 $("ingame-on").addEventListener("change", () => ingamePost("enable", { on: $("ingame-on").checked }));
 $("ingame-move").addEventListener("click", () => ingamePost("edit", { on: !ingame.editing }));
 // Hotkey picker: click the box, press the combination (with Ctrl, Alt or Shift, or an F key).
@@ -256,6 +217,19 @@ themeSelect.addEventListener("change", async () => {
 });
 const es = connectTelemetry({ onFrame: (f) => relay("frame", f), onSay: (m) => relay("say", m) });
 es.addEventListener("speech", (e) => relay("speech", JSON.parse(e.data)));
+es.addEventListener("obs", (e) => showObs(JSON.parse(e.data)));
 es.addEventListener("overlaytheme", (e) => showTheme(JSON.parse(e.data)));
 // The hotkey or the tray menu can lock and unlock too.
 es.addEventListener("ingame", (e) => showIngame(JSON.parse(e.data)));
+
+// Two looks at the same list: over the game, or as single sources in OBS. The combined source is its own page (build.html).
+let desktop = false;
+function showTab() {
+  let tab = location.hash.slice(1);
+  try { if (["game", "obs"].includes(tab)) localStorage.setItem("scdash.overlayTab", tab); else tab = localStorage.getItem("scdash.overlayTab"); } catch { /* storage blocked */ }
+  if (!desktop) tab = "obs"; else if (tab !== "obs") tab = "game";
+  document.body.dataset.tab = tab;
+  for (const a of document.querySelectorAll(".ov-tabs a")) { const on = a.hash === `#${tab}`; a.classList.toggle("on", on); if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); }
+}
+addEventListener("hashchange", showTab);
+showTab();

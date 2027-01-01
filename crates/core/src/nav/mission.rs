@@ -77,20 +77,6 @@ impl Nav {
         self.place_in(objective, title).map(|n| (n, false)).or_else(|| clean_name(title).map(|t| (t, true)))
     }
 
-    /// The name for a spot called after a mission: None if that spot is on the map, "Title 2" for another place.
-    pub(super) fn mission_name(&self, title: &str, f: &Fix) -> Option<String> {
-        let here = self.shown(At { pos: f.pos, t: f.at_ms, body: &f.body, system: system_of(&f.body, &f.path) });
-        let mut n = 1;
-        loop {
-            let name = if n == 1 { title.to_owned() } else { format!("{title} {n}") };
-            let Some(b) = self.saved.bookmarks.iter().find(|b| b.found == name) else { return Some(name) };
-            if b.body_key() == f.body_key() && here.zip(self.shown(b.at())).is_some_and(|(a, c)| a.sub(c).len() < SAME_M) {
-                return None;
-            }
-            n += 1;
-        }
-    }
-
     /// A place reached that is on the map without a picture: its spot, once each time the app runs.
     pub(super) fn bare_spot(&mut self, name: &str) -> Option<(u64, String)> {
         let b = self.saved.bookmarks.iter().find(|b| b.found.eq_ignore_ascii_case(name)).or_else(|| self.saved.bookmarks.iter().find(|b| b.name.eq_ignore_ascii_case(name)))?;

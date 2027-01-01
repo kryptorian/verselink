@@ -1,8 +1,8 @@
 // The types a saved spot can have: name, colour and icon, in one place for the globe, the spot
 // list, the pick lists and the "What is this spot?" card. Our own line drawings (24-unit box).
 // The server knows the same ids (KINDS in crates/core/src/nav.rs).
-export const KIND_LABEL = { place: "Location", station: "Station", rockstation: "Asteroid station", planet: "Planet", moon: "Moon", asteroids: "Asteroid area", nebula: "Nebula", gate: "Jump point", city: "City", base: "Base", camp: "Camp", cave: "Cave", mining: "Ore / mining", wreck: "Wreck", secret: "Secret", favourite: "Favourite", enemy: "Enemy", other: "Other" };
-export const KIND_COLOR = { place: "#3fe0ff", station: "#a9e4ff", rockstation: "#a9e4ff", planet: "#e0a35c", moon: "#c3ccd6", asteroids: "#d9b88c", nebula: "#d08cff", gate: "#6fe0d6", city: "#ffd68c", base: "#4dfc8e", camp: "#ff8f6b", cave: "#c08bff", mining: "#ff9d3c", wreck: "#dfe8f0", secret: "#6c8dff", favourite: "#ffe95c", enemy: "#ff4258", other: "#8fa0b2" };
+export const KIND_LABEL = { place: "Location", station: "Station", rockstation: "Asteroid station", planet: "Planet", moon: "Moon", asteroids: "Asteroid area", nebula: "Nebula", gate: "Jump point", city: "City", base: "Base", camp: "Camp", cave: "Cave", mining: "Ore / mining", wreck: "Wreck", secret: "Secret", favourite: "Favourite", enemy: "Enemy", mission: "Mission objective", other: "Other" };
+export const KIND_COLOR = { place: "#3fe0ff", station: "#a9e4ff", rockstation: "#a9e4ff", planet: "#e0a35c", moon: "#c3ccd6", asteroids: "#d9b88c", nebula: "#d08cff", gate: "#6fe0d6", city: "#ffd68c", base: "#4dfc8e", camp: "#ff8f6b", cave: "#c08bff", mining: "#ff9d3c", wreck: "#dfe8f0", secret: "#6c8dff", favourite: "#ffe95c", enemy: "#ff4258", mission: "#ff7ad9", other: "#8fa0b2" };
 export const KIND_ICON = {
   place: '<path d="M12 3l7 7-7 11-7-11z"/><circle cx="12" cy="10" r="2.4"/>',
   station: '<circle cx="12" cy="12" r="6.6"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3.4M12 18.6V22M2 12h3.4M18.6 12H22M12 5.4V10M12 14v4.6"/>',
@@ -21,6 +21,7 @@ export const KIND_ICON = {
   secret: '<path d="M2.5 12c5-7.5 14-7.5 19 0-5 7.5-14 7.5-19 0z"/><circle cx="12" cy="12" r="2.6"/><path d="M4.5 20.5l15-17"/>',
   favourite: '<path d="M12 3l2.7 5.8 6.3.8-4.6 4.3 1.2 6.3-5.6-3.1-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z"/>',
   enemy: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',
+  mission: '<path d="M6 22V3"/><path d="M6 4h13l-3.500 4.500L19 13H6z"/><path d="M3 22h6"/>',
   other: '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.5"/>',
 };
 /** Whether it is a space station, of whatever sort. */

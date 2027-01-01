@@ -42,7 +42,7 @@ function ready() {
   const s = info.settings, video = s.recorder !== "off", rows = [];
   const program = PROGRAM[s.recorder] ?? "your recorder";
   rows.push(s.on
-    ? ["ok", "Recording is on", "VerseLink keeps the readings of the last minute."]
+    ? ["ok", "Recording is on", { save: "Deaths and crashes are saved by themselves.", ask: "After a death or crash you choose if it is saved.", off: "Only what you save yourself is kept." }[s.auto]]
     : ["bad", "Recording is off", "Nothing is saved, whatever you press.", button("Turn it on", () => set({ on: true }), "btn small primary")]);
   rows.push(info.recording ? ["ok", "The game is sending", "The last minute can be saved now."] : ["wait", "Waiting for the game", s.on ? "Works as soon as Star Citizen sends telemetry." : "Shown once recording is on."]);
   if (!video) rows.push(["wait", "Video is off", "Replays show readings only.", button("Choose a recorder", () => openSettings("bb-recorder"))]);

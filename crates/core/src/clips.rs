@@ -20,6 +20,9 @@ pub struct Settings {
     pub on: bool,
     /// Also heavy damage and injuries, not only deaths and going down.
     pub damage: bool,
+    /// What happens with a death, a crash and the like: "save" (saved by itself), "ask" (waits until the player saves
+    /// it, and is forgotten when the app closes) or "off" (only what the player saves by hand).
+    pub auto: String,
     /// Right after it is saved: "open" (deaths open by themselves, the rest ask), "card" or "off".
     pub after: String,
     /// Which recorder the player uses, see RECORDERS.
@@ -43,13 +46,13 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { on: true, damage: true, after: "open".into(), recorder: "auto".into(), folder: String::new(), remind: true, replay_key: String::new(), press_key: true, library: String::new(), collect: "leave".into(), collect_since: 0 }
+        Self { on: true, damage: true, auto: "save".into(), after: "open".into(), recorder: "auto".into(), folder: String::new(), remind: true, replay_key: String::new(), press_key: true, library: String::new(), collect: "leave".into(), collect_since: 0 }
     }
 }
 
 impl Settings {
     pub fn check(&self) -> Result<(), String> {
-        if !RECORDERS.contains(&self.recorder.as_str()) || !["open", "card", "off"].contains(&self.after.as_str()) || !crate::footage::COLLECT.contains(&self.collect.as_str()) {
+        if !RECORDERS.contains(&self.recorder.as_str()) || !["open", "card", "off"].contains(&self.after.as_str()) || !["save", "ask", "off"].contains(&self.auto.as_str()) || !crate::footage::COLLECT.contains(&self.collect.as_str()) {
             return Err("Bad request".into());
         }
         if !self.folder.is_empty() && !Path::new(&self.folder).is_dir() {

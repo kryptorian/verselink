@@ -12,14 +12,20 @@
 </head>
 <body>
   <header class="top">
-    <div class="brand"><span class="eyebrow">VerseLink</span><h1>OBS overlays</h1></div>
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Overlays</h1></div>
     <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/" class="on">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
     <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
   </header>
   <main class="ov">
-    <section class="card">
+    <div class="ov-tabs"><a href="#game" class="game-only" hidden>Over the game</a><a href="/overlay/build.html">OBS scene: one source</a><a href="#obs">OBS: single overlays</a></div>
+    <section class="card obs-only">
       <div class="card-head"><span class="eyebrow">OBS overlays</span></div>
-      <p class="sub">In OBS: <b>Sources › + › Browser</b>, paste the URL, set the width and height shown, and leave "Shutdown source when not visible" off. The background is transparent. Overlays only work on this PC and only show your own data.</p>
+      <p class="sub">Want all of them as one source? Place them together under <a href="/overlay/build.html">OBS scene: one source</a>.</p>
+      <p class="sub">In OBS: <b>Sources › + › Browser</b>, paste the link, set the width and height shown, and leave "Shutdown source when not visible" off. The background is transparent. Overlays only work on this PC and only show your own data.</p>
+      <p class="sub"><b>The links stay the same</b>, also after an update. Change what an overlay shows here and it changes in OBS too, so you don't need to paste anything again. Sources with the older, longer links keep working, with the options written in them.</p>
+      <p class="sub">If you start OBS before VerseLink, its sources stay empty until you press <b>Refresh</b> in OBS. Tick <b>Refresh browser when scene becomes active</b> and switching scenes does it too.</p>
+      <div class="ov-try"><label class="field-inline">Port in the links <input id="obs-port" type="number" min="1024" max="65535" style="width:110px"></label><button class="btn small ghost-plain" type="button" id="obs-usual" hidden>Back to 8642</button><span class="sub" id="obs-port-msg" role="status"></span></div>
+      <p class="note" id="obs-taken" hidden></p>
       <p class="note">The game's licence doesn't mention streaming. Overlays show only your own data, like your HUD does. If you stream publicly, it's worth asking RSI's developer contact to confirm.</p>
     </section>
     <section class="card" id="ingame-card" hidden>
@@ -28,13 +34,15 @@
       <label class="check"><input type="checkbox" id="ingame-on"> Show the chosen overlays over the game</label>
       <div class="inline-form"><button class="btn small" type="button" id="ingame-move"><span data-icon="move"></span>Move and resize</button><span class="sub" id="ingame-list"></span></div>
       <div class="inline-form"><label class="field-inline" title="Press it in game to arrange the overlays; press again to go back to the game">Move hotkey <input id="ingame-key" readonly style="width:170px;cursor:pointer" title="Click, then press the keys you want"></label><button class="btn small ghost-plain" type="button" id="ingame-key-reset">Default</button><span class="sub" id="ingame-key-msg"></span></div>
+      <div class="inline-form" id="seat-row"><span class="sub" id="seat-text"></span><button class="btn small" type="button" id="seat-add"></button><button class="btn small ghost-plain" type="button" id="seat-drop">Use the usual places here again</button></div>
+      <p class="sub">Each ship can have its own overlays and places, and they change when you enter it. Arrange them on a screenshot of your cockpit under <a href="/overlay/build.html">OBS scene: one source</a>, then press <b>Use over the game too</b>.</p>
       <p class="note linux-only">Works on KDE Plasma, Hyprland, Sway and other desktops with "layer-shell", with the game in Borderless or Fullscreen. On GNOME and X11 use <b>Borderless</b>. Arrange the overlays while the game shows a mouse pointer (Esc menu), because the game holds the mouse in flight. If the hotkey does nothing, set a key in your desktop's keyboard shortcuts to run <code>sc-telemetry-dashboard --move-overlays</code>. Nothing is added to the game.</p>
       <p class="note win-only">Set the game to <b>Borderless</b> (Graphics › Window mode). Windows can't show anything over exclusive Fullscreen. The overlays are this app's own windows: nothing is added to the game. The hotkey opens the arranging screen: every overlay at its real size, with examples in it. Drag to move, drag the corner or turn the mouse wheel to change the size, and pick from the list when they lie on top of each other. The mouse and keyboard go there, not to your ship, until you press the hotkey again, Enter or Done.</p>
     </section>
     <p class="note" id="perf-note" hidden>Performance Mode is on, so every overlay uses its light version. Switch it in <a href="/dashboard/#settings">Settings</a>.</p>
     <section class="card" id="theme-card">
       <div class="card-head"><span class="eyebrow">Overlay theme</span></div>
-      <p class="sub">For the overlays over the game and in OBS. They change right away, so you don't need to copy the URLs again. Each overlay below can also have its own theme.</p>
+      <p class="sub">For the overlays over the game and in OBS. They change right away, so you don't need to copy the links again. Each overlay below can also have its own theme.</p>
       <label class="field-inline ov-layout">Theme <select id="ov-theme"></select></label>
     </section>
     <div id="overlays" class="ov-list"></div>

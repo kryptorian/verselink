@@ -3,6 +3,7 @@
 import { esc, onPlanet } from "./navview.js";
 import { KIND_COLOR, KIND_LABEL, kindIcon } from "./placekinds.js";
 import { combo } from "./keys.js";
+import { ICONS } from "./trip/pictures.js";
 
 const ICON = {
   water: ["#4aa8ff", '<path d="M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/>'],
@@ -11,9 +12,11 @@ const ICON = {
   beach: ["#ffd68c", '<path d="M4.500 11a7.500 7.500 0 0 1 15 0z"/><path d="M12 3.500V20M3 20c3-1.500 6-1.500 9 0s6 1.500 9 0"/>'],
   stop: ["#ff8a7a", '<rect x="6" y="6" width="12" height="12" rx="1.500"/>'],
 };
+/** What the ground is like at a mission's objective, drawn as on the pictures of places. */
+const GROUND = { sand: "#ffd68c", rock: "#b9a894", grass: "#8fe07a", leafy: "#4fd08a", snow: "#dff1ff" };
 /** The picture of a mark: our own drawing, or that of the type of spot it saves. */
-export const markIcon = (id) => (ICON[id] ? `<svg class="nv-kico" viewBox="0 0 24 24" fill="none" stroke="${ICON[id][0]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[id][1]}</svg>` : kindIcon(KIND_LABEL[id] ? id : "other"));
-export const markColour = (id) => ICON[id]?.[0] ?? KIND_COLOR[id] ?? KIND_COLOR.other;
+export const markIcon = (id) => (ICON[id] ? `<svg class="nv-kico" viewBox="0 0 24 24" fill="none" stroke="${ICON[id][0]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[id][1]}</svg>` : GROUND[id] && ICONS[id] ? `<svg class="nv-kico" viewBox="0 0 24 24" fill="none" stroke="${GROUND[id]}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[id][1]}</svg>` : kindIcon(KIND_LABEL[id] ? id : "other"));
+export const markColour = (id) => ICON[id]?.[0] ?? GROUND[id] ?? KIND_COLOR[id] ?? KIND_COLOR.other;
 const STOP = { phrase: "stop filling", label: "Stop filling", icon: "stop" };
 const PICKS = [["Alt+", "Alt and 1 to 9"], ["Ctrl+", "Ctrl and 1 to 9"], ["Shift+", "Shift and 1 to 9"], ["Numpad", "Number pad 1 to 9"], ["", "1 to 9"]];
 
@@ -69,10 +72,12 @@ export function mountMarks(el, { es, nav }) {
   let data = null, planet = true, picked = null, setting = false, waiting = null, until = 0;
   el.innerHTML = `<div class="qm-seg" role="group" aria-label="What to mark"><button class="btn small" type="button" data-p="1">On a planet</button><button class="btn small" type="button" data-p="">In space</button></div>
     <p class="sub qm-say" role="status"></p><div class="qm-photo" hidden><img alt="" hidden><p role="status"></p><button class="btn small ghost" type="button" data-photo></button></div><div class="qm-grid"></div>
-    <div class="qm-foot"><button class="btn small" type="button" data-say="undo mark"></button><button class="btn small qm-list" type="button" data-say="map terrain"></button><button class="btn small qm-keys" type="button" aria-pressed="false">Set keys</button><a class="btn small" href="/explore/">Older pictures</a></div>
+    <div class="qm-foot"><button class="btn small" type="button" data-say="undo mark"></button><button class="btn small" type="button" data-say="find the marker" title="Makes a waypoint of a marker in the game: fly straight at it and say how far away it is"></button><button class="btn small qm-list" type="button" data-say="map terrain"></button><button class="btn small qm-keys" type="button" aria-pressed="false">Set keys</button><a class="btn small" href="/explore/">Older pictures</a></div>
     <label class="field-inline qm-pick" hidden>Pick from the list over the game with <select>${PICKS.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select></label>
     <label class="check qm-picture" hidden><input type="checkbox"> Ask me for a screenshot when I come to a place that has no picture yet</label>
-    <label class="check qm-landing" hidden><input type="checkbox"> Ask me after a landing if there is anything here worth marking</label>`;
+    <label class="check qm-landing" hidden><input type="checkbox"> Ask me after a landing what is here</label>
+    <label class="check qm-name-ask" hidden><input type="checkbox"> Ask me what a spot is called when I save it by voice or key</label>`;
+  const naming = el.querySelector(".qm-name-ask"), namingBox = naming.querySelector("input");
   const landing = el.querySelector(".qm-landing"), landingBox = landing.querySelector("input"), wants = el.querySelector(".qm-picture"), wantsBox = wants.querySelector("input");
   const grid = el.querySelector(".qm-grid"), say = el.querySelector(".qm-say"), pick = el.querySelector(".qm-pick select"), keysBtn = el.querySelector(".qm-keys");
   const tell = (text, bad = false, ms = 9000) => { say.textContent = text; say.classList.toggle("bad", bad); until = Date.now() + ms; };
@@ -88,13 +93,13 @@ export function mountMarks(el, { es, nav }) {
     if (ground && nav.get()?.filling) list = [{ ...STOP, key: find(STOP.phrase)?.key }, ...list.slice(1)];
     const html = list.map((m) => `<button type="button" class="qm-b${waiting === m.phrase ? " wait" : ""}" data-say="${esc(m.phrase)}" style="--c:${markColour(m.icon)}">${markIcon(m.icon)}${inside(m)}</button>`).join("");
     if (grid.dataset.html !== html) { const had = grid.contains(document.activeElement) && document.activeElement.dataset.say; grid.dataset.html = html; grid.innerHTML = html; if (had) grid.querySelector(`[data-say="${had}"]`)?.focus(); }
-    for (const b of el.querySelectorAll(".qm-foot [data-say]")) { const m = find(b.dataset.say); b.innerHTML = inside({ ...m, label: m.phrase === "undo mark" ? "Undo last mark" : "List over the game" }); b.classList.toggle("wait", waiting === m.phrase); }
+    for (const b of el.querySelectorAll(".qm-foot [data-say]")) { const m = find(b.dataset.say); b.innerHTML = inside({ ...m, label: m.phrase === "undo mark" ? "Undo last mark" : m.phrase === "find the marker" ? "Find a marker" : "List over the game" }); b.classList.toggle("wait", waiting === m.phrase); }
     keysBtn.hidden = !data.can_set;
     keysBtn.textContent = setting ? "Done" : "Set keys";
     keysBtn.setAttribute("aria-pressed", String(setting));
     el.classList.toggle("setting", setting);
     el.querySelector(".qm-pick").hidden = !setting;
-    landing.hidden = !data.can_set; landingBox.checked = data.ask_landing; wants.hidden = !data.can_set; wantsBox.checked = data.ask_picture;
+    landing.hidden = !data.can_set; landingBox.checked = data.ask_landing; naming.hidden = !data.can_set; namingBox.checked = data.ask_name; wants.hidden = !data.can_set; wantsBox.checked = data.ask_picture;
     if (document.activeElement !== pick) pick.value = data.pick;
     if (Date.now() > until) { say.classList.remove("bad"); say.textContent = setting ? "Click a mark, then press the keys for it. Delete takes its key away." : ""; }
   }
@@ -153,6 +158,7 @@ export function mountMarks(el, { es, nav }) {
   addEventListener("blur", () => { if (waiting) wait(null); });
   pick.addEventListener("change", async () => { const v = await post("/api/marks/pick", { with: pick.value }); if (v.ok) take(v); else { tell(v.message, true); pick.value = data.pick; } });
   landingBox.addEventListener("change", async () => { const v = await post("/api/marks/landing", { on: landingBox.checked }); if (v.ok) take(v); else { landingBox.checked = data.ask_landing; tell(v.message, true); } });
+  namingBox.addEventListener("change", async () => { const v = await post("/api/marks/name", { on: namingBox.checked }); if (v.ok) take(v); else { namingBox.checked = data.ask_name; tell(v.message, true); } });
   wantsBox.addEventListener("change", async () => { const v = await post("/api/marks/picture", { on: wantsBox.checked }); if (v.ok) take(v); else { wantsBox.checked = data.ask_picture; tell(v.message, true); } });
   es.addEventListener("marks", (e) => { if (data) take(JSON.parse(e.data)); });
   es.addEventListener("nav", () => setTimeout(draw, 0));

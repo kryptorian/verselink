@@ -1518,15 +1518,18 @@ html.head-autofold:not(.head-fold) .head-strip, html.head-fold .head-strip { bac
 html.head-autofold { scroll-padding-top: 40px; }
 .gl-side .sub { line-height: 1.5; }
 /* 0.4.55: "What is this spot?" card after an automatic /showlocation. */
-#nav-ask { position: fixed; right: 22px; bottom: 22px; z-index: 300; width: min(380px, calc(100vw - 44px)); padding: 14px 16px; display: grid; gap: 10px;
+:is(#nav-ask, #name-ask, #mk-ask) { position: fixed; right: 22px; bottom: 22px; z-index: 300; width: min(380px, calc(100vw - 44px)); padding: 14px 16px; display: grid; gap: 10px;
   background: rgb(var(--k07111b)); border: 1px solid var(--cyan); box-shadow: 0 0 0 1px rgba(var(--k3fe0ff), .15), 0 12px 40px rgba(0,0,0,.6); }
-#nav-ask .na-head { display: flex; align-items: center; justify-content: space-between; font: 700 14px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); }
-#nav-ask .na-x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; }
-#nav-ask .na-where { margin: 0; color: var(--text); font-size: 13px; line-height: 1.4; }
-#nav-ask .na-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
-#nav-ask .na-more { display: flex; gap: 6px; }
-#nav-ask .na-more input { flex: 1; min-width: 0; padding: 5px 8px; color: var(--text); background: rgba(0,0,0,.35); border: 1px solid var(--line); }
-#nav-ask .na-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+:is(#nav-ask, #name-ask, #mk-ask) .na-head { display: flex; align-items: center; justify-content: space-between; font: 700 14px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); }
+:is(#nav-ask, #name-ask, #mk-ask) .na-x { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; }
+:is(#nav-ask, #name-ask, #mk-ask) .na-where { margin: 0; color: var(--text); font-size: 13px; line-height: 1.4; }
+:is(#nav-ask, #name-ask, #mk-ask) .na-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+:is(#nav-ask, #name-ask, #mk-ask) .na-more { display: flex; gap: 6px; }
+:is(#nav-ask, #name-ask, #mk-ask) .na-more input { flex: 1; min-width: 0; padding: 5px 8px; color: var(--text); background: rgba(0,0,0,.35); border: 1px solid var(--line); }
+:is(#nav-ask, #name-ask, #mk-ask) .na-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#nav-ask .na-base { width: 100%; } #name-ask, #mk-ask { z-index: 301; }
+#mk-ask .mk-steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin: 0; padding: 0; } #mk-ask .mk-steps li { height: 4px; background: var(--line); } #mk-ask .mk-steps .done { background: #7fd98a; } #mk-ask .mk-steps .now { background: #ffb547; }
+#mk-ask .na-more { align-items: center; } #mk-ask .na-more[hidden] { display: none; } #mk-ask .na-more button { white-space: nowrap; width: auto; flex: none; } #mk-ask .na-more span { color: var(--muted); } #name-ask .na-foot button { white-space: nowrap; }
 #nav-ask .na-say { color: var(--muted); font-size: 12px; }
 .nv-auto { display: flex; gap: 8px; align-items: flex-start; margin: 2px 0 4px; }
 .nv-auto code { color: var(--cyan); }
@@ -1552,6 +1555,13 @@ html.head-autofold { scroll-padding-top: 40px; }
 .navv-gl { width: 100%; aspect-ratio: 1; touch-action: none; cursor: grab; }
 .navv-gcap { font-size: 11px; color: var(--muted); }
 .d-nav .navv-globe { flex-basis: 200px; }
+/* The Dashboard's globe stands below or beside the compass, wherever it gets bigger (dashboard/navfit.js). */
+.d-nav[data-fit] .navv-cal { flex: 0 0 100%; }
+.d-nav[data-fit="beside"] .navv-globe { flex: 0 0 var(--pic); max-width: none; }
+.d-nav[data-fit="below"] .navv-cmp, .d-nav[data-fit="below"] .navv-globe { flex: 0 0 100%; max-width: none; }
+.d-nav[data-fit] .navv-gl { width: var(--pic); max-width: 100%; margin-inline: auto; }
+.d-nav[data-fit] .navv-disc .disc-svg { max-height: var(--pich) !important; }
+.panel.measuring .d-nav { --pic: 200px !important; --pich: 200px !important; }
 .nv-compass { margin-bottom: 10px; }
 .nv-guide .nv-dial, .nv-guide .nv-dist, .nv-guide .nv-dl { display: none; }
 .gl-cal-how { margin: 6px 0 10px; font-size: 13px; color: var(--text); }
@@ -2099,6 +2109,7 @@ html.bb-open { overflow: hidden; }
 .bb-lab { position: absolute; left: 12px; top: 36px; font-size: 11px; color: var(--muted); }
 .bb-info { display: grid; gap: 2px; font-size: 13px; } .bb-info span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bb-info small { color: var(--muted); font-size: 12px; }
 .bb-play { position: absolute; right: 12px; bottom: 12px; font-style: normal; color: var(--cyan); }
+.bb-item.unsaved { border-left-style: dashed; } .bb-item.unsaved .bb-top em { color: var(--amber); } .bb-wait { display: grid; align-content: start; } .bb-wait .bb-acts2 { margin-top: 6px; } .bb-wait .btn.primary, #bb-ask .btn.primary { width: auto; }
 .bb-set { margin-top: 14px; } .bb-set summary { cursor: pointer; color: var(--muted); }
 .bb-grid { display: grid; gap: 10px; margin-top: 12px; max-width: 760px; } .bb-grid .sub { margin: 0; }
 .bb-where { margin-top: 16px; } .bb-where h3 { margin: 0 0 8px; font-size: 15px; }
@@ -2287,3 +2298,20 @@ dialog.mv::backdrop { background: #000a; }
 .mv-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 14px; } .mv-b { min-height: 44px; padding: 6px 18px; border: 1px solid #2b7da5; background: none; } .mv-b.go { background: #0d3a52; } .mv-b[hidden] { display: none; }
 .mv button:hover { filter: brightness(1.25); } .mv :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .mv-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+
+/* The quantum jump height in the compass (0.4.254). */
+.navv-jump { width: 100%; max-width: 460px; }
+.navv-jump[hidden], .jl[hidden] { display: none; }
+.jl { position: relative; padding: 4px 10px 7px; text-align: center; color: rgb(var(--k9fe9ff, 159, 233, 255)); font: 600 13px/1.25 var(--sans); }
+.jl b { font-weight: 600; } .jl small { margin-left: 8px; font-size: 11px; color: var(--muted); }
+.jl i { position: absolute; left: 0; right: 0; bottom: 1px; height: 3px; background: rgba(120, 160, 180, .25); }
+.jl i::after { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--part, 0%); background: currentColor; }
+.jl[data-tone="ready"] { color: #5ff0a0; }
+.jl.now { background: rgba(95, 240, 160, .14); outline: 1px solid rgba(95, 240, 160, .7); }
+.jl.now b { font-size: 17px; font-weight: 700; } .jl.now small { display: block; margin: 0; }
+.navv-jump label { display: inline-flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); }
+html.touch-l .navv-jump label { min-height: 44px; }
+@container (min-width: 560px) { .d-way .navv-jump { grid-column: 1; grid-row: 9; align-self: start; } }
+/* Overlays page: over the game, one combined source for OBS, or single sources (0.4.260). */
+.ov-tabs { display: flex; flex-wrap: wrap; } .ov-tabs a { padding: 8px 16px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); margin-right: -1px; } .ov-tabs a:hover { color: var(--text); } .ov-tabs a.on { color: rgb(var(--k02121c, 2, 18, 28)); font-weight: 700; text-shadow: none; background: var(--cyan); } .ov-tabs [hidden] { display: none; }
+body[data-tab="game"] :is(.obs-only, .ov-url, .ov-long), body[data-tab="obs"] :is(#ingame-card, .ov-ingame) { display: none !important; }

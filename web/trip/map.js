@@ -25,7 +25,7 @@ export const VIEWS = { auto: "Auto", globe: "Globe", close: "Close-up" };
  * draw() takes what the globe takes, plus { path, crumbs, legs: positions; fit: positions to show
  * whole instead of following you; lit, ways: what you uncovered (globe.js, and in space the journeys); turn: bearing -> the game's number; alt; follow; mid }.
  */
-export function makeMap(el, { onPick, onOut, onBody, onKind, onSize, onPaint, onSay, onPin, onCorner, onBeach, onPicture, onSystem, onGalaxy, onLine, onRemove, onJump, view = "auto", zoom = null, controls = false, key = "" } = {}) {
+export function makeMap(el, { onPick, onOut, onBody, onKind, onSize, onPaint, onSay, onPin, onCorner, onMove, onBeach, onPicture, onSystem, onGalaxy, onLine, onRemove, onJump, view = "auto", zoom = null, controls = false, key = "" } = {}) {
   const store = key && `scdash.map.${key}`;
   if (store && VIEWS[localStorage.getItem(store)]) view = localStorage.getItem(store);
   el.classList.add("mp");
@@ -61,7 +61,7 @@ export function makeMap(el, { onPick, onOut, onBody, onKind, onSize, onPaint, on
     if (inGalaxy) galaxy ??= makeGalaxy(xEl, { onEnter: (s, how) => change(onSystem, s, how), onLine, onRemove, facing: () => chart?.facing() ?? [0, 0] });
     xEl.hidden = !inGalaxy && !mixing; galaxy?.setActive(inGalaxy || !!mixing);
     onPlanet = !!(v.explore && !v.space && !inGalaxy);
-    if (onPlanet) planet ??= makePlanet(pEl, { onPick, onKind, onPaint, onSay, onPin, onCorner, onBeach, onPicture, onLeave: (how) => change(onOut, how) });
+    if (onPlanet) planet ??= makePlanet(pEl, { onPick, onKind, onPaint, onSay, onPin, onCorner, onMove, onBeach, onPicture, onLeave: (how) => change(onOut, how) });
     pEl.hidden = !onPlanet; planet?.setActive(onPlanet);
     el.classList.toggle("chart", !!v.explore); el.classList.toggle("mini", !!(v.space && v.mini));
     const c = !onPlanet && !inGalaxy && pick(v), was = !cEl.hidden;
@@ -165,7 +165,7 @@ export function makeMap(el, { onPick, onOut, onBody, onKind, onSize, onPaint, on
     /** Back to the zoom that fits by itself. */
     fit() { far = false; globe.zoom(0); close.zoom(0); planet?.zoom(0); },
     /** Goes on from the map of space into the planet that is drawn next, and back out again. */
-    arrive(how) { planet ??= makePlanet(pEl, { onPick, onKind, onPaint, onSay, onPin, onCorner, onBeach, onPicture, onLeave: (h) => change(onOut, h) }); planet.arrive(how); },
+    arrive(how) { planet ??= makePlanet(pEl, { onPick, onKind, onPaint, onSay, onPin, onCorner, onMove, onBeach, onPicture, onLeave: (h) => change(onOut, h) }); planet.arrive(how); },
     leave: (how, then) => chart?.leave(how, then),
     /** From a planet out to the map of space, by itself; from there in to a planet (false: it isn't on it). */
     out: () => planet?.out(),
@@ -187,6 +187,8 @@ export function makeMap(el, { onPick, onOut, onBody, onKind, onSize, onPaint, on
     whole: () => chart?.whole(),
     /** Flies in to a spot on the space map. */
     open: (id) => (onPlanet ? planet : chart)?.open(id),
+    /** Flies in to an area of the planet, `wide` metres across. */
+    look: (at, wide) => planet?.look(at, wide),
     /** All of these places on the map of space. */
     show: (ps) => chart?.show(ps),
     /** The smallest move worth drawing, in radians on the planet. */

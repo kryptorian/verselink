@@ -8,6 +8,108 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.267
+  Overlays over the game: bars are no longer cut off on the right; one that doesn't fit its window gets smaller instead. Ship
+  places that 0.4.264 or 0.4.265 saved far too big are taken from the OBS scene again by themselves, so the screen where you
+  arrange them shows them right too, also when you start VerseLink while the game runs.
+
+New in 0.4.266
+  Overlays over the game fit the screen. Some games, or super resolution, switch the screen to a lower resolution when they
+  start. Overlays arranged on the bigger desktop were far too big then, and some lay outside the screen. Now each one takes
+  up the same part of the screen and keeps its corner, edge or middle, and they change back when you leave the game.
+  "Use over the game too" and "Copy from over the game" do the same between an OBS scene and a screen of another shape, such
+  as an ultrawide one. Press "Use over the game too" once more for ships you set up with 0.4.264 or 0.4.265.
+
+New in 0.4.265
+  The Waypoint compass over the game and in OBS is short now: where to turn, the name and how far it is. Speed, arrival,
+  flight path and tips are off; "More figures" on the Overlays page brings them back. The app's own pages still show them all.
+
+New in 0.4.264
+  Overlay places for each ship. Overlays page > "OBS scene: one source" > "Places for": pick a ship or on foot and arrange its
+  own modules. When you enter that ship, they move to their places there by themselves; ships without their own places use the
+  usual ones. Put a screenshot of the cockpit behind the modules to see what they cover: the newest game screenshot, a picture
+  you choose, or one pasted with Ctrl+V. It is kept for that ship on this PC and never shows in OBS.
+  The overlays over the game do the same, for one monitor: "Use over the game too" copies the ship's places there, or press
+  "Make places for ..." while you sit in the ship, on the Overlays page or on the screen where you move them. The link in OBS
+  stays the same.
+
+New in 0.4.263
+  The Dashboard's Planet & waypoint panel uses its room: the planet grows with the panel, and goes below the compass and
+  numbers when the panel is high, or beside them when it is wide. Before, it stayed small at the side.
+
+New in 0.4.262
+  Find a marker: a waypoint for something the game shows but gives no coordinates for, such as your mission objective.
+  Press "Find a marker" (Trip page or Quick marks) or say "find the marker". Point your ship at the marker and type
+  /showlocation, fly straight at it for ten seconds or longer, stop, type it again, and say or type how many kilometres away
+  it is. It becomes your waypoint with distance, flight path and compass. It is a rough place: do it again closer by and the
+  same waypoint moves. Works in space and on planets you calibrated.
+
+New in 0.4.261
+  Bases in their right place. Land near a base on your map and the app asks whether it is here: say "one" (or "base is here"
+  at any time) and it moves to where you stand, buildings and all. If the app doesn't know where you landed, type
+  /showlocation and it asks then. Right-click a spot on the Exploration map: "Move it to where I am", or "Move it on the map"
+  and click the exact place. "Clear unnamed" in My spots takes off bases that never got a name, or only their grey buildings.
+  "Undo last mark" takes each of these back.
+  Name a spot by voice: save one by voice or key and the app asks what it is called. Say the name, it repeats what it
+  understood, and only your yes keeps it. Needs the built-in recogniser; otherwise type it on the card. The switch is in
+  Quick marks > Set keys.
+
+New in 0.4.260
+  One OBS source for all overlays: Overlays page > "OBS scene: one source". Pick the resolution of your stream, tick the
+  modules you want, drag them where they belong and change their size, options, theme and how see-through they are. Paste the
+  one link, http://127.0.0.1:8642/obs/scene, in OBS once; every change shows there right away. "Same places as over the game"
+  copies your in-game layout. You can make more scenes, for example for another OBS scene or an upright video; each has its
+  own link. Single overlays and the ones over the game have their own tabs on the same page.
+
+New in 0.4.259
+  OBS overlays: the links stay the same. Each overlay has one short link, for example http://127.0.0.1:8642/obs/ship, and what
+  it shows is kept in VerseLink instead of in the link. Change an overlay's options or theme on the Overlays page and it
+  changes in OBS too. After an update, open overlays load the new version by themselves. Sources with the older, longer links
+  keep working. If another program or Windows has port 8642, the Overlays page says so, VerseLink takes the port back when it
+  is free, and you can pick another port there. The Overlays page also remembers what you picked for each overlay.
+
+New in 0.4.258
+  Mapping mission: Exploration > Mission. Pick a place, how large an area and how fine. 1. The app leads you over it from
+  waypoint to waypoint and measures the ground below your ship. 2. Click the water on the live preview: it runs over all the
+  low ground that hangs together with it, higher ground stays land. Other low ground is asked about, and the water level can
+  be moved. 3. Where two waters may meet, or nobody has been, "Fly there" makes it your next waypoint. 4. "Put it on the
+  planet map" replaces the estimate there; what you painted yourself stays. Or click the planet map with the right mouse
+  button: "Map the area around here". Fly lower than 3 km over the ground.
+
+New in 0.4.257
+  Black box: you decide whether a replay is saved. Gallery > Black box settings > "After a death, crash or lost ship":
+  "Save it by itself" (as before), "Ask me first", or "Save nothing by itself, only when I save it". With "Ask me first" a
+  small card shows "Save it", "Watch" and "Don't save"; what you haven't answered waits in the Gallery, marked "Not saved
+  yet", and is gone when you close VerseLink. The newest 10 wait. Your own videos are never touched.
+
+New in 0.4.256
+  Missions: a spot near a mission's objective is now saved by the type of objective, such as "Delivery objective", with the
+  mission in its note. After you land there the app asks what the ground is like (water, beach, sand, rock, grass, forest,
+  snow or cave) instead of what place it is. It knows an objective by the quantum jump to the mission's own marker; if you
+  flew there yourself, pick "My mission objective". A mission that names a real place still puts that place on the map.
+  After any other landing the app asks straight away what is here: base, camp, cave, ore, wreck, enemy, location or nothing.
+  Say "terrain sand" and so on to note the ground at any spot you are at. Ore spots now count as land on Nyx I's estimate.
+
+New in 0.4.255
+  Exploration, Nyx I: the estimated land and seas now go all around the planet, in our own rough drawing. It stays under
+  the mist as uncharted ground until you go there; a click on such a place says "Uncharted, maybe water" or "maybe land".
+  What you map corrects it: where you find land in an estimated sea, or water on estimated land, the estimate around that
+  place changes to fit. Bases, camps, caves and ore you save count as land.
+  Four more outposts line it up with your map: Covalex, Baltz's and Barraclough's Main Site and Rayari Embleton Hub.
+
+New in 0.4.254
+  Quantum jump height: the copilot says "High enough to jump" once when you climb past the height the quantum drive needs
+  (Copilot page, Spoken alerts, "Quantum height"). The waypoint compass shows how much higher you must climb and lights up
+  green when you are there: in the overlay, on the Dashboard and on the Trip page. Each can be switched off.
+  Exploration, planet map seen from the side: your arrow now flies above the ground at your height, with a line down to
+  the ground and a mark at the jump height. The way to your waypoint starts at that height too.
+
+New in 0.4.253
+  Exploration, planet map: in a ship you see your altitude and how much higher you must climb before the quantum drive can
+  jump, as a bar in the corner and a ring around you. Both turn green when you are high enough, and the panel shows the
+  drive's spool and calibration. Nyx I's jump height is known now: 8.9 km. If you ever jump from lower down than the app
+  thought possible, it corrects itself.
+
 New in 0.4.252
   The landing key knows when you are leaving. On your landing gear, or up to 3 minutes after lifting off, it asks for takeoff.
   In a docked ship that hasn't moved since you got in, it asks to undock. Otherwise it asks to land.

@@ -175,6 +175,9 @@ pub struct BlackBox {
     pub slow: Vec<Slow>,
     #[serde(default)]
     pub marks: Vec<Mark>,
+    /// Only in memory: the player hasn't said yet that they want it.
+    #[serde(skip_deserializing, skip_serializing_if = "is_false")]
+    pub unsaved: bool,
 }
 
 impl BlackBox {
@@ -200,7 +203,7 @@ impl BlackBox {
             out
         };
         json!({
-            "id": self.id, "kind": self.kind, "atMs": self.at_ms, "demo": self.demo, "keep": self.keep,
+            "id": self.id, "kind": self.kind, "atMs": self.at_ms, "demo": self.demo, "keep": self.keep, "unsaved": self.unsaved,
             "place": self.place, "cause": self.cause, "ship": self.ship(),
             "from": self.samples.first().map(|s| s.t), "to": self.samples.last().map(|s| s.t),
             "speed": curve(|s| s.speed), "hull": curve(|s| s.hull), "hp": curve(|s| s.hp),
@@ -217,6 +220,27 @@ struct Pending {
     until: i64,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Auto {
+    #[default]
+    Save,
+    Ask,
+    Off,
+}
+
+impl Auto {
+    pub fn named(s: &str) -> Self {
+        match s {
+            "ask" => Auto::Ask,
+            "off" => Auto::Off,
+            _ => Auto::Save,
+        }
+    }
+}
+
+/// This many recordings wait for an answer at most; the oldest goes first.
+const WAITING: usize = 10;
+
 /// `now` is any steadily rising millisecond clock; `wall` is the time of day.
 #[derive(Default)]
 pub struct Recorder {
@@ -225,6 +249,10 @@ pub struct Recorder {
     pub on: bool,
     /// Also save heavy damage and injuries (not only deaths and going down).
     pub damage: bool,
+    /// Deaths, crashes and the like: saved by themselves, asked about first, or left alone.
+    pub auto: Auto,
+    /// What the player hasn't saved yet, newest first. Never written to disk.
+    waiting: VecDeque<BlackBox>,
     fast: VecDeque<Sample>,
     slow: VecDeque<Slow>,
     ships: Vec<Ship>,
@@ -269,6 +297,31 @@ impl Recorder {
     /// The last one wasn't one.
     pub fn no_kill(&mut self) {
         self.kills.pop_back();
+    }
+
+    pub fn waiting(&self) -> impl Iterator<Item = &BlackBox> {
+        self.waiting.iter()
+    }
+
+    pub fn waiting_mut(&mut self, id: &str) -> Option<&mut BlackBox> {
+        self.waiting.iter_mut().find(|b| b.id == id)
+    }
+
+    /// The player doesn't want it.
+    pub fn forget(&mut self, id: &str) -> bool {
+        let n = self.waiting.len();
+        self.waiting.retain(|b| b.id != id);
+        self.waiting.len() < n
+    }
+
+    /// The player wants it: now it is written to disk.
+    pub fn save_waiting(&mut self, id: &str) -> Result<bool, String> {
+        let Some(b) = self.waiting.iter().find(|b| b.id == id) else { return Ok(false) };
+        if let Some(dir) = &self.dir {
+            save(dir, &BlackBox { unsaved: false, ..b.clone() })?;
+            prune(dir);
+        }
+        Ok(self.forget(id))
     }
 
     /// Changes what is recorded. Switching it off also forgets the minute in memory.
@@ -408,7 +461,7 @@ impl Recorder {
     }
 
     pub fn trigger(&mut self, kind: Kind, now: i64, wall: i64) {
-        if !self.on || self.fast.is_empty() {
+        if !self.on || self.fast.is_empty() || (self.auto == Auto::Off && kind != Kind::Manual) {
             return;
         }
         if let Some(p) = &mut self.pending {
@@ -435,7 +488,13 @@ impl Recorder {
         }
         let p = self.pending.take()?;
         self.last = Some((p.kind, p.at));
-        let b = self.build(&p);
+        let mut b = self.build(&p);
+        if self.auto == Auto::Ask && b.kind != Kind::Manual {
+            b.unsaved = true;
+            self.waiting.push_front(b.clone());
+            self.waiting.truncate(WAITING);
+            return Some(b);
+        }
         if let Some(dir) = &self.dir {
             if let Err(e) = save(dir, &b) {
                 println!("[blackbox] not saved: {e}");
@@ -470,6 +529,7 @@ impl Recorder {
             samples,
             slow,
             marks,
+            unsaved: false,
         }
     }
 }
@@ -740,6 +800,27 @@ mod tests {
         assert_eq!(got[0].at_ms, 1_070_000);
         assert!(got[0].cause.contains("200 m/s"), "{}", got[0].cause);
         assert!(got[0].marks.iter().any(|m| m.text == "Sudden stop: 200 to 5 m/s" && m.t == -4_000), "{:?}", got[0].marks);
+    }
+
+    #[test]
+    fn asks_first_or_stays_quiet_when_the_player_wants_that() {
+        let dir = std::env::temp_dir().join(format!("scdash-ask-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let die = |r: &mut Recorder, from: i64| run(r, from, from + 90_000, |s| on_foot(1.0, (s * 1000.0 == from as f64 + 65_000.0).then_some("GAME_EVENT_TYPE_ACTOR_DEAD")));
+        let mut r = Recorder::new(Some(dir.clone()), false);
+        r.auto = Auto::Ask;
+        let (a, b) = (die(&mut r, 0), die(&mut r, 100_000));
+        assert!(a.len() == 1 && b.len() == 1 && a[0].unsaved && b[0].unsaved);
+        assert!(list(&dir).is_empty() && r.waiting().count() == 2, "nothing on disk yet");
+        assert!(r.forget(&a[0].id) && !r.forget(&a[0].id));
+        assert_eq!((r.save_waiting(&a[0].id), r.save_waiting(&b[0].id)), (Ok(false), Ok(true)));
+        assert_eq!((list(&dir).iter().map(|b| (b.id.clone(), b.unsaved)).collect::<Vec<_>>(), r.waiting().count()), (vec![(b[0].id.clone(), false)], 0));
+        // Saved by hand: no question. Switched off: a death leaves nothing, by hand still works.
+        r.auto = Auto::Off;
+        assert!(die(&mut r, 200_000).is_empty() && r.waiting().count() == 0);
+        r.trigger(Kind::Manual, 290_000, 1_290_000);
+        assert!(r.tick(290_000, false).is_some_and(|b| !b.unsaved) && list(&dir).len() == 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

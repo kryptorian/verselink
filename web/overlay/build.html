@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OBS scene · VerseLink</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <script src="/tint.js"></script>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/overlay/scene-edit.css">
+  <script src="/hud.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="eyebrow">VerseLink</span><h1>Overlays</h1></div>
+    <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/" class="on">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
+    <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
+  </header>
+  <main class="sc">
+    <div class="ov-tabs"><a href="/overlay/#game" class="game-only" hidden>Over the game</a><a href="/overlay/build.html" class="on" aria-current="page">OBS scene: one source</a><a href="/overlay/#obs">OBS: single overlays</a></div>
+    <section class="card sc-bar">
+      <div class="sc-link"><label for="link">Your one OBS link</label><input id="link" readonly><button class="btn primary" type="button" id="copy">Copy</button></div>
+      <label>Scene <select id="scenes"></select></label><button class="btn small" type="button" id="rename">Rename</button><button class="btn small" type="button" id="remove">Delete</button>
+      <label>Resolution <select id="res"></select></label><span id="own" hidden><input id="own-w" type="number" min="320" max="7680" aria-label="Width"> × <input id="own-h" type="number" min="240" max="4320" aria-label="Height"></span>
+      <p class="sub" id="how"></p>
+      <p class="note" id="taken" hidden></p>
+    </section>
+    <section class="card sc-bar sc-ships">
+      <label for="places">Places for</label><select id="places"></select><button class="btn small primary" type="button" id="mine" hidden></button><button class="btn small" type="button" id="drop" hidden></button>
+      <span class="sub" id="seat"></span>
+      <span class="sc-gap"></span>
+      <button class="btn small" type="button" id="same" hidden title="Copies the overlays over the game into this scene">Copy from over the game</button><button class="btn small" type="button" id="to-game" hidden title="For one monitor: puts these modules over the game, for the same ship">Use over the game too</button>
+    </section>
+    <section class="card sc-list"><h2>Modules on the scene</h2><ul id="list"></ul></section>
+    <section class="card sc-mid">
+      <div class="sc-pics"><span>Your cockpit behind it:</span><button class="btn small" type="button" id="shot" title="From the game's ScreenShots folder">Newest game screenshot</button><button class="btn small" type="button" id="pic">Choose a picture…</button><button class="btn small" type="button" id="pic-fit" hidden></button><button class="btn small" type="button" id="pic-off" hidden>Remove</button><span class="sub">or paste one with Ctrl+V</span><input type="file" id="file" accept="image/*" hidden></div>
+      <div id="stage"><img id="cockpit" alt=""><div id="world"><i id="gx" class="guide" hidden></i><i id="gy" class="guide" hidden></i></div><p id="empty" hidden>Tick what your stream should show.</p></div>
+      <p class="sub sc-cap"><span>Drag to move, drag the corner or turn the mouse wheel to resize. Alt: no snapping. Arrows move the picked one.</span><span>The background and the contents are only for arranging: in OBS the background is see-through, and the copilot, calls and alerts show only when they have something to say.</span></p>
+    </section>
+    <section class="card sc-one">
+      <div id="none"><h2>Nothing picked</h2><p class="sub">Click a module to change its place, size and options.</p></div>
+      <div id="one" hidden>
+        <h2 id="title"></h2>
+        <div class="sc-row"><span>Place</span><div id="pads" role="group" aria-label="Place on the scene"></div></div>
+        <div class="sc-row"><label>X <input id="x" type="number"></label><label>Y <input id="y" type="number"></label></div>
+        <div class="sc-row" id="row-scale"><label>Size <input id="scale" type="number" min="30" max="300" step="5"> %</label></div>
+        <div class="sc-row" id="row-size"><label>Width <input id="w" type="number"></label><label id="lab-h">Height <input id="h" type="number"></label></div>
+        <div class="sc-row"><label>See-through <input id="clear" type="number" min="0" max="90" step="5"> %</label></div>
+        <div id="options"></div>
+        <button class="btn" type="button" id="hide">Hide in this scene</button>
+      </div>
+      <button class="btn" type="button" id="undo" disabled>Undo</button>
+      <p class="sub" id="saved" role="status">Changes show in OBS right away. Nothing to paste again.</p>
+    </section>
+  </main>
+  <script type="module" src="/overlay/scene-edit.js"></script>
+</body>
+</html>

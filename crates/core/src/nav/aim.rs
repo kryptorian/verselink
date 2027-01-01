@@ -76,6 +76,12 @@ impl Nav {
         self.target_for(self.target()?, f)
     }
 
+    /// The waypoint was set after the last fix: learns from that one.
+    pub(super) fn aim_again(&mut self) {
+        self.aim = Aim::default();
+        self.aim_fix();
+    }
+
     /// Call after each fix.
     pub(super) fn aim_fix(&mut self) {
         let Some(b) = self.fixes.last().cloned() else { return };

@@ -299,7 +299,7 @@ fn start_listener(running: Arc<Running>) -> Arc<Voice> {
                 cue.play_wav(up.clone());
                 // Let the start tone finish before the microphone opens, so it isn't heard as speech.
                 std::thread::sleep(std::time::Duration::from_millis(350));
-                let choosing = running.choosing();
+                let (choosing, naming, far) = (running.choosing(), running.naming(), running.asks_distance());
                 let attempt: Result<scdash_core::VoiceAttempt, String> = if use_builtin {
                     // With the local AI allowed to answer, a press may also be a question.
                     let talk = running.talk();
@@ -312,13 +312,13 @@ fn start_listener(running: Arc<Running>) -> Arc<Voice> {
                         busy2.store(false, Ordering::SeqCst);
                         continue;
                     }
-                    running.ptt("listening", if choosing { "Say a command, or the number of an option" } else if talk { "Say a command or ask a question" } else { "Built-in recogniser: say one command" });
+                    running.ptt("listening", if far && !choosing { "Say how many kilometres away it is" } else if naming && !choosing { "Say the name of the spot, or no" } else if choosing { "Say a command, or the number of an option" } else if talk { "Say a command or ask a question" } else { "Built-in recogniser: say one command" });
                     scdash_winvoice::record_phrase(4.0, if talk { 12.0 } else { 6.0 }).and_then(|r| {
                         cue.play_wav(down.clone());
                         not_silent(&r)?;
                         running.ptt("thinking", &format!("Heard sound on {}", r.mic));
                         let audio = scdash_tts_resample(&r);
-                        builtin.hear_detail(&audio, choosing, talk).map(|h| scdash_core::VoiceAttempt {
+                        builtin.hear_detail(&audio, choosing || naming, talk).map(|h| scdash_core::VoiceAttempt {
                             engine: "built-in".into(),
                             heard: h.heard,
                             top: h.top.into_iter().map(|(p, s)| (p, Some(s))).collect(),
@@ -506,6 +506,47 @@ fn screen_scale(app: &AppHandle, x: f64, y: f64) -> f64 {
     on.or_else(|| Some(app.primary_monitor().ok()??.scale_factor())).unwrap_or(1.0)
 }
 
+/// The screens in the numbers the overlays are saved in, the main one first.
+#[cfg(not(target_os = "linux"))]
+fn screens(app: &AppHandle) -> Vec<[f64; 4]> {
+    let main = app.primary_monitor().ok().flatten().map(|m| *m.position());
+    let mut all = app.available_monitors().unwrap_or_default();
+    all.sort_by_key(|m| Some(*m.position()) != main);
+    all.iter().map(|m| (m.scale_factor(), m.position(), m.size())).filter(|(_, _, s)| s.width > 0 && s.height > 0).map(|(k, p, s)| [p.x as f64 / k, p.y as f64 / k, s.width as f64 / k, s.height as f64 / k]).collect()
+}
+
+/// A game can switch the screen to another resolution when it starts or ends: the overlays follow.
+#[cfg(not(target_os = "linux"))]
+fn watch_screens(app: AppHandle, running: Arc<Running>) {
+    std::thread::spawn(move || {
+        let mut last = Vec::new();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let (a, r) = (app.clone(), running.clone());
+            let (tell, told) = std::sync::mpsc::channel();
+            let was = last.clone();
+            let asked = app.run_on_main_thread(move || {
+                let now = screens(&a);
+                if !was.is_empty() && now != was {
+                    // The arranging screen has the old size. It opens again with the new one.
+                    if let Some(board) = a.get_webview_window("board") {
+                        let _ = board.destroy();
+                    }
+                }
+                r.ingame_screens(now.clone());
+                let _ = tell.send(now);
+            });
+            if asked.is_err() {
+                return;
+            }
+            match told.recv() {
+                Ok(now) => last = now,
+                Err(_) => return,
+            }
+        }
+    });
+}
+
 #[cfg(not(target_os = "linux"))]
 fn on_screen(m: &tauri::Monitor, x: f64, y: f64) -> bool {
     let (k, p, s) = (m.scale_factor(), m.position(), m.size());
@@ -635,6 +676,11 @@ fn set_ingame_key(app: &AppHandle, running: &Running, key: &str) {
 /// Keeps the overlay windows in step with the Overlays page and the tray menu.
 fn follow_ingame(app: &AppHandle, running: Arc<Running>) {
     let port = running.addr.port();
+    #[cfg(not(target_os = "linux"))]
+    {
+        running.ingame_screens(screens(app));
+        watch_screens(app.clone(), running.clone());
+    }
     sync_ingame(app, &running, port);
     let mut events = running.subscribe();
     let app = app.clone();
@@ -1046,14 +1092,9 @@ fn main() {
         .setup(|app| {
             let opts = options();
             let opts_dir = opts.data_dir.clone();
-            // The usual port, so bookmarks and OBS sources keep working; any free port if it is
-            // taken (for example by the command-line version).
-            let running = tauri::async_runtime::block_on(async {
-                match start(opts.clone()).await {
-                    Ok(r) => Ok(r),
-                    Err(_) => start(Options { port: 0, ..opts }).await,
-                }
-            })?;
+            // The player's port, so bookmarks and OBS sources keep working; a spare one if it is taken
+            // (for example by the command-line version).
+            let running = tauri::async_runtime::block_on(start(Options { any_port: true, ..opts }))?;
             let running = Arc::new(running);
             scdash_core::single::serving(&opts_dir, running.addr.port());
             let url = format!("http://127.0.0.1:{}/dashboard/", running.addr.port());

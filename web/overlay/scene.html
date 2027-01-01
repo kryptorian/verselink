@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>OBS scene · VerseLink</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+    #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; }
+    #world iframe { position: absolute; border: 0; background: transparent; color-scheme: normal; }
+    #world.glide iframe { transition: left .7s cubic-bezier(.3, .8, .3, 1), top .7s cubic-bezier(.3, .8, .3, 1), opacity .7s; }
+  </style>
+</head>
+<body>
+  <div id="world"></div>
+  <script type="module" src="/overlay/scene.js"></script>
+</body>
+</html>

@@ -1,14 +1,12 @@
 // The arranging screen over the game: every overlay at its real size with example content. The desktop
 // app opens it over the whole screen when the player presses the move hotkey, and closes it again.
-import { TAGS, FORM } from "./names.js";
+import { TAGS, FORM, ROOM } from "./names.js";
 
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search);
 // Where this screen starts, in the coordinates the overlays are saved in.
 const OX = Number(q.get("x")) || 0, OY = Number(q.get("y")) || 0;
 const MIN = 0.3, MAX = 3;
-// The real window gets this much more room than the example needs, for longer names and more lines.
-const ROOM = { hail: [1.05, 1.8], roleplay: [1.05, 1.2], copilot: [1.05, 1.4], radio: [1.05, 1.2], marks: [1, 1.15], compass: [1, 1.12], globe: [1, 1.12] };
 const clamp = (n, a, b) => Math.max(a, Math.min(Math.max(a, b), n));
 const round = (n) => Math.round(n * 1000) / 1000;
 
@@ -50,7 +48,7 @@ function saveNow() {
     const [w, h] = sizeOf(it), [rw, rh] = form(it.w) === "fill" ? [1, 1] : ROOM[it.w] ?? [1.05, 1.05];
     return { w: it.w, x: round(it.x), y: round(it.y), width: Math.ceil(w * rw), height: Math.ceil(h * rh), ...(scaled(it.w) && boxes.get(it.w)?.natural ? { scale: round(scaleOf(it)) } : {}) };
   });
-  saving = saving.then(() => post("place", { items: out }));
+  saving = saving.then(() => post("place", { items: out, on: [OX, OY, innerWidth, innerHeight] }));
   return saving;
 }
 const saveSoon = () => { clearTimeout(later); later = setTimeout(saveNow, 300); };
@@ -139,6 +137,7 @@ function pick(w) { if (picked !== w) { picked = w; draw(); } }
 // ---- moving and sizing
 
 function setSize(it, w, h) {
+  delete it.window;
   const n = boxes.get(it.w)?.natural;
   if (scaled(it.w)) { if (n) it.scale = round(clamp(w / n[0], MIN, Math.min(MAX, innerWidth / n[0], innerHeight / n[1]))); return; }
   it.wide = Math.round(clamp(w, 140, innerWidth + 20));
@@ -151,6 +150,7 @@ function resizeBy(w, way) {
   // One turn of the wheel is one step back for Undo.
   before ??= snapshot();
   const [x, y] = sizeOf(it), k = 1 + 0.05 * way;
+  delete it.window;
   if (scaled(w)) it.scale = round(clamp(Math.round((scaleOf(it) + 0.05 * way) * 20) / 20, MIN, MAX)); else setSize(it, x * k, y * k);
   keepIn(it); draw();
   clearTimeout(turning);
@@ -251,6 +251,9 @@ addEventListener("message", (e) => {
     if (form(w) === "width") b.natural[1] = nh;
     if (was && was[0] === b.natural[0] && was[1] === b.natural[1]) return;
     const it = items.find((i) => i.w === w);
+    // Too big for its window: there it was drawn as big as fits, so it starts like that here.
+    // Its numbers come a moment later and make it wider, so this counts until the player sizes it.
+    if (it?.scale && it.window && scaled(w) && b.natural[0] * it.scale > it.window) it.scale = round(clamp(it.window / b.natural[0], 0.1, MAX));
     if (it && !it.away) { keepIn(it); draw(); saveSoon(); }
     return;
   }
@@ -264,8 +267,18 @@ setInterval(() => { $("stuck").hidden = document.hasFocus(); }, 700);
 
 const [v, t] = await Promise.all(["/api/ingame", "/api/overlay-theme"].map((u) => fetch(u).then((r) => r.json()).catch(() => null)));
 theme = t;
+// Places for each ship: whose are arranged here, and a press to give this ship its own.
+if (v?.profile || v?.seat) {
+  const name = (k) => (k === "@foot" ? "on foot" : `the ${k}`), own = v.profile;
+  $("whose").hidden = false;
+  $("whose").firstChild.textContent = own ? `Places for ${name(own)}.` : "The usual places.";
+  // Taking them away again is on the Overlays page, which asks first.
+  $("seat").hidden = !!own;
+  $("seat").textContent = `Make places for ${name(v.seat)}`;
+  $("seat").addEventListener("click", async () => { await saveNow(); await post("layout", { key: v.seat }); location.reload(); });
+}
 hotkey = v?.hotkey || "";
-items = (v?.items ?? []).map((i) => ({ ...i, wide: i.width, high: i.height }));
+items = (v?.items ?? []).map((i) => ({ ...i, wide: i.width, high: i.height, window: i.width }));
 for (const it of items) {
   if (!here(it)) it.away = true;
   // The window has a little more room than the overlay.

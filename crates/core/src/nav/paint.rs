@@ -116,6 +116,23 @@ fn lay(old: &mut Vec<Dab>, new: Vec<Dab>, same: f64, friends: bool) {
     }
 }
 
+/// What the player painted at a place, round and `r` wide (radians).
+pub(super) struct Said {
+    pub(super) lat: f64,
+    pub(super) lon: f64,
+    pub(super) r: f64,
+    pub(super) what: Ground,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Ground {
+    Water,
+    Land,
+    /// The water's edge, with the way to the water from north.
+    Shore(f64),
+    /// Says nothing about water.
+    Open,
+}
+
 /// The dabs of one stroke of one kind, without those that others cover.
 fn thin(new: &Value) -> Vec<Dab> {
     let mut all: Vec<Dab> = new.as_array().into_iter().flatten().filter_map(Dab::read).collect();
@@ -366,6 +383,22 @@ impl Nav {
     /// The player's own dabs as they stand now.
     pub(super) fn own_dabs(&self, body: &str, now_ms: i64) -> Vec<Dab> {
         self.own_now(body, now_ms).dabs
+    }
+
+    /// The player's paint within `reach` (radians) of a place, in the order it lies, without the strokes made at `but`.
+    pub(super) fn paint_near(&self, body: &str, lat: f64, lon: f64, reach: f64, but: i64, now_ms: i64) -> Vec<Said> {
+        let here = Dab(lat, lon, 0.0, String::new(), false, 0);
+        self.own_dabs(body, now_ms).into_iter().filter(|d| (but == 0 || d.5 != but) && d.apart(&here) < d.2 + reach).filter_map(|d| {
+            let what = match (d.3.as_str(), shore(&d.3)) { (_, Some(way)) => Ground::Shore(way.to_radians()), ("water", _) => Ground::Water, ("" | "ice", _) => Ground::Open, _ => Ground::Land };
+            Some(Said { lat: d.0, lon: d.1, r: d.2, what })
+        }).collect()
+    }
+
+    /// Takes the stroke made at this moment off again, whatever was painted since.
+    pub(super) fn unpaint_at(&mut self, body: &str, at: i64) {
+        if let Some(m) = self.paint.maps.get_mut(body) {
+            m.own.dabs.retain(|d| d.5 != at);
+        }
     }
 
     /// Goes on with a stroke that `paint` began: `base` is what lay there before it, `dabs` the whole

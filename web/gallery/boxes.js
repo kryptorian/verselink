@@ -45,13 +45,24 @@ function tile(it) {
   const zero = ((0 - it.from) / Math.max(1, it.to - it.from)) * 100;
   b.innerHTML = `<span class="bb-top"><b></b><em></em></span><svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true"><line x1="${zero}" x2="${zero}" y1="0" y2="30"/><path d="${spark(line, !fly)}"/></svg><span class="bb-lab"></span><span class="bb-info"><span></span><small></small></span><i class="bb-play">▶</i>`;
   b.querySelector("b").textContent = KINDS[it.kind]?.title ?? "Black box";
-  b.querySelector("em").textContent = [it.keep && "Kept", it.demo && "Practice data"].filter(Boolean).join(" · ");
+  b.classList.toggle("unsaved", !!it.unsaved);
+  b.querySelector("em").textContent = [it.unsaved && "Not saved yet", it.keep && "Kept", it.demo && "Practice data"].filter(Boolean).join(" · ");
   b.querySelector(".bb-lab").textContent = fly ? "Speed" : "Health";
   b.querySelector(".bb-info span").textContent = [it.ship || "On foot", it.place].filter(Boolean).join(" · ");
   b.querySelector("small").textContent = `${when(it.atMs)} · ${it.video ? "with video" : "no video"}`;
   b.title = it.cause || "";
   b.addEventListener("click", () => openReplay(it.id));
-  return b;
+  if (!it.unsaved) return b;
+  const box = document.createElement("div"), row = document.createElement("div");
+  box.className = "bb-wait"; row.className = "bb-acts2";
+  for (const [name, what, cls] of [["Save it", "savethis", "btn small primary"], ["Don't save", "delete", "btn small"]]) {
+    const x = document.createElement("button");
+    x.type = "button"; x.className = cls; x.textContent = name;
+    x.addEventListener("click", async () => { x.disabled = true; try { await api(`/api/blackbox/${what}`, { id: it.id }); msg(what === "savethis" ? "Saved." : "Not saved."); } catch (e) { msg(e.message); } load(); });
+    row.append(x);
+  }
+  box.append(b, row);
+  return box;
 }
 
 // Linux has none of the three Windows recorders, but OBS and GPU Screen Recorder can do the same.
@@ -67,14 +78,16 @@ fetch("/api/window").then((r) => r.json()).then((w) => {
 
 async function load() {
   try { info = await api("/api/blackbox"); } catch (e) { msg(e.message); return; }
-  const n = info.items.length;
-  $("bb-count").textContent = n ? `${n} saved` : "";
+  const n = info.items.length, open = info.items.filter((x) => x.unsaved).length;
+  $("bb-count").textContent = [n - open && `${n - open} saved`, open && `${open} not saved yet`].filter(Boolean).join(" · ");
   $("bb-list").replaceChildren(...info.items.map(tile));
   $("bb-empty").hidden = n > 0;
   $("bb-save").disabled = !info.recording;
   $("bb-save").title = info.recording ? "Save the last minute now" : info.settings.on ? "Works while the game is sending telemetry" : "Turn recording on first";
   const s = info.settings;
-  $("bb-on").checked = s.on; $("bb-damage").checked = s.damage; $("bb-after").value = s.after; $("bb-remind").checked = s.remind;
+  $("bb-on").checked = s.on; $("bb-damage").checked = s.damage; $("bb-after").value = s.after; $("bb-auto-save").value = s.auto;
+  $("bb-auto-note").textContent = { save: "", ask: "It waits in this list until you press “Save it”. What you don't save is gone when you close VerseLink. “Save the last minute” by voice or your shortcut within a minute saves it too.", off: "Only “Save the last minute”, your voice or your recorder's shortcut saves something." }[s.auto];
+  $("bb-damage").disabled = s.auto === "off"; $("bb-after-row").hidden = s.auto === "off"; $("bb-remind").checked = s.remind;
   $("bb-recorder").value = s.recorder;
   if (document.activeElement !== $("bb-folder")) $("bb-folder").value = s.folder;
   const r = RECORDERS[s.recorder];
@@ -146,6 +159,7 @@ async function set(patch) {
 }
 
 for (const k of ["on", "damage", "remind"]) $(`bb-${k}`).addEventListener("change", (e) => set({ [k]: e.target.checked }));
+$("bb-auto-save").addEventListener("change", (e) => set({ auto: e.target.value }));
 for (const k of ["after", "recorder"]) $(`bb-${k}`).addEventListener("change", (e) => set({ [k]: e.target.value }));
 $("bb-folder-form").addEventListener("submit", (e) => { e.preventDefault(); set({ folder: $("bb-folder").value.trim() }); });
 $("bb-dir-open").addEventListener("click", () => openDir(null));

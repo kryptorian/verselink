@@ -48,6 +48,8 @@ pub struct AlertSettings {
     pub air: bool,
     /// The countdown to "cut engines now" at a marker in space (approach.rs).
     pub approach: bool,
+    /// High enough over a planet or moon for the quantum drive (jumpheight.rs).
+    pub jump_height: bool,
     /// Counts the kills the player calls out while a contract is tracked (kills.rs). Keeps the microphone open,
     /// so it is off until the player wants it.
     pub kill_words: bool,
@@ -59,7 +61,7 @@ pub struct AlertSettings {
 
 impl Default for AlertSettings {
     fn default() -> Self {
-        Self { combat: true, ship: true, shields: true, quantum: true, vitals: true, contracts: false, cheers: true, preflight: true, service: true, gforce: true, lag: true, helmet: true, air: true, approach: true, kill_words: false, wording: Default::default(), limits: Default::default() }
+        Self { combat: true, ship: true, shields: true, quantum: true, vitals: true, contracts: false, cheers: true, preflight: true, service: true, gforce: true, lag: true, helmet: true, air: true, approach: true, jump_height: true, kill_words: false, wording: Default::default(), limits: Default::default() }
     }
 }
 
@@ -639,6 +641,12 @@ pub enum NavCmd {
     Island,
     /// The water's edge, with the water ahead of the ship.
     Beach,
+    /// What the ground is like at a mission's objective (nav/objective.rs).
+    Terrain(&'static str),
+    /// The base the player is at is here, not where its spot is.
+    BaseHere,
+    /// A waypoint for a marker of the game, by flying straight at it.
+    Marker,
     /// The list of marks over the game (nav/quick.rs).
     Marks,
     UndoMark,
@@ -744,12 +752,21 @@ pub const PHRASES: &[(&str, Command)] = &[
     ("save favorite", Command::Nav(NavCmd::Save("favourite"))),
     ("save enemy location", Command::Nav(NavCmd::Save("enemy"))),
     ("save enemy", Command::Nav(NavCmd::Save("enemy"))),
+    ("save mission objective", Command::Nav(NavCmd::Save("mission"))),
     ("save space marker", Command::Nav(NavCmd::Save("space"))),
     ("save marker in space", Command::Nav(NavCmd::Save("space"))),
     ("location update", Command::Nav(NavCmd::Update)),
     ("update position", Command::Nav(NavCmd::Update)),
     ("where is my waypoint", Command::Nav(NavCmd::Update)),
     ("next waypoint", Command::Nav(NavCmd::Next)),
+    ("terrain water", Command::Nav(NavCmd::Terrain("water"))),
+    ("terrain beach", Command::Nav(NavCmd::Terrain("beach"))),
+    ("terrain sand", Command::Nav(NavCmd::Terrain("sand"))),
+    ("terrain rock", Command::Nav(NavCmd::Terrain("rock"))),
+    ("terrain grass", Command::Nav(NavCmd::Terrain("grass"))),
+    ("terrain forest", Command::Nav(NavCmd::Terrain("forest"))),
+    ("terrain snow", Command::Nav(NavCmd::Terrain("snow"))),
+    ("terrain cave", Command::Nav(NavCmd::Terrain("cave"))),
     ("this is water", Command::Nav(NavCmd::Water)),
     ("water here", Command::Nav(NavCmd::Water)),
     ("water below", Command::Nav(NavCmd::Water)),
@@ -769,6 +786,10 @@ pub const PHRASES: &[(&str, Command)] = &[
     ("mapping score", Command::Nav(NavCmd::Mapping)),
     ("how much have i mapped", Command::Nav(NavCmd::Mapping)),
     ("undo mark", Command::Nav(NavCmd::UndoMark)),
+    ("find the marker", Command::Nav(NavCmd::Marker)),
+    ("find my objective", Command::Nav(NavCmd::Marker)),
+    ("base is here", Command::Nav(NavCmd::BaseHere)),
+    ("move base here", Command::Nav(NavCmd::BaseHere)),
     ("undo last mark", Command::Nav(NavCmd::UndoMark)),
     ("island below", Command::Nav(NavCmd::Island)),
     ("this is an island", Command::Nav(NavCmd::Island)),

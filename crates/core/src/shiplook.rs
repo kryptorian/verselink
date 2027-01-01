@@ -46,7 +46,7 @@ fn plain(s: &str) -> String {
 }
 
 /// The same ship, with or without its maker in front ("Cutlass Black", "Drake Cutlass Black").
-fn same_ship(a: &str, b: &str) -> bool {
+pub fn same_ship(a: &str, b: &str) -> bool {
     let (a, b) = (plain(a), plain(b));
     !a.is_empty() && !b.is_empty() && (a == b || a.ends_with(&format!(" {b}")) || b.ends_with(&format!(" {a}")))
 }

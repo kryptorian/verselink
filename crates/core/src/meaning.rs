@@ -317,7 +317,7 @@ pub fn about(phrase: &str) -> String {
         Some(Command::Action { label, .. }) => format!("{label}: one press"),
         Some(Command::Query(_)) => "Tells you, presses nothing".into(),
         Some(Command::Replay) => "Saves the last minute in the Gallery".into(),
-        Some(Command::Nav(NavCmd::Water | NavCmd::FillStop | NavCmd::Land | NavCmd::Island | NavCmd::Beach | NavCmd::Marks | NavCmd::UndoMark)) => "Changes your own map of the planet, presses nothing".into(),
+        Some(Command::Nav(NavCmd::Water | NavCmd::FillStop | NavCmd::Land | NavCmd::Island | NavCmd::Beach | NavCmd::Terrain(_) | NavCmd::Marks | NavCmd::UndoMark | NavCmd::BaseHere)) => "Changes your own map of the planet, presses nothing".into(),
         Some(Command::Radio(_)) => "Roleplay card on the overlay, presses nothing".into(),
         Some(Command::Nav(NavCmd::Mapping)) => "Tells you your points and what you mapped".into(),
         Some(Command::Nav(_)) => "Saved places in VerseLink, presses nothing".into(),

@@ -19,6 +19,7 @@ pub mod gallery;
 pub mod hail;
 pub mod hostcost;
 pub mod json;
+pub mod jumpheight;
 pub mod kills;
 pub mod limits;
 pub mod listen;

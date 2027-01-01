@@ -3,13 +3,21 @@
 import { span } from "../when.js";
 import { TAGS, FORM } from "./names.js";
 import { overlayFx } from "./fx.js";
-const q = new URLSearchParams(location.search);
+// A fixed link (/obs/ship) has its options from the app, which writes them into the page.
+const OBS = window.scdashObs;
+const q = new URLSearchParams(OBS?.query ?? location.search);
 const W = q.get("w") ?? "stats";
 const SHOW = (q.get("show") ?? "").split(",").filter(Boolean);
 const root = document.getElementById("root");
+// An open overlay follows by itself: new options for a fixed link, or a new version after an update.
+let version = OBS?.version;
+function obsNews(v) {
+  version ??= v.version;
+  if (v.version !== version || (OBS && v.items[OBS.w] !== OBS.query)) location.reload();
+}
 // On the arranging screen (board.js): one example that stands still, in a frame of its real size.
 const BOARD = q.get("board") === "1";
-document.documentElement.classList.toggle("over-game", BOARD || q.get("ingame") === "1");
+document.documentElement.classList.toggle("over-game", BOARD || q.get("scene") === "1" || q.get("ingame") === "1");
 // Performance Mode (Settings): every overlay uses its light version. The app says so with the theme; the
 // last word is remembered here, and a change loads the overlay again.
 const PERF = (() => { try { return localStorage.getItem("scdash.overlayPerf") === "1"; } catch { return false; } })();
@@ -77,6 +85,7 @@ function statPanel(title, defs) {
 
 function stream(handlers) {
   handlers.overlaytheme = sharedTheme;
+  handlers.obs = obsNews;
   // In the Overlays page preview, the page passes its own stream on (see overlay.js).
   if (q.get("relay") === "1" && window.parent !== window) {
     addEventListener("message", (e) => {
@@ -98,7 +107,7 @@ function stream(handlers) {
     const last = new Map();
     others.onmessage = (e) => { if (e.data.hello) for (const [kind, data] of last) others.postMessage({ kind, data }); };
     listen((kind, data) => {
-      if (kind === "frame" || kind === "overlaytheme") last.set(kind, data); // for overlays opened later
+      if (kind === "frame" || kind === "overlaytheme" || kind === "obs") last.set(kind, data); // for overlays opened later
       others.postMessage({ kind, data });
       take(kind, data);
     });
@@ -108,7 +117,7 @@ function stream(handlers) {
 
 function listen(take) {
   const es = new EventSource("/api/stream");
-  for (const kind of ["frame", "say", "speech", "overlaytheme", "nav", "sky", "explored", "marks", "mapper", "roleplay", "radio_speaker", "radio_talk", "radio_live", "command", "hail"]) es.addEventListener(kind, (e) => take(kind, e.data));
+  for (const kind of ["frame", "say", "speech", "overlaytheme", "obs", "nav", "sky", "explored", "marks", "mapper", "roleplay", "radio_speaker", "radio_talk", "radio_live", "command", "hail"]) es.addEventListener(kind, (e) => take(kind, e.data));
 }
 
 if (W === "stats") {
@@ -128,6 +137,7 @@ if (W === "stats") {
     try {
       update(await (await fetch("/api/session")).json());
       sharedTheme(await (await fetch("/api/overlay-theme")).json());
+      obsNews(await (await fetch("/api/obs")).json());
     } catch { /* app restarting */ }
   };
   poll();
@@ -271,13 +281,14 @@ if (W === "stats") {
   // Waypoint compass (heading tape, distance, speed, arrival) or the planet globe with your spots.
   const { mountNav, onPlanet, onJump, flyingToWaypoint, spaceWay, inShip, aboard, GONE_MS } = await import("../navview.js");
   const panel = el("div", `panel navv-ov navv-ov-${W}`);
+  panel.dataset.moves = FX;
   root.appendChild(panel);
   const on = {}; // what the app sends about positions, passed on to the map
   // In space, for the preview: made-up flights, a new one every few seconds.
   const made = W === "globe" && q.get("sample") === "1" && q.get("preview") === "1" ? await import("./sample.js") : null;
   let look = null, looks = 0;
   const sample = () => { if (!look || Date.now() - look.fix.at_ms > 5000) look = made.sampleSpace(looks++); return look; };
-  const nav = mountNav(panel, { es: made ? { sample } : { poll: true, addEventListener: (k, f) => { on[k] = (data) => f({ data: JSON.stringify(data) }); } }, globe: W === "globe", compass: W === "compass", look: q.get("look") === "dial" ? "dial" : "tape", chart: q.get("space") !== "rings", solid: q.get("space") !== "flat", disc: !q.get("space"), range: Number(q.get("range")) || 0, wave: true, ask: false, follow: true, view: q.get("view") ?? "auto", zoom: Number(q.get("zoom")) > 0 ? Math.max(1, Math.min(60, Number(q.get("zoom")))) : null });
+  const nav = mountNav(panel, { es: made ? { sample } : { poll: true, addEventListener: (k, f) => { on[k] = (data) => f({ data: JSON.stringify(data) }); } }, globe: W === "globe", compass: W === "compass", look: q.get("look") === "dial" ? "dial" : "tape", chart: q.get("space") !== "rings", solid: q.get("space") !== "flat", disc: !q.get("space"), range: Number(q.get("range")) || 0, wave: true, jumpLine: q.get("jump") !== "0", brief: W === "compass" && q.get("info") !== "full", ask: false, follow: true, view: q.get("view") ?? "auto", zoom: Number(q.get("zoom")) > 0 ? Math.max(1, Math.min(60, Number(q.get("zoom")))) : null });
   // Shown only on or near a planet or moon (settles 2 s), unless &always=1 or in the builder preview.
   const always = q.get("always") === "1" || q.get("preview") === "1";
   // Hidden until the game says you're there, and again soon after it stops sending.
@@ -354,13 +365,13 @@ if (W === "stats") {
   const show = (v) => {
     clearTimeout(off);
     if (!v.open && !v.reply) { fx.set(false); return; }
-    title.textContent = v.landed ? "You landed. Anything to mark here?" : v.open ? (v.space_now ? "What is around you?" : "What is below you?") : v.reply.title ?? (v.reply.ok ? "Marked" : "Not marked");
+    title.textContent = v.objective ? `${v.objective}: what is the ground like?` : v.base ? `Is ${v.base} here?` : v.landed ? "You landed. What is here?" : v.open ? (v.space_now ? "What is around you?" : "What is below you?") : v.reply.title ?? (v.reply.ok ? "Marked" : "Not marked");
     panel.dataset.bad = v.open || v.reply.ok ? "" : "1";
     list.hidden = !v.open;
-    list.innerHTML = v.list.map((m, i) => `<li style="--c:${markColour(m.icon)}"><b>${i + 1}</b>${markIcon(m.icon)}<span>${esc(m.label)}<small>“${v.landed ? (i ? "no" : "yes") : esc(m.phrase)}”</small></span>${m.key ? `<kbd>${esc(m.key)}</kbd>` : ""}</li>`).join("");
-    foot.textContent = v.landed ? `Say yes or no, or press ${v.pick === "Numpad" ? "number pad 1" : `${v.pick}1`} or 2.` : v.open ? `Say the number or the words, or press ${v.pick === "Numpad" ? "number pad 1" : `${v.pick}1`} to ${v.list.length}. “Cancel” closes it.` : v.reply.text + (v.reply.ok && v.photo && !v.photo.taken ? " Take a screenshot now and it goes on it." : "");
+    list.innerHTML = v.list.map((m, i) => `<li style="--c:${markColour(m.icon)}"><b>${i + 1}</b>${markIcon(m.icon)}<span>${esc(m.label)}<small>“${m.phrase === "cancel" ? "no" : esc(m.phrase)}”</small></span>${m.key ? `<kbd>${esc(m.key)}</kbd>` : ""}</li>`).join("");
+    foot.textContent = v.landed ? `Say the number, or no. Or press ${v.pick === "Numpad" ? "number pad 1" : `${v.pick}1`} to ${v.list.length}.` : v.open ? `Say the number or the words, or press ${v.pick === "Numpad" ? "number pad 1" : `${v.pick}1`} to ${v.list.length}. “Cancel” closes it.` : v.reply.text + (v.reply.ok && !v.reply.plain && v.photo && !v.photo.taken ? " Take a screenshot now and it goes on it." : "");
     fx.set(true);
-    if (!preview) off = setTimeout(() => fx.set(false), v.open ? v.left_ms : 6000);
+    if (!preview) off = setTimeout(() => fx.set(false), v.open ? v.left_ms : v.reply.plain ? 14000 : 6000);
   };
   const load = () => fetch("/api/marks").then((r) => r.json()).then((v) => { if (preview) show({ ...v, open: true, space_now: false, list: v.ground.slice(0, 9) }); else if (v.open) show(v); }).catch(() => {});
   if (!preview) panel.hidden = true;
@@ -700,15 +711,21 @@ function fitToSource() {
   }
   const [w, h] = measure(scale ? innerWidth / scale : 0);
   const s = Math.min(scale || 1, (innerWidth - 2) / Math.max(1, w), (innerHeight - 2) / Math.max(1, h));
-  root.style.zoom = Math.abs(s - 1) > 0.005 ? String(Math.max(0.3, s)) : "1";
+  // Smaller than `scale`, because it doesn't fit: then it may be wider too, or its end would be cut off.
+  const z = Math.max(scale ? 0.1 : 0.3, s);
+  if (scale && z < scale) { const room = Math.max(innerWidth / z, w); root.style.maxWidth = `${room}px`; root.style.setProperty("--vw", `${room}px`); }
+  root.style.zoom = Math.abs(z - 1) > 0.005 ? String(z) : "1";
 }
 const queueFit = () => { if (!fitQueued) { fitQueued = true; requestAnimationFrame(fitToSource); } };
 const setScale = (s) => { if (s !== scale && (typeof CAP === "number" || CAP === undefined)) { scale = s; queueFit(); } };
 new MutationObserver(queueFit).observe(root, { childList: true, subtree: true, characterData: true });
 addEventListener("resize", queueFit);
 queueFit();
+// In the OBS scene (scene.js) the page around it says how big it is drawn.
+const SCENE = q.get("scene") === "1";
+if (SCENE) { setScale(Number(q.get("scale")) || 0); parent.postMessage({ scdash: "ready" }, location.origin); }
+if (BOARD || SCENE) addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.scdash === "scale") setScale(e.data.data); });
 if (BOARD) {
-  addEventListener("message", (e) => { if (e.origin === location.origin && e.data?.scdash === "scale") setScale(e.data.data); });
   setInterval(queueFit, 1000); // fonts and pictures that came later
 }
 
@@ -732,5 +749,9 @@ if (q.get("ingame") === "1") {
     } else if (!editing && cover) cover.remove();
     if (cover && editing) cover.querySelector("span").textContent = `✥ drag to move, drag an edge to resize · ${key ? `press ${key} to lock` : "lock on the Overlays page"}`;
   };
-  fetch("/api/ingame").then((r) => r.json()).then((v) => window.scdashIngame(!!v.editing, v.hotkey || "", v.items.find((i) => i.w === W)?.scale || 0)).catch(() => {});
+  const askSize = () => fetch("/api/ingame").then((r) => r.json()).then((v) => window.scdashIngame(!!v.editing, v.hotkey || "", v.items.find((i) => i.w === W)?.scale || 0)).catch(() => {});
+  askSize();
+  // Another window size means another layout or screen: how big it is drawn belongs to it.
+  let asking = 0;
+  addEventListener("resize", () => { clearTimeout(asking); asking = setTimeout(askSize, 400); });
 }

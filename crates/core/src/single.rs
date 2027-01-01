@@ -83,6 +83,12 @@ pub fn serving(dir: &Path, port: u16) {
     }
 }
 
+/// Where the running copy answers: the player may have picked another port than the usual one.
+pub fn running_port(dir: &Path) -> u16 {
+    let info: Value = std::fs::read(dir.join(INFO)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    info["port"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(PORT)
+}
+
 /// Just before this copy ends to restart into a new version.
 pub fn release() {
     HELD.lock().unwrap().take();

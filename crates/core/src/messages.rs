@@ -60,6 +60,7 @@ pub const MESSAGES: &[Message] = &[
     m("quantum_soon", "quantum", "Shortly before arrival", "{time} to arrival.", &[("time", "30 seconds")]),
     m("quantum_end", "quantum", "Quantum travel ends", "Arrived at {place}.", &[("place", "Daymar")]),
     m("new_place", "quantum", "You reach a place that isn't on your map yet", "New place: {place}. Type slash show location to put it on your map.", &[("place", "Everus Harbor")]),
+    m("jump_height", "jumpHeight", "You climb past the height the quantum drive needs", "High enough to jump. {drive}", &[("drive", "The quantum drive is off.")]),
     m("cut_near", "approach", "Nearing your marker in space", "Nearing {place}. Cut the engines in {time}.", &[("place", "Rock field"), ("time", "10 seconds")]),
     m("cut_count", "approach", "The countdown, 5 to 1", "{n}", &[("n", "5")]),
     m("cut_now", "approach", "The moment to do it", "Cut engines now.", &[]),

@@ -54,6 +54,7 @@ pub const LIMITS: &[Limit] = &[
     l("shield_back", "shieldAlerts", "\"Back up\" when every side is over", "%", 75.0, PERCENT),
     l("shield_gap", "shieldAlerts", "Wait between two \"low\" warnings", "seconds", 8.0, (0.0, 300.0, 1.0)),
     l("quantum_soon", "quantum", "Tell me before arrival (0 = never)", "seconds", 30.0, (0.0, 600.0, 5.0)),
+    l("jump_gap", "jumpHeight", "At most once every", "minutes", 1.0, (0.0, 60.0, 0.5)),
     l("cut_notice", "approach", "\"Nearing\" this long before", "seconds", 12.0, (5.0, 120.0, 1.0)),
     l("cut_lead", "approach", "\"Cut engines now\" ahead of the marker by", "seconds", 2.0, (0.0, 60.0, 0.5)),
     l("cut_miss", "approach", "In quantum, only when the jump passes within", "km", 20_000.0, (100.0, 10_000_000.0, 100.0)),

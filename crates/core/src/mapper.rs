@@ -174,6 +174,13 @@ impl Mapper {
         self.saved.most += points;
     }
 
+    /// Points for a step of the mapping mission (nav/survey.rs).
+    pub fn survey(&mut self, title: String, text: String, points: u64, now: i64) -> News {
+        self.fly(points);
+        self.store(now);
+        News { kind: "section", title, text, points, say: None, more: Value::Null }
+    }
+
     /// Counts what is on the map now: call after it grew. The first time it only takes stock.
     pub fn count(&mut self, nav: &Nav, now: i64) -> Vec<News> {
         let (had, mut news) = (self.points(), Vec::new());

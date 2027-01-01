@@ -30,8 +30,8 @@ pub(super) struct Area {
 }
 
 /// An area as it lies on the planet now, flat around its middle: metres east and north.
-struct Plan {
-    middle: (f64, f64),
+pub(super) struct Plan {
+    pub(super) middle: (f64, f64),
     r: f64,
     /// Around the area, each with its height if anything tells it.
     corners: Vec<((f64, f64), Option<f64>)>,
@@ -39,6 +39,11 @@ struct Plan {
 }
 
 impl Plan {
+    /// Flat ground around a place (latitude, longitude) of a planet with this radius.
+    pub(super) fn around(middle: (f64, f64), r: f64) -> Self {
+        Self { middle, r, corners: Vec::new(), size: 0.0 }
+    }
+
     fn new(at: &[(Pos, Option<f64>)], r: f64) -> Self {
         let sum = at.iter().fold(Pos { x: 0.0, y: 0.0, z: 0.0 }, |s, (p, _)| { let l = p.len().max(1.0); Pos { x: s.x + p.x / l, y: s.y + p.y / l, z: s.z + p.z / l } });
         let mut plan = Self { middle: ll(sum), r, corners: Vec::new(), size: 0.0 };
@@ -50,14 +55,14 @@ impl Plan {
     }
 
     /// Equal distances from the middle: right for areas far smaller than the planet.
-    fn flat(&self, (a, o): (f64, f64)) -> (f64, f64) {
+    pub(super) fn flat(&self, (a, o): (f64, f64)) -> (f64, f64) {
         let (a0, d) = (self.middle.0, o - self.middle.1);
         let c = (a0.sin() * a.sin() + a0.cos() * a.cos() * d.cos()).clamp(-1.0, 1.0).acos();
         let k = if c < 1e-9 { self.r } else { self.r * c / c.sin() };
         (k * a.cos() * d.sin(), k * (a0.cos() * a.sin() - a0.sin() * a.cos() * d.cos()))
     }
 
-    fn back(&self, (x, y): (f64, f64)) -> (f64, f64) {
+    pub(super) fn back(&self, (x, y): (f64, f64)) -> (f64, f64) {
         let c = x.hypot(y) / self.r;
         if c < 1e-12 {
             return self.middle;

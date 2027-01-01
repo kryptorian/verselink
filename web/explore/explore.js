@@ -13,6 +13,7 @@ import { initSharing, ownName } from "../trip/sharing.js";
 import { ICONS, icon as picIcon, iconsOf, pressed, pins, describe, openCut, openPost, shotUrl } from "../trip/pictures.js";
 import { colourOf, setColour, makers, called } from "../trip/people.js";
 import { quantumNow, landed } from "../trip/quantum.js";
+import { jumpNow } from "../trip/jumpheight.js";
 import { span } from "../when.js";
 import { noteSky, skyNow, skySpace, skyText } from "../sky.js";
 import { uiIcon, fillIcons } from "../icons.js";
@@ -30,7 +31,9 @@ import { kindIcon } from "../placekinds.js";
 import { ask, askText } from "/dialog.js";
 import { initArea } from "./area.js";
 import { openLayout } from "./layout.js";
+import { openClear } from "./clear.js";
 import { initMapper } from "./mapper.js";
+import { initSurvey } from "./survey.js";
 
 const $ = (id) => document.getElementById(id);
 let state = { bookmarks: [], target: null, fix: null, guidance: null };
@@ -143,7 +146,8 @@ function drawMap() {
   globe.draw({
     ...extras, ...(space ? { paint: explored.body === body ? explored.paint : null } : planetView()), space, name: body, headed: after?.way, ...(qt ? { qt, sky: null, crumbs: [] } : {}), ...(show ? { path: show.path, crumbs: [], legs: [], fit: show.path } : {}),
     alt: liveFrame?.vehicle?.state?.flight?.instruments?.altitude, points: placed.map((b) => (b.kind === "gate" ? { ...spotFor(b), leads: leadOf(b) } : spotFor(b))).concat(space && !show ? unseenGates(systemOf(body)) : []), jumps: space ? neighbours(systemOf(body)) : [],
-    beach: !space && !!fix && bodyOf(fix) === body && Date.now() - fix.at_ms < 600000, you: qt ? qt.pos : you, find, looking, placing, target, via: you && to ? routeNow(state, liveFrame)?.via?.id : null,
+    jumpable: space || show ? null : jumpNow(state, liveFrame, body),
+    beach: !space && !!fix && bodyOf(fix) === body && Date.now() - fix.at_ms < 600000, you: qt ? qt.pos : you, find, looking, placing, moving: !!moving && !space, target, via: you && to ? routeNow(state, liveFrame)?.via?.id : null,
   });
   const say = jump ? jumpText(jump) : space && !show ? after ? "This is about where your quantum jump ended. Fly straight and type /showlocation twice, about 10 seconds apart, and the map shows where you're heading." : skyText(you && liveFrame ? skyNow(body) : null, aheadIn(state, body), dist) : "";
   if ($("gl-ahead").textContent !== say) $("gl-ahead").textContent = say;
@@ -251,6 +255,7 @@ function renderGuess(space = isSpace(body)) {
 // ---- pictures of places (trip/pictures.js)
 let looking = null; // the picture the AI looks at: { id, text }
 let find = ""; // places with this icon stand out
+let moving = null; // a spot waiting for its new place: { id, name }
 let placing = null; // a screenshot waiting for a click on the map: "shots/…"
 /** What the map, its panel and the list do with a spot's picture. */
 async function picture(what, id, k) {
@@ -296,6 +301,12 @@ let offer = null;
 /** The box for a new screenshot, or for the picture whose place you pick. */
 function toast() {
   const el = $("px-toast"), shot = placing ?? offer?.shot;
+  el.classList.toggle("moving", !!moving);
+  if (moving) {
+    el.hidden = false; el.classList.add("placing"); el.dataset.key = "";
+    el.innerHTML = `<div><b>Where is ${esc(moving.name)}?</b><span class="sub">Click its place on the map. You can turn the planet and zoom in first. Esc leaves it where it is.</span></div><div class="row"><button class="btn small" type="button" data-px="stay">Cancel</button></div>`;
+    return;
+  }
   el.hidden = !shot;
   el.classList.toggle("placing", !!placing);
   if (!shot) { el.dataset.key = ""; return; }
@@ -316,6 +327,7 @@ function initPictures(es) {
   $("px-toast").addEventListener("click", async (e) => {
     const what = e.target.closest("[data-px]")?.dataset.px, shot = offer?.shot;
     if (!what) return;
+    if (what === "stay") { stopMoving(); return; }
     if (what === "cancel") { placing = null; toast(); drawMap(); return; }
     if (what === "pick") { placing = shot; toast(); drawMap(); return; }
     e.target.closest("button").disabled = true;
@@ -348,6 +360,22 @@ function showSpot(id) {
 /** From the star system in to this planet. */
 const toPlanetBy = (name) => { if (!globe.enter(name)) toPlanet(name); };
 /** Keeps a place on the ground as a spot; `aim`: it becomes the waypoint too. */
+/** The next click on the planet is this spot's new place. */
+function startMoving(b) {
+  placing = null; moving = { id: b.id, name: b.name };
+  if (bodyOf(b) !== body) { past = null; inGalaxy = false; body = bodyOf(b); render(); }
+  toast(); drawMap();
+  setTimeout(() => globe?.look(latLon(b.local), 6000), 80); // once the map is there
+}
+function stopMoving() { moving = null; toast(); drawMap(); }
+async function moveTo({ lat, lon }) {
+  const m = moving;
+  if (!m) return;
+  moving = null; toast();
+  await post("move_to", { id: m.id, lat, lon });
+  drawMap();
+}
+addEventListener("keydown", (e) => { if (e.key === "Escape" && moving) stopMoving(); });
 async function dropAt({ lat, lon }, aim) {
   const was = state.target, name = aim ? null : await askText("What is it called?", "", { ok: "Save" });
   if (name === null && !aim) return;
@@ -517,7 +545,7 @@ function renderGlobe() {
   renderFound();
   if (!globe) globe = makeMap($("gl"), { controls: true, key: "trip", onOut: toSystem, onBody: toPlanet, onPaint: paint, onSystem: toStar, onGalaxy: toGalaxy, onJump: throughJump, onLine: async (a, b) => (await post("galaxy", { a, b })).ok, onRemove: (a, b) => post("galaxy", { do: "remove", a, b }), onSay: (t) => say(t, false), onKind: setKind,
     onPicture: picture, onBeach: async (lat, lon) => { const v = await post("beach", { lat, lon }); loadExplored(); return v.ok; },
-    onPin: async (lat, lon) => { if (placing) return (await putPicture(placing, { body, lat, lon }))?.id ?? null; const v = await post("pin", { body, lat, lon }); return v.ok ? v.target : null; }, onCorner: (c) => area.corner(c), onSize: async (id, m) => { await post("area", { id, m }); globe.open(id); }, onPick: (id) => post("target", { id: id === state.target ? null : id }) });
+    onPin: async (lat, lon) => { if (placing) return (await putPicture(placing, { body, lat, lon }))?.id ?? null; const v = await post("pin", { body, lat, lon }); return v.ok ? v.target : null; }, onCorner: (c) => area.corner(c), onMove: moveTo, onSize: async (id, m) => { await post("area", { id, m }); globe.open(id); }, onPick: (id) => post("target", { id: id === state.target ? null : id }) });
   // Each planet's star system has its map too.
   for (const b of [...bodies]) { const s = spaceOf(state, b, explored.bodies); if (s && !bodies.includes(s)) bodies.push(s); }
   const none = !bodies.length;
@@ -708,11 +736,12 @@ function start(es) {
   $("gl-whose").addEventListener("change", () => { document.activeElement.blur(); render(); });
   $("gl-share").addEventListener("click", () => sharing.list(state.bookmarks.filter((b) => bodyOf(b) === body)));
   // The right button on the map or on a spot of the list: everything you can do with it.
-  const menu = (e, what) => openMenu(e, what, { ...ctx, say, body: () => body, target: () => state.target, share: sharing.open, pickShot: (b) => spots.pickShot(b), edit: (id) => { showTab("spots"); spots.edit(id); }, show: showSpot, open: (id) => globe.open(id), openBody: toPlanetBy, pin: dropAt,
+  const menu = (e, what) => openMenu(e, what, { ...ctx, say, body: () => body, target: () => state.target, share: sharing.open, pickShot: (b) => spots.pickShot(b), edit: (id) => { showTab("spots"); spots.edit(id); }, show: showSpot, open: (id) => globe.open(id), openBody: toPlanetBy, pin: dropAt, move: startMoving, survey: (at) => { survey.from(body, at); showTab("survey"); },
     aim: (name) => post("target_body", { body: name, space: spaceOf(state, name, explored.bodies) || body, kind: state.kinds?.[name] ?? (isMoon(name) ? "moon" : "planet") }) });
   $("gl").addEventListener("mapmenu", (e) => { homing = false; menu(e.detail, e.detail); });
   $("nv-list").addEventListener("contextmenu", (e) => { const li = e.target.closest("li[data-id]"); if (!li || e.target.closest("textarea, input")) return; e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, { id: +li.dataset.id }); });
   spots = initSpots({ ...ctx, show: showSpot, share: sharing.open, onList: () => { $("tp-add-shown").hidden = !spots?.listed().some((b) => !state.trip?.stops.includes(b.id)); } });
+  $("sp-clear").addEventListener("click", () => openClear({ bookmarks: state.bookmarks.filter(theirs), body, post }));
   $("tp-add-shown").addEventListener("click", () => post("trip_add", { ids: spots.listed().map((b) => b.id) }));
   let lastFix = null;
   // A new position: the map flies in to you, also when you open the page just after it.
@@ -722,13 +751,18 @@ function start(es) {
     render();
     if (fresh) { toMe(); loadExplored(); }
   };
-  fetch("/api/nav").then((r) => r.json()).then(take).then(() => sessionOnMap(location.hash)).then((p) => { if (p) { past = p; inGalaxy = false; body = p.body; render(); } fromGallery(); });
+  fetch("/api/nav").then((r) => r.json()).then(take).then(() => sessionOnMap(location.hash)).then((p) => { survey.load(); if (p) { past = p; inGalaxy = false; body = p.body; render(); } fromGallery(); });
   initPictures(es);
   initMapper(es);
   const marks = mountMarks($("ex-marks"), { es, nav: { get: () => state, load: loadExplored } });
   initSide();
+  const survey = initSurvey({ state: () => state, body: () => body, post, say, radius: (b) => radiusOf(state, b), toMap: (b, at) => {
+    showTab("ground"); past = null; inGalaxy = false; body = b; render(); loadExplored();
+    setTimeout(() => globe?.look(at, at.size), 80); // once the map is there again
+  } });
+  es?.addEventListener("explored", survey.load);
   addEventListener("hashchange", fromGallery);
-  es?.addEventListener("nav", (e) => take(JSON.parse(e.data)));
+  es?.addEventListener("nav", (e) => { take(JSON.parse(e.data)); survey.load(); });
   es?.addEventListener("sky", (e) => noteSky(JSON.parse(e.data)));
   es?.addEventListener("explored", loadExplored);
   setInterval(render, 15000); // keep "x min ago" fresh
@@ -751,6 +785,7 @@ function start(es) {
     moveOn(state, f);
     followJump();
     drawMap();
+    survey.step();
   };
 }
 

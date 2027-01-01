@@ -1,0 +1,46 @@
+/* The OBS scene editor (build.html). */
+main.sc { display: grid; grid-template-columns: 265px minmax(0, 1fr) 300px; gap: 14px; max-width: none; align-items: start; }
+.sc > .card { padding: 14px 16px; margin: 0; }
+.sc > .sc-bar, .sc > .ov-tabs { grid-column: 1 / -1; }
+.sc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.sc-bar p { flex: 1 1 100%; margin: 0; } .sc-bar label { color: var(--muted); } .sc-bar #taken { color: var(--amber, #ffc247); }
+.sc-link { display: flex; flex: 1 1 460px; align-items: center; gap: 10px; } .sc-link label { white-space: nowrap; color: var(--text); font-weight: 700; }
+.sc .sc-link .btn { flex: none; width: auto; }
+.sc-link input { flex: 1; min-width: 300px; width: auto; color: var(--cyan); font: 15px var(--mono); }
+.sc input:not([type="checkbox"]), .sc select { padding: 6px 9px; color: var(--text); background: rgb(var(--k070a10)); border: 1px solid var(--line); }
+.sc .sc-link input { color: var(--cyan); }
+#own input { width: 84px; }
+.sc h2 { margin: 0 0 8px; font-size: 16px; color: var(--tag, var(--cyan)); }
+#list { list-style: none; margin: 0 -6px; padding: 0; }
+#list li { display: flex; align-items: center; gap: 9px; padding: 0 6px; } #list li.on { background: #1d3d55; }
+#list input { accent-color: var(--tag); flex: none; }
+#list button { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 0; cursor: pointer; font-size: 15px; color: var(--muted); }
+#list li.shown button { color: var(--text); } #list button:focus-visible { outline: 2px solid var(--cyan); } #list small { margin-left: auto; white-space: nowrap; color: var(--muted); }
+#stage { position: relative; overflow: hidden; border: 1px solid var(--line); background: linear-gradient(#071021, #1b3350 60%, #3b5266); touch-action: none; }
+#stage::before { content: ""; position: absolute; left: 50%; top: 20%; height: min(50%, 300px); transform: translateX(-50%); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #d8a878, #8a5a42 60%, #1a1420); opacity: .7; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; user-select: none; }
+#empty { position: absolute; inset: auto 0 12%; text-align: center; font-size: 20px; text-shadow: 0 1px 4px #000; }
+/* --k: how small the scene is drawn, so names and lines stay readable. */
+.box { position: absolute; cursor: move; touch-action: none; }
+.box iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; pointer-events: none; color-scheme: normal; }
+.box::after { content: ""; position: absolute; inset: 0; border: calc(1px / var(--k)) solid color-mix(in srgb, var(--tag) 80%, transparent); pointer-events: none; }
+.box.on::after { border-width: calc(2px / var(--k)); background: color-mix(in srgb, var(--tag) 10%, transparent); }
+.box > b { position: absolute; left: 0; bottom: 100%; padding: 0 .5em; font: 700 calc(12px / var(--k))/1.35 var(--sans, sans-serif); white-space: nowrap; color: #02121c; text-shadow: none; background: var(--tag); }
+.box.low > b { bottom: auto; top: 100%; } .box.left > b { left: auto; right: 0; }
+.box > i { position: absolute; z-index: 1; right: calc(-7px / var(--k)); bottom: calc(-7px / var(--k)); width: calc(14px / var(--k)); height: calc(14px / var(--k)); box-sizing: border-box; background: var(--tag); border: calc(2px / var(--k)) solid #02121c; cursor: nwse-resize; display: none; }
+.box:hover > i, .box.on > i { display: block; }
+.guide { position: absolute; z-index: 900; background: #fff; opacity: .75; pointer-events: none; }
+#gx { top: 0; bottom: 0; width: calc(1px / var(--k)); } #gy { left: 0; right: 0; height: calc(1px / var(--k)); }
+.sc-cap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; margin: 8px 0 0; }
+.sc-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 8px 0; color: var(--muted); } .sc-row input { width: 74px; }
+#pads { display: grid; grid-template-columns: repeat(3, 34px); gap: 4px; } #pads button { height: 24px; padding: 0; background: #0c1d2b; border: 1px solid #2c5668; cursor: pointer; } #pads button:hover { background: #1d3d55; } #pads button.on { background: var(--cyan); }
+#options { margin: 10px 0; padding-top: 6px; border-top: 1px solid var(--line); font-size: 14px; } #options .ov-fields { grid-template-columns: 1fr; } #options .field-inline { flex-wrap: wrap; gap: 4px 10px; } #options select { max-width: 100%; }
+.sc-one > .btn, #one > .btn { width: 100%; margin-top: 8px; }
+.sc [hidden] { display: none !important; }
+@media (max-width: 1100px) { main.sc { grid-template-columns: 220px minmax(0, 1fr); } .sc-one { grid-column: 1 / -1; } }
+@media (max-width: 760px) { main.sc { grid-template-columns: minmax(0, 1fr); } }
+.sc #scenes { min-width: 150px; } .sc #res { min-width: 250px; }
+.sc-ships select { min-width: 230px; } .sc-ships .btn { width: auto; flex: none; } .sc-gap { flex: 1; }
+.sc-pics { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; color: var(--muted); } .sc-pics .btn { width: auto; flex: none; }
+#cockpit { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: none; pointer-events: none; }
+#stage.photo { background: #000; } #stage.photo::before { display: none; } #stage.photo #cockpit { display: block; } #stage.fill #cockpit { object-fit: cover; }
