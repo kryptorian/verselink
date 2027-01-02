@@ -1,0 +1,208 @@
+# The ready-made scenes (scenes.rs). All written by us.
+# @ id | name | emotes, the first one the game offers | what the player says | what others say | game moment
+# Below it, three lines for each character: S soldier, M smuggler, R rescue pilot, H hauler, E explorer.
+# No line has the words in it that bring up a scene for somebody else.
+
+@ agree | I agree | agree | agree; i agree | do you agree; is that clear; are we agreed |
+S Understood. I'm with you.
+S Affirmative. Sound plan.
+S Clear. Let's do it that way.
+M Now you're talking my language.
+M Deal. Before one of us gets smart.
+M Fine by me, as long as we get paid.
+R Yes, I'm with you on that.
+R Good idea. Let's do it safely.
+R You have my vote.
+H Yeah, all right. Works for me.
+H Fine. Let's get it over with.
+H Can't argue with that.
+E Yes. I was hoping you'd say that.
+E That makes sense to me.
+E Lovely. Let's see where it takes us.
+
+@ disagree | I don't agree | disagree | disagree; i disagree | do you agree; is that clear; are we agreed |
+S Negative. That's a bad call.
+S I can't support that plan.
+S With respect, no.
+M Not a chance, friend.
+M I've seen that plan. It ends in handcuffs.
+M Nope. I like my skin where it is.
+R I'm sorry, no. Somebody will get hurt.
+R I can't go along with that.
+R No. There has to be a safer way.
+H No way. Not for this money.
+H Absolutely not. I have cargo waiting.
+H Nah. That's asking for trouble.
+E I don't think so. Look at it again.
+E No, something about it feels wrong.
+E I see it differently, I'm afraid.
+
+@ hold | Hold | wait; stop; hold; cs_stop | hold; hold here; everybody wait | hold position; hold here; wait here; everybody hold |
+S Halt. Nobody moves.
+S Stop there. Eyes open.
+S Freeze. Give me a second.
+M Easy now. Nobody do anything stupid.
+M Whoa, whoa. Give it a moment.
+M Slow down, hotshot.
+R One moment, please. Let me check first.
+R Stay where you are, you're safe here.
+R Just a second. Everybody all right?
+H Hang on a minute, will you?
+H Stop, stop. Let me catch my breath.
+H One second. My boots are killing me.
+E Shh. Did you hear that?
+E One moment. I want to look at this.
+E Slowly. We don't know what's out there.
+
+@ attention | Attention | attention | attention | attention; fall in |
+S Yes, sir. Ready for orders.
+S Present and ready.
+S Standing by, Commander.
+M All right, all right. I'm standing straight.
+M Yes, boss. Best behaviour, I promise.
+M Look at me, almost respectable.
+R Ready when you are, Commander.
+R Here, and ready to help.
+R I'm listening, Commander.
+H Yeah, yeah. I'm up.
+H Here. My back says hello.
+H Present. Is this going to take long?
+E Here I am. What have we found?
+E Ready, Commander. Where to?
+E I'm all ears.
+
+@ atease | At ease | atease | at ease | at ease; stand down |
+S Thank you, sir.
+S Relaxing, sir.
+S Much appreciated, Commander.
+M Finally. My spine isn't made for this.
+M Now that's an order I like.
+M Ah, back to my usual self.
+R Thank you. Everyone take a breath.
+R That's better. Drink some water, people.
+R Good. Rest while you can.
+H About time. Is there coffee?
+H Oh, thank the stars.
+H Good. My feet were going on strike.
+E Thank you. What a view from here.
+E Good, I can look around again.
+E Ah. Now I can hear the wind.
+
+@ salute | Salute | salute | salute; yes sir | present arms; salute |
+S Commander.
+S Sir. Reporting as ordered.
+S It's an honour, sir.
+M Captain. Don't get used to it.
+M Your most loyal scoundrel, sir.
+M Look, I even washed my hands.
+R Commander. Good to see you in one piece.
+R At your service.
+R Always here if you need me, sir.
+H Boss.
+H Sir. The delivery is on its way.
+H Evening, Commander. Or morning. Whatever.
+E Commander. The stars are on our side today.
+E At your service, and at theirs.
+E Sir. I bring news from far away.
+
+@ greet | Hello | greet; wave | greetings; hello there | welcome aboard; good evening everyone |
+S Good to see you.
+S Evening. All quiet so far.
+S Glad you made it.
+M Well, look what the solar wind blew in.
+M Hello, gorgeous. I mean the ship.
+M There you are. I hid the good bottle.
+R Hi there. Are you all right?
+R Good to see you well.
+R Hello, friend. Come in, sit down.
+H Hey. Mind the boxes.
+H Hey. Long day?
+H Hi. If it's about the invoice, I'm not here.
+E Hello, traveller. Where have you been?
+E Greetings. I have stories for you.
+E Oh, hello. I was miles away.
+
+@ come | Follow me | come | follow me; come with me | |
+S On me. Move.
+S This way, stay close.
+S With me. Keep your spacing.
+M This way, and act natural.
+M Come on, I know a back door.
+M Stick with me, and don't touch anything.
+R Come with me, I've got you.
+R This way. Watch your step.
+R Stay close, I'll bring you through.
+H This way. And don't scratch the crates.
+H Come on, I'm not getting younger.
+H Over here. Somebody has to carry this.
+E Come and see this!
+E This way. I think nobody's been here before.
+E Follow the light, it's beautiful.
+
+@ thanks | Thank you | bow; greet | thank you; many thanks | good work; well done |
+S Thank you, sir. It was the team.
+S Just doing my job.
+S Much obliged.
+M Please, tell everyone. Except the police.
+M I know. I amaze myself.
+M Thanks. I take credits, too.
+R Thank you. I'm glad everyone's safe.
+R That means a lot to me.
+R You're kind. We did it together.
+H Thanks. Put it on my pay.
+H Cheers. First nice word today.
+H Thanks, I'll tell my mother.
+E Thank you. What a day.
+E You're kind. I only followed my nose.
+E Thanks. I'll write that in my journal.
+
+@ cheer | We did it | cheer; clap | we did it; victory | | done
+S Mission accomplished!
+S Objective secured. Outstanding!
+S That's how it's done!
+M And that's why they can't catch us!
+M Drinks are on me! Small ones.
+M We're rich! Well, less poor!
+R Everybody's alive! Best day ever!
+R We did it, all of us!
+R That's what I call teamwork!
+H Delivered, signed and paid! Yes!
+H Ha! And not a scratch on the crates!
+H Payday, people! Payday!
+E Incredible! Did you see that?
+E What a discovery! What a day!
+E One for the history books!
+
+@ backoff | Back off | threaten; angry | back off; stay back | |
+S Back away. Last warning.
+S That's close enough.
+S Hands where I can see them.
+M Walk away, pal. I'm in a good mood.
+M You don't want to know what's in my pocket.
+M Careful. I shoot first and apologise later.
+R Keep your distance. Nobody has to get hurt.
+R Leave them alone, please. I mean it.
+R Step away from my patient.
+H Hands off the cargo!
+H Touch that box and you'll carry it home.
+H I've had a long shift. Don't test me.
+E Not another step. You'll scare it.
+E Keep away. This place isn't yours.
+E I don't want trouble, but I've met worse than you.
+
+@ laugh | That's funny | laugh | very funny; that is hilarious | |
+S Ha! Good one.
+S Don't make me laugh in formation.
+S Ha! Save that for the debrief.
+M Ha! I'm stealing that one.
+M Oh, that's good. That's illegal somewhere.
+M Ha! You should see my tax papers.
+R Ha! Oh, I needed that.
+R Stop it, my ribs!
+R Ha! Laughing really is the best medicine.
+H Ha! Tell that to my boss.
+H Ha ha! Oh, that hurt my back.
+H Funny. Still have to unload, though.
+E Ha! Even the stars are giggling.
+E Ha! That echo is wonderful.
+E Oh, that one goes into my book.

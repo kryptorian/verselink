@@ -95,6 +95,7 @@ mod hail_place;
 mod marks;
 mod naming;
 mod roleplay;
+mod scenes;
 mod trade;
 mod footage;
 mod layouts;
@@ -182,6 +183,8 @@ struct App {
     mapper: std::sync::Mutex<crate::mapper::Mapper>,
     /// Roleplay cards: what was shown and said (roleplay.rs).
     roleplay: std::sync::Mutex<crate::roleplay::Desk>,
+    /// What the player's character says and does on foot (scenes.rs).
+    scenes: scenes::Scenes,
     /// Radio calls and the player's Discord bot (radio.rs), saved in data_dir/radio.json.
     radio: radio::Radio,
     /// The player's own music and when it plays (music.rs), saved in data_dir/music.json.
@@ -631,6 +634,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
         uex: crate::uex::Uex::new(),
         trade: trade::Desk::load(&opts.data_dir),
         nav: std::sync::Mutex::new(crate::nav::Nav::load(Some(opts.data_dir.join("bookmarks.json")))),
+        scenes: scenes::Scenes::load(&opts.data_dir),
         roleplay: std::sync::Mutex::new(crate::roleplay::Desk::with(crate::roleplay::Own::load(&opts.data_dir.join(roleplay::OWN_FILE)))),
         radio: radio::Radio::load(&opts.data_dir),
         mapper: std::sync::Mutex::new(crate::mapper::Mapper::load(opts.data_dir.join("mapper.json"))),
@@ -1040,6 +1044,7 @@ fn router(app: St) -> Router {
         .route("/api/stats/reset", post(stats_reset))
         .route("/api/recap/{id}", get(recap_get))
         .route("/api/recap/{id}/{action}", post(recap_action))
+        .route("/api/positions", get(radio::position::info).post(radio::position::set))
         .route("/api/org", get(org_info))
         .route("/api/org/{action}", post(org_action))
         .route("/api/client", get(client_info))
@@ -1075,6 +1080,7 @@ fn router(app: St) -> Router {
         .route("/api/music/{action}", post(music_do))
         .route("/api/music/file/{list}/{file}", get(music_file))
         .route("/api/roleplay", get(roleplay::info).post(roleplay::act))
+        .route("/api/scenes", get(scenes::info).post(scenes::act).layer(DefaultBodyLimit::max(1024 * 1024)))
         .route("/api/command", get(radio::command::info))
         .route("/api/command/load", get(radio::command::load))
         .route("/api/command/test", get(radio::testrun::info).post(radio::testrun::act))
@@ -1752,6 +1758,9 @@ async fn nav_share(State(app): State<St>, headers: HeaderMap, body: Bytes) -> Re
     }
     let v: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
     let s = |k: &str| v[k].as_str().unwrap_or("");
+    if let Err(e) = radio::position::allowed(&app) {
+        return error(StatusCode::FORBIDDEN, e);
+    }
     let shared = app.nav.lock().unwrap().share(v["id"].as_u64().unwrap_or(0), s("name"), s("body")).map(|x| credited(x, s("by")));
     match shared {
         Ok(x) => Json(json!({ "ok": true, "link": x.link(), "code": x.code(), "qr": crate::tablet::qr_svg(&x.link()) })).into_response(),
@@ -1787,6 +1796,9 @@ async fn nav_list_write(State(app): State<St>, headers: HeaderMap, body: Bytes) 
         return error(StatusCode::FORBIDDEN, "Forbidden");
     }
     let v: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
+    if let Err(e) = radio::position::allowed(&app) {
+        return error(StatusCode::FORBIDDEN, e);
+    }
     let rows = v["spots"].as_array().map(Vec::as_slice).unwrap_or_default();
     let by = crate::nav::clean_by(v["by"].as_str().unwrap_or(""));
     let list = {
@@ -2837,9 +2849,27 @@ async fn voice_attempt(app: &Arc<App>, a: VoiceAttempt) {
             return;
         }
     }
+    // Whether the position just typed may go to those who come.
+    if let Some(w) = a.said.as_deref().or(a.heard.as_deref()).filter(|_| pending.is_none()) {
+        if radio::position::said(app, w, true).await {
+            set_ptt(app, "heard", w);
+            entry["result"] = json!("heard");
+            log_voice(app, entry);
+            return;
+        }
+    }
     // The name of the spot just saved.
     if let Some(w) = a.said.as_deref().filter(|_| pending.is_none() && naming::open(app)) {
         if naming::said(app, w).is_some() {
+            set_ptt(app, "heard", w);
+            entry["result"] = json!("heard");
+            log_voice(app, entry);
+            return;
+        }
+    }
+    // A scene of the player's character, or their yes to one that is on a card.
+    if let Some(w) = a.said.as_deref().or(a.heard.as_deref()).filter(|_| pending.is_none()) {
+        if scenes::said(app, w).await {
             set_ptt(app, "heard", w);
             entry["result"] = json!("heard");
             log_voice(app, entry);
@@ -3646,6 +3676,9 @@ async fn copilot_action(State(app): State<St>, Path(action): Path<String>, heade
             let said = text("text");
             if let Some(reply) = Some(()).filter(|()| pending_options(&app).is_none()).and_then(|()| marker_said(&app, &said).or_else(|| naming::said(&app, &said))) {
                 return Json(json!({ "ok": true, "heard": said, "reply": reply, "action": null })).into_response();
+            }
+            if pending_options(&app).is_none() && scenes::said(&app, &said).await {
+                return Json(json!({ "ok": true, "heard": said, "reply": "", "action": null })).into_response();
             }
             if pending_options(&app).is_none() && trade::wants(&app, &said) {
                 if let Some(reply) = trade::said(&app, &said).await {

@@ -56,9 +56,19 @@ export function mountSquad(es) {
 
   function callPart(m) {
     const { c, line, my } = m, k = v.settings.hails, box = $("ds-call");
-    box.hidden = !c && !line;
+    const ask = v.hails.askSpot;
+    box.hidden = !c && !line && !ask;
     if (box.hidden) return;
     const b = (text, key, cls, f, on) => { const e = make("button", { type: "button", className: `${cls}${on ? " on" : ""}` }, make("span", { textContent: text })); if (key) e.append(make("kbd", { textContent: cap(key), title: pretty(key) })); if (on != null) e.setAttribute("aria-pressed", String(on)); e.onclick = f; return e; };
+    const askKeys = ask?.keys && !line;
+    const asks = ask && (!line || line.yes) ? () => [b("Send my position", askKeys ? k.coming : "", "yes", () => run(() => api("radio/hail", { do: "position", on: true }))), b("Don't send", askKeys ? k.no : "", "no", () => run(() => api("radio/hail", { do: "position", on: false })))] : null;
+    if (asks) {
+      box.dataset.is = "ask";
+      setText($("ds-head"), "Send your position to those who come?");
+      setText($("ds-sub"), "");
+      part("ds-acts", ["position", askKeys, k], asks);
+      return;
+    }
     if (line) {
       box.dataset.is = "dir";
       setText($("ds-head"), line.on ? `You talk directly with ${line.with}` : line.yes ? `Waiting for ${line.with} to accept` : line.asks ? `${line.with} wants to talk with you directly` : `${m.station} connects you with ${line.with}`);

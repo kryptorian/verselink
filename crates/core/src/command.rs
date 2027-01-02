@@ -55,6 +55,20 @@ struct Step {
     to: Vec<(String, String)>,
     text: String,
     voice: Voice,
+    order: Option<Order>,
+}
+
+/// A commander's order to the people around them on foot. It brings up a card, and its reader decides.
+#[derive(Debug, Clone, Default)]
+pub struct Order {
+    /// Who gives it: their key, and the name the others read.
+    pub by: (String, String),
+    /// The emote that is asked for, by its short name.
+    pub emote: String,
+    /// The squad hears it in the commander's voice.
+    pub spoken: bool,
+    /// Who did it, by their own press.
+    pub done: Vec<(String, String)>,
 }
 
 struct Place {
@@ -83,6 +97,9 @@ pub struct Room {
     /// Up to which step each PC has fetched the list.
     seen: HashMap<String, u64>,
     sent: Option<Instant>,
+    ordered: Option<Instant>,
+    /// Who gives the orders on foot, if it isn't the host.
+    pub commander: Option<String>,
 }
 
 fn sane(p: &Pos) -> bool {
@@ -112,9 +129,53 @@ impl Room {
         Ok(self.step(call, By::Command, "", to, &text, now_ms))
     }
 
+    /// Whether this one gives the orders: the host, or the one squadmate they picked.
+    pub fn leads(&self, who: &str) -> bool {
+        who == self.commander.as_deref().unwrap_or(crate::hail::SELF)
+    }
+
+    /// An order on foot. Only from whoever leads.
+    pub fn order(&mut self, o: Order, to: Vec<(String, String)>, text: &str, now_ms: i64) -> Result<u64, String> {
+        if !self.leads(&o.by.0) {
+            return Err("Only the squad's commander gives orders.".into());
+        }
+        let text = tidy(text, 160);
+        if text.is_empty() {
+            return Err("An order needs words.".into());
+        }
+        if !o.emote.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_') || o.emote.len() > 40 {
+            return Err("Bad request".into());
+        }
+        if self.ordered.is_some_and(|t| t.elapsed() < GAP) {
+            return Err("One order at a time. Wait a moment.".into());
+        }
+        self.ordered = Some(Instant::now());
+        let n = self.step(0, By::Command, &o.by.1.clone(), to, &text, now_ms);
+        if let Some(s) = self.steps.back_mut() {
+            s.order = Some(Order { done: vec![], ..o });
+        }
+        Ok(n)
+    }
+
+    /// Somebody did what was ordered, by their own press.
+    pub fn did(&mut self, who: &str, name: &str, n: u64) {
+        if let Some(s) = self.steps.iter_mut().find(|s| s.n == n && (s.to.is_empty() || s.to.iter().any(|t| t.0 == who))) {
+            if let Some(o) = s.order.as_mut().filter(|o| o.by.0 != who && !o.done.iter().any(|d| d.0 == who)) {
+                o.done.push((who.into(), name.into()));
+            }
+        }
+    }
+
+    /// The newest orders and who did them, for whoever leads.
+    pub fn orders(&self) -> Value {
+        json!(self.steps.iter().rev().filter_map(|s| s.order.as_ref().map(|o| (s, o))).take(6).map(|(s, o)| {
+            json!({ "n": s.n, "text": s.text, "atMs": s.at_ms, "to": s.to.iter().map(|t| &t.1).collect::<Vec<_>>(), "done": o.done.iter().map(|d| &d.1).collect::<Vec<_>>() })
+        }).collect::<Vec<_>>())
+    }
+
     fn step(&mut self, call: u32, by: By, from: &str, to: Vec<(String, String)>, text: &str, at_ms: i64) -> u64 {
         self.n += 1;
-        self.steps.push_back(Step { n: self.n, at: Instant::now(), at_ms, call, by, from: from.into(), to, text: tidy(text, 200), voice: Voice::None });
+        self.steps.push_back(Step { n: self.n, at: Instant::now(), at_ms, call, by, from: from.into(), to, text: tidy(text, 200), voice: Voice::None, order: None });
         while self.steps.len() > STEPS {
             self.steps.pop_front();
         }
@@ -179,6 +240,11 @@ impl Room {
             self.control = None;
             changed = true;
         }
+        // The commander is gone: the host leads again.
+        if self.commander.as_ref().is_some_and(|c| !here.contains(c)) {
+            self.commander = None;
+            changed = true;
+        }
         for s in self.shares.values_mut().filter(|s| s.place.as_ref().is_some_and(|p| p.at.elapsed() >= FRESH)) {
             s.place = None;
             changed = true;
@@ -194,7 +260,7 @@ impl Room {
     }
 
     pub fn empty(&self) -> bool {
-        self.shares.is_empty() && self.steps.is_empty() && self.control.is_none()
+        self.shares.is_empty() && self.steps.is_empty() && self.control.is_none() && self.commander.is_none()
     }
 
     /// What this player shares, for everybody in the session. Null: nothing.
@@ -224,7 +290,13 @@ impl Room {
 
     /// What Command told this pilot lately.
     pub fn notes(&self, who: &str) -> Value {
-        json!(self.steps.iter().filter(|s| s.by == By::Command && s.at.elapsed() < NOTE && (s.to.is_empty() || s.to.iter().any(|t| t.0 == who))).map(|s| json!({ "n": s.n, "text": s.text, "all": s.to.is_empty(), "atMs": s.at_ms })).collect::<Vec<_>>())
+        json!(self.steps.iter().filter(|s| s.by == By::Command && s.at.elapsed() < NOTE && (s.to.is_empty() || s.to.iter().any(|t| t.0 == who))).map(|s| {
+            let mut v = json!({ "n": s.n, "text": s.text, "all": s.to.is_empty(), "atMs": s.at_ms });
+            if let Some(o) = &s.order {
+                v["order"] = json!({ "by": o.by.1, "mine": o.by.0 == who, "emote": o.emote, "spoken": o.spoken });
+            }
+            v
+        }).collect::<Vec<_>>())
     }
 }
 
@@ -292,5 +364,28 @@ mod tests {
         assert!(v[2]["not"] == json!(["Raven"]) && v[2]["voice"] == "said" && v[1]["voice"] == "none", "{v}");
         // Only the one it is for gets the note.
         assert!(r.notes("a") == json!([]) && r.notes("b")[0]["text"] == "You are nearest. Can you go?");
+    }
+
+    #[test]
+    fn only_the_commander_orders() {
+        let mut r = Room::default();
+        let by = |k: &str, n: &str| Order { by: (k.into(), n.into()), emote: "attention".into(), ..Default::default() };
+        let host = crate::hail::SELF;
+        assert!(r.leads(host) && !r.leads("a") && r.order(by("a", "Viper"), vec![], "Attention!", 1).is_err());
+        let n = r.order(by(host, "Boss"), vec![("a".into(), "Viper".into())], "Attention!", 1).unwrap();
+        assert!(r.order(by(host, "Boss"), vec![], "Again!", 1).is_err(), "not two at once");
+        assert!(r.notes("a")[0]["order"]["by"] == "Boss" && r.notes("b") == json!([]));
+        // Once each, and only who got it. Not the one who gave it.
+        for w in ["a", "a", "b", host] {
+            r.did(w, w, n);
+        }
+        assert!(r.orders()[0]["done"] == json!(["a"]), "{}", r.orders());
+        // Somebody else leads, until they leave.
+        r.commander = Some("a".into());
+        assert!(r.leads("a") && !r.leads(host));
+        r.ordered = None;
+        assert!(r.order(by(host, "Boss"), vec![], "Halt", 1).is_err() && r.order(by("a", "Viper"), vec![], "Halt", 1).is_ok());
+        assert!(r.notes("a")[1]["order"]["mine"] == true && r.notes("b")[0]["order"]["mine"] == false);
+        assert!(r.tick(&["b".into()]) && r.leads(host));
     }
 }

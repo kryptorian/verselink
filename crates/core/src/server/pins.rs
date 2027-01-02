@@ -247,6 +247,7 @@ async fn look_at(app: &St, id: u64, left: usize) -> Result<(), String> {
 /// from telemetry.
 async fn discord(app: &App, id: u64, v: &Value) -> Result<Value, String> {
     let s = |k: &str| v[k].as_str().unwrap_or("");
+    radio::position::allowed(app)?;
     let place = app.nav.lock().unwrap().share(id, s("name"), s("body"))?;
     let data = s("image").to_owned();
     let jpeg = tokio::task::spawn_blocking(move || crate::gallery::clean_jpeg(&data, 1280)).await.map_err(|e| e.to_string())??;

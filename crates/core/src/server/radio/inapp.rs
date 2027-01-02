@@ -267,6 +267,12 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnVoice {
                 answer(&app, &s, &call, &c.callsign, c.hail)
             };
             let hear = s.app_wants() >= Wants::App && !s.app.muted(&handle);
+            if hear && c.text.is_empty() {
+                match &clear {
+                    Some(s) => scenes::voice(&app, &c.callsign, s, TALK_RATE),
+                    None => scenes::voice(&app, &c.callsign, &sound, rate),
+                }
+            }
             let how = if c.text.is_empty() { "voice app" } else { "app" };
             let typed = (c.typed && c.kind.is_empty()).then(|| Settings::bare_line(&c.callsign, &c.text).to_owned());
             queue(&app, Say { c, station: false, sound, rate, from: id, by: handle, clip: Some(b), play: hear, how, words: true }, reply)?;
@@ -289,6 +295,9 @@ pub(super) fn arrived(app: &St, who: &str, look: &crate::radio::Look, v: &Value,
     // Late is worse than never: the player still sees who spoke.
     let Some(place) = Place::take(&app.radio.coming, BEHIND) else { return false };
     let Some((sound, rate)) = opened(v) else { return false };
+    if shown["text"] == "" && v["station"] != true {
+        scenes::voice(app, who, &sound, rate);
+    }
     let (app, who, look) = (app.clone(), who.to_owned(), look.clone());
     let how = match (v["station"] == true, shown["text"] == "") {
         (true, _) => "answer",

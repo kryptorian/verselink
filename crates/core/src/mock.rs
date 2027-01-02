@@ -393,6 +393,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     ("v_weapon_gimbals_state_toggle", "spaceship_weapons"), ("v_weapon_staggered_fire_toggle", "spaceship_weapons"), ("v_weapon_pip_prec_line_toggle", "spaceship_weapons"),
     ("v_weapon_pip_combination_type_toggle", "spaceship_weapons"), ("v_weapon_pip_toggle_lead_lag", "spaceship_weapons"), ("v_weapon_pip_fade_toggle", "spaceship_weapons"),
     ("v_weapon_ui_scale_toggle", "spaceship_weapons"),
+    // The names as the player's game lists them ("Emote agree"); the category is a guess.
+    ("emote_agree", "player_emotes"), ("emote_angry", "player_emotes"), ("emote_atease", "player_emotes"), ("emote_attention", "player_emotes"), ("emote_bow", "player_emotes"),
+    ("emote_cheer", "player_emotes"), ("emote_clap", "player_emotes"), ("emote_come", "player_emotes"), ("emote_disagree", "player_emotes"), ("emote_greet", "player_emotes"),
+    ("emote_laugh", "player_emotes"), ("emote_salute", "player_emotes"), ("emote_threaten", "player_emotes"), ("emote_wait", "player_emotes"),
 ];
 
 /// Settings that mock presses flip: action -> (weapons settings?, key)

@@ -105,6 +105,12 @@ pub(super) async fn room(app: &St, who: &str) -> Value {
     let (line, lines) = private::view(app, who, commands);
     let pairs: Vec<Value> = private::pairs(app).iter().map(|p| json!([id(&p[0]), id(&p[1])])).collect();
     let mut v = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": app.radio.settings().app.overheard, "connects": true, "only": true, "typed": true, "me": id(who), "commands": commands, "pilots": pilots, "calls": calls, "notes": b.room.notes(who) });
+    // Who gives the orders on foot. They see who did them, and so does the host.
+    v["commander"] = id(b.room.commander.as_deref().unwrap_or(SELF));
+    v["leads"] = json!(b.room.leads(who));
+    if who == SELF || b.room.leads(who) {
+        v["orders"] = b.room.orders();
+    }
     // For everybody: whether people on Discord are part of it, and how.
     v["discord"] = if bot { json!({ "tell": inapp::bridged(app), "chat": pasted::view(app) }) } else { Value::Null };
     if commands {
@@ -145,11 +151,27 @@ fn keep(app: &St, v: Value, aloud: bool) {
         return;
     }
     // What Command told this player, when no station says it in the channel.
+    let known = *c.noted.lock().unwrap();
+    for n in v["notes"].as_array().into_iter().flatten().filter(|n| known.is_some_and(|k| n["n"].as_u64() > Some(k))) {
+        let text = n["text"].as_str().unwrap_or_default();
+        match n["order"].as_object() {
+            // The commander's own order comes back to them too.
+            Some(_) if n["order"]["mine"] == true => {}
+            Some(o) => scenes::ordered(app, n["n"].as_u64().unwrap_or(0), o["by"].as_str().unwrap_or("Your commander"), text, o["emote"].as_str().unwrap_or("")),
+            None => scenes::heard(app, "Command", text),
+        }
+    }
     let new = v["notes"].as_array().into_iter().flatten().filter_map(|n| n["n"].as_u64()).max().unwrap_or(0);
     let old = c.noted.lock().unwrap().replace(new);
-    if let Some(old) = old.filter(|_| !aloud && v["commands"] != true) {
-        for n in v["notes"].as_array().into_iter().flatten().filter(|n| n["n"].as_u64() > Some(old)) {
-            app.hub.squad(&format!("Command: {}", n["text"].as_str().unwrap_or("")));
+    for n in v["notes"].as_array().into_iter().flatten().filter(|n| old.is_some_and(|o| n["n"].as_u64() > Some(o))) {
+        let text = n["text"].as_str().unwrap_or("");
+        if n["order"].is_object() {
+            // In writing, if their commander's own voice doesn't reach the squad.
+            if n["order"]["mine"] != true && n["order"]["spoken"] != true {
+                app.hub.squad(&format!("{}: {text}", n["order"]["by"].as_str().unwrap_or("Your commander")));
+            }
+        } else if !aloud && v["commands"] != true {
+            app.hub.squad(&format!("Command: {text}"));
         }
     }
     *c.noted.lock().unwrap() = Some(new.max(old.unwrap_or(0)));
@@ -243,6 +265,16 @@ fn cleaned(v: Value) -> Value {
     let pairs: Vec<Value> = rows(&v["pairs"], 40).iter().map(|p| json!([id(&p[0]), id(&p[1])])).collect();
     let mut out = json!({ "line": line, "lines": lines, "pairs": pairs, "overheard": v["overheard"] == true, "connects": v["connects"] == true, "only": v["only"] == true, "typed": v["typed"] == true, "me": id(&v["me"]), "commands": v["commands"] == true, "pilots": pilots, "calls": calls,
         "notes": rows(&v["notes"], 60).iter().map(|n| json!({ "n": n["n"].as_u64(), "text": text(&n["text"], 200), "all": n["all"] == true, "atMs": n["atMs"].as_i64() })).collect::<Vec<_>>() });
+    if v["commander"].is_string() {
+        (out["commander"], out["leads"]) = (id(&v["commander"]), json!(v["leads"] == true));
+        for (n, o) in out["notes"].as_array_mut().into_iter().flatten().zip(rows(&v["notes"], 60)).filter(|(_, o)| o["order"].is_object()) {
+            let o = &o["order"];
+            n["order"] = json!({ "by": text(&o["by"], 40), "mine": o["mine"] == true, "emote": text(&o["emote"], 40), "spoken": o["spoken"] == true });
+        }
+    }
+    if v["orders"].is_array() {
+        out["orders"] = json!(rows(&v["orders"], 6).iter().map(|o| json!({ "n": o["n"].as_u64(), "text": text(&o["text"], 200), "atMs": o["atMs"].as_i64(), "to": names(&o["to"]), "done": names(&o["done"]) })).collect::<Vec<_>>());
+    }
     if v["discord"].is_object() {
         out["discord"] = json!({ "tell": v["discord"]["tell"] == true, "chat": v["discord"]["chat"].as_str().map(|c| crate::radio::tidy(c, 10)) });
     }
@@ -303,6 +335,22 @@ pub(super) async fn take(app: &St, from: &str, act: &str, v: &Value, loud: bool)
             }
             hails::spread(app, loud);
         }
+        return Ok(());
+    }
+    if act == "order" || act == "did" {
+        let all = roster(app).await;
+        let who = all.iter().find(|p| p.key == from).map(|p| p.name.clone()).unwrap_or_default();
+        {
+            let mut b = app.radio.hails.board.lock().unwrap();
+            if act == "did" {
+                b.room.did(from, &who, v["n"].as_u64().unwrap_or(0));
+            } else {
+                let to = text("to");
+                let to = if to.is_empty() { vec![] } else { vec![all.iter().find(|p| p.id == to && p.app).map(|p| (p.key.clone(), p.name.clone())).ok_or("They aren't here any more.")?] };
+                b.room.order(crate::command::Order { by: (from.into(), who), emote: text("emote"), spoken: v["spoken"] == true, ..Default::default() }, to, &text("text"), wall_ms())?;
+            }
+        }
+        spread(app);
         return Ok(());
     }
     if act == "line" {
@@ -392,18 +440,49 @@ pub(super) fn knows(app: &App, what: &str) -> bool {
     app.radio.hails.cmd.now.lock().unwrap()[what] == true
 }
 
+/// The player gives the squad's orders on foot. None: no session, or its host's VerseLink doesn't know that.
+pub(in crate::server) fn leads(app: &App) -> Option<bool> {
+    let v = app.radio.hails.cmd.now.lock().unwrap();
+    v["commander"].is_string().then(|| v["leads"] == true)
+}
+
+/// An order by its commander, or the player's word that they did one.
+pub(in crate::server) async fn send(app: &St, v: Value) -> Result<(), String> {
+    if matches!(&*app.squad.lock().await, Squad::None) {
+        return Err("Host or join a squad session first.".into());
+    }
+    hails::act(app, v).await
+}
+
 /// The player agreed, in this session.
 pub(in crate::server) fn sharing(app: &App) -> bool {
     app.radio.hails.cmd.yes.lock().unwrap().is_some()
 }
 
+/// Ends the sharing with the squad, if it is on. Off on this PC at once, whether or not the host can be reached.
+pub(super) async fn stop_sharing(app: &St) -> Result<(), String> {
+    if app.radio.hails.cmd.yes.lock().unwrap().take().is_none() {
+        return Ok(());
+    }
+    hails::act(app, json!({ "do": "unshare" })).await
+}
+
 /// The player typed /showlocation: for those who come, for the squad, or both.
 pub(in crate::server) async fn typed(app: &St, pos: Pos, at_ms: i64) {
-    if hails::wants_spot(app) {
-        hails::spot(app, pos, at_ms).await;
+    if position::off(app) {
+        return;
     }
     if !sharing(app) {
+        if hails::wants_spot(app) {
+            position::ask(app, pos, at_ms);
+        }
         return;
+    }
+    // The player agreed already that the whole squad gets what they type: those who come too.
+    if hails::wants_spot(app) {
+        if let Err(e) = hails::spot(app, pos, at_ms).await {
+            app.hub.squad(&e);
+        }
     }
     match hails::act(app, json!({ "do": "place", "pos": pos, "age": (wall_ms() - at_ms).max(0) })).await {
         Ok(()) => {
@@ -438,6 +517,7 @@ pub(super) async fn view(app: &St) -> Value {
     });
     v["aloud"] = json!(role == "host" && hails::aloud(app).await);
     v["sharing"] = c.yes.lock().unwrap().as_ref().map_or(Value::Null, |y| json!({ "system": y.0, "on": y.1 }));
+    v["positionsOff"] = json!(position::off(app));
     v["systems"] = json!(crate::command::SYSTEMS);
     let nav = app.nav.lock().unwrap();
     v["talkKey"] = json!(app.radio.settings().talk_key);
@@ -546,6 +626,7 @@ async fn order(app: &St, action: &str, b: Order) -> Result<Option<String>, Strin
             if !b.yes {
                 return Err("Tick the box first.".into());
             }
+            position::allowed(app)?;
             let was = c.yes.lock().unwrap().clone();
             let on = crate::radio::tidy(&b.on, 40);
             *c.yes.lock().unwrap() = Some((b.system.clone(), on.clone()));
@@ -567,7 +648,10 @@ async fn order(app: &St, action: &str, b: Order) -> Result<Option<String>, Strin
         // Two pilots talk to each other alone, once both accept.
         "connect" => hails::act(app, json!({ "do": "connect", "a": b.id, "b": b.to })).await?,
         "line" => hails::act(app, json!({ "do": "line", "n": b.call, "yes": b.yes })).await?,
-        "say" => hails::act(app, json!({ "do": "say", "id": b.call, "to": b.to, "text": b.text })).await?,
+        "say" => {
+            scenes::own(app, &b.text);
+            hails::act(app, json!({ "do": "say", "id": b.call, "to": b.to, "text": b.text })).await?
+        }
         "where" => hails::act(app, json!({ "do": "where", "id": b.call, "system": b.system })).await?,
         "again" | "close" => hails::act(app, json!({ "do": action, "id": b.call })).await?,
         "control" => {
@@ -577,6 +661,16 @@ async fn order(app: &St, action: &str, b: Order) -> Result<Option<String>, Strin
                 return Err("They aren't here any more.".into());
             }
             app.radio.hails.board.lock().unwrap().room.control = b.yes.then_some(b.id);
+            spread(app);
+        }
+        // One at a time. Without anybody it is the host.
+        "commander" => {
+            let Squad::Host(h) = &*app.squad.lock().await else { return Err("Only the host can pick the commander.".into()) };
+            let there = h.state().members.iter().any(|m| m.id == b.id && !m.is_host);
+            if b.yes && !there {
+                return Err("They aren't here any more.".into());
+            }
+            app.radio.hails.board.lock().unwrap().room.commander = b.yes.then_some(b.id);
             spread(app);
         }
         _ => return Err("Bad request".into()),

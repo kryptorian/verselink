@@ -6,10 +6,12 @@ import { setupKills } from "./kills.js";
 import { showTalk } from "./talk.js";
 import { showCalls } from "./calls.js";
 import { showLanding } from "./landing.js";
+import { showScenes } from "./scenes.js";
+import "./orders.js";
 
-const TABS = ["talk", "calls", "kills", "landing", "me", "setup"], shown = { talk: showTalk, calls: showCalls, landing: showLanding };
+const TABS = ["talk", "calls", "kills", "landing", "me", "scenes", "setup"], shown = { talk: showTalk, calls: showCalls, landing: showLanding, scenes: showScenes };
 /** Old addresses, and the parts inside of these. */
-const PARTS = { hails: "setup", inapp: "setup", station: "setup", bot: "setup", mic: "setup", picture: "me", effects: "me", engine: "me", roleplay: "me" };
+const PARTS = { hails: "setup", inapp: "setup", station: "setup", bot: "setup", mic: "setup", picture: "me", effects: "me", engine: "me", roleplay: "me", orders: "scenes" };
 function go() {
   const h = location.hash.slice(1), tab = TABS.includes(h) ? h : PARTS[h] ?? "talk";
   for (const t of TABS) $(`tab-${t}`).hidden = t !== tab;

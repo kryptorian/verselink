@@ -5,6 +5,7 @@ const ICONS = {
   support: '<path d="M12 3l9 5v5c0 4-4 7-9 8-5-1-9-4-9-8V8z"/><path d="M12 8v7M8.500 11.500h7"/>',
   order: '<path d="M5 21V4h11l-2 4 2 4H5"/>',
   chat: '<path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 10.500h8"/>',
+  scene: '<circle cx="12" cy="5" r="2.500"/><path d="M12 8v7M12 15l-3.500 6M12 15l3.500 6M5 6l7 4 7-5"/>',
   tip: '<path d="M4 5c5 2 11 2 16 0v7c0 5-4 8-8 9-4-1-8-4-8-9z"/><path d="M8 10h2.500M13.500 10H16M9 15c2 1.500 4 1.500 6 0"/>',
 };
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -35,18 +36,29 @@ function send(v) {
   return p;
 }
 
+/** A scene: what the character says, the emote, and how to say yes. */
+function scene(v) {
+  const out = [], does = make("p", "rk-send"), t = make("span", null, v.emote ? `Emote: ${v.emote}` : "No emote");
+  if (v.line) out.push(marked(v.line, v.marks));
+  t.prepend(make("em", null, v.key ? `Press ${v.key} or say “do it”` : "Say “do it”"));
+  does.append(icon("scene"), t);
+  out.push(does);
+  return out;
+}
+
 /** `others`: also name the cards the player can ask for instead. */
 export function roleCard(v, { others = true } = {}) {
   const box = make("div", `rk rk-${v.call}`);
   if (others) for (const o of v.others ?? []) {
     const p = make("div", `rk-peek rk-${o.call}`);
-    p.append(icon(o.call), make("span", null, o.name), make("em", null, `“${o.say}”`));
+    p.append(icon(o.call), make("span", null, o.name), make("em", null, o.say ? `“${o.say}”` : ""));
     box.append(p);
   }
   const card = make("div", "rk-card"), inner = make("div", "rk-in"), top = make("div", "rk-top"), tip = make("p", "rk-tip");
   top.append(icon(v.call), make("span", null, v.name), make("em", null, v.who));
   tip.append(icon("tip"), make("span", null, v.tip));
-  inner.append(top, make("p", "rk-why", v.why), ...(v.say ? [make("p", "rk-you", "For you to say yourself")] : []), marked(v.line, v.marks), ...(v.say ? [send(v)] : []), tip);
+  if (v.call === "scene") inner.append(top, make("p", "rk-why", v.why), ...scene(v));
+  else inner.append(top, make("p", "rk-why", v.why), ...(v.say ? [make("p", "rk-you", "For you to say yourself")] : []), marked(v.line, v.marks), ...(v.say ? [send(v)] : []), tip);
   const time = make("div", "rk-time");
   time.append(make("i"));
   inner.append(time);

@@ -37,7 +37,7 @@
       </ul>
     </section>
 
-    <section class="card">
+    <section class="card" id="data">
       <span class="eyebrow">Your data</span>
       <h3>What stays on this PC</h3>
       <ul>
@@ -51,10 +51,16 @@
         <li><b>Settings</b> (Discord webhook, copilot settings): <code>config.json</code> in the same folder. Delete it to reset.</li>
         <li><b>Recordings</b>: only if you start the command-line version with <code>--record</code>, to the file you name.</li>
       </ul>
-      <h3>What can leave this PC, and only when you choose</h3>
+      <h3>What can leave this PC, and when</h3>
       <ul>
-        <li><b>Squad session</b>: the handle and status you type or pick, to the squad host and its members.</li>
-        <li><b>Discord</b>: the status you type, to your org's webhook, when you press Share.</li>
+        <li><b>Your position</b>: only what you type with /showlocation, never what the game tells VerseLink. It goes to those who come to help when you say yes to the question, to your squad if you agreed to that on the Command page, to whoever you give a shared spot or a list (with its picture, if you add it), and to Discord if you post a place. One switch stops all of it: Dashboard, Settings, Privacy, <b>Share positions</b>.</li>
+        <li><b>Squad session</b>: your handle and callsign, the status you type or pick, your calls for support and answers, and words you type. They go to the squad host and its members. The host's PC passes everything on.</li>
+        <li><b>Your voice</b>: what you say with the talk key, in an open direct call, and your calls in the chosen voice. They go to your squad in VerseLink, to Discord, or to nobody, as you set it on the Squad page. To answer you, the host's station turns your voice into text on the host's PC. Nothing is recorded or saved.</li>
+        <li><b>Your picture</b>: the one you choose yourself and the line under it, to your squad, unless you switch that off. Squadmates' PCs keep it for the next time.</li>
+        <li><b>Squad relay</b>: if your host uses one, all of this goes through the host's own Cloudflare account, encrypted between the players' apps. Without a relay it goes straight to the host's PC.</li>
+        <li><b>Discord</b>: the status you type when you press Share, places with their picture when you post them, and sound and words your own bot says in a voice channel, or that you send through your own Discord microphone.</li>
+        <li><b>Trade prices</b>: questions about goods and places you pick go to UEX (uexcorp.space). Nothing from the game is sent.</li>
+        <li><b>Updates</b>: once you set a link below, VerseLink asks that address for a newer version at start and every 6 hours.</li>
         <li><b>Local AI</b>: with the built-in AI, your questions and state never leave this PC. With Ollama, a short text summary of your own current state or session goes to the AI address you set. That address must be this PC or a PC on your own home network; internet addresses are refused.</li>
         <li><b>Downloads you start</b>: the voice, the speech recogniser and llama.cpp come from GitHub, the AI models from Docker Hub. These are plain downloads; nothing about you or the game is sent.</li>
         <li><b>OBS overlays</b>: shown in OBS on this PC. What you broadcast is your choice; overlays show only your own data.</li>

@@ -87,12 +87,14 @@ body.trip-hidden #root { opacity: 0; }
 .trip-dest { font: 700 26px var(--sans); letter-spacing: .03em; margin-bottom: 8px; }
 .trip-ov.arrived .trip-dest { color: var(--good); }
 .trip-rail { position: relative; height: 6px; background: rgba(255, 255, 255, .12); margin: 6px 10px 12px 0; }
-.trip-rail i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--warn), var(--accent), #fff); transition: width .5s linear; }
-/* A drawn triangle, not a text character: fonts place characters at different heights. --at is 0 to 1 along the line. */
-.trip-ship { position: absolute; top: 50%; left: calc(var(--at, 0) * 100%); transform: translate(calc(var(--at, 0) * -100%), -50%); color: #fff; filter: drop-shadow(0 0 5px var(--accent)); transition: left .5s linear, transform .5s linear; }
+/* The bar ends just inside the back of the arrow, all the way: both follow --at (0 to 1), so the arrow always leads. */
+.trip-rail i { display: block; height: 100%; width: calc(var(--at, 0) * (100% - 15px) + 2px); background: linear-gradient(90deg, var(--warn), var(--accent), #fff); transition: width .5s linear; }
+/* A drawn triangle, not a text character: fonts place characters at different heights. */
+.trip-ship { position: absolute; top: 50%; left: calc(var(--at, 0) * (100% - 15px)); transform: translateY(-50%); color: #fff; filter: drop-shadow(0 0 5px var(--accent)); transition: left .5s linear; }
 .trip-ship::before { content: ""; display: block; width: 15px; height: 18px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.trip-rail.sweep i { width: 0; }
 .trip-rail.sweep .trip-ship { animation: trip-sweep 2.4s ease-in-out infinite; }
-@keyframes trip-sweep { 0%, 100% { left: 5%; } 50% { left: 95%; } }
+@keyframes trip-sweep { 0%, 100% { left: 5%; } 50% { left: calc(95% - 15px); } }
 body.layout-line .trip-ov { min-width: 0; }
 body.layout-line .trip-dest { margin: 0; font-size: 20px; }
 body.layout-line .trip-rail { width: 220px; margin: 0; flex: none; }

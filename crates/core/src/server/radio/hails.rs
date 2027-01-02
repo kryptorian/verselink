@@ -73,7 +73,7 @@ pub(super) async fn can(app: &App) -> bool {
 /// For the page and the overlay.
 pub(super) fn view(app: &App) -> Value {
     let s = app.radio.settings();
-    json!({ "hails": *app.radio.hails.now.lock().unwrap(), "keys": s.hails, "station": s.station.name, "test": testing(app) })
+    json!({ "hails": *app.radio.hails.now.lock().unwrap(), "keys": s.hails, "station": s.station.name, "test": testing(app), "askSpot": position::view(app) })
 }
 
 /// The same name, however it is written: "Viper_99" and "viper 99".
@@ -180,7 +180,7 @@ async fn handle(app: &St, from: &str, handle: &str, v: Value) -> Result<Value, S
         app.radio.hails.names.lock().unwrap().insert(from.into(), [name.clone(), crate::radio::tidy(v["discord"].as_str().unwrap_or(""), 40)]);
     }
     let act = v["do"].as_str().unwrap_or("");
-    if matches!(act, "share" | "unshare" | "place" | "say" | "again" | "close" | "where" | "connect" | "line") {
+    if matches!(act, "share" | "unshare" | "place" | "say" | "again" | "close" | "where" | "connect" | "line" | "order" | "did") {
         command::take(app, from, act, &v, loud).await?;
         return listed(app, from, loud).await;
     }
@@ -199,6 +199,10 @@ async fn handle(app: &St, from: &str, handle: &str, v: Value) -> Result<Value, S
             "spot" => {
                 let p: Pos = serde_json::from_value(v["pos"].clone()).map_err(|_| "Bad request")?;
                 b.spot(from, p, Duration::from_millis(v["age"].as_u64().unwrap_or(0)))?;
+                None
+            }
+            "unspot" => {
+                b.unspot(from);
                 None
             }
             "over" => Some(b.over(from, wall_ms())?),
@@ -238,6 +242,9 @@ pub(in crate::server) fn from_squad(app: &St) -> crate::squad::OnHail {
 /// This player asks, answers or ends a call: on their own list, or on the host's.
 pub(super) async fn act(app: &St, mut v: Value) -> Result<(), String> {
     let s = app.radio.settings();
+    if matches!(v["do"].as_str(), Some("spot" | "place" | "share")) {
+        position::allowed(app)?;
+    }
     (v["name"], v["discord"]) = (json!(s.callsign), json!(s.discord_name));
     if v["do"] == "ask" {
         v["test"] = json!(testing(app));
@@ -373,6 +380,7 @@ fn lines(old: &[Value], new: &[Value]) -> Vec<String> {
 
 fn fresh(app: &St, v: Value, aloud: bool) {
     let new = cleaned(v);
+    let still;
     let mine_new = {
         let mut now = app.radio.hails.now.lock().unwrap();
         // The age of a position goes up by itself: that is no change.
@@ -396,13 +404,15 @@ fn fresh(app: &St, v: Value, aloud: bool) {
             }
         }
         let open = |l: &[Value]| l.iter().any(|h| h["mine"] == true && h["done"].is_null());
+        still = open(&new);
         let mine_new = open(&new) && !open(&now);
         *now = new.clone();
         mine_new
     };
+    position::follow(app, still);
     // Only the player hears these.
-    if mine_new && app.radio.settings().hails.spot {
-        app.hub.squad("Type show location in the game chat, so that those who come can find you.");
+    if mine_new && wants_spot(app) {
+        app.hub.squad("Type show location in the game chat if those who come should find you. I ask before it is sent.");
     }
     hail_place::follow(app, &new);
     app.hub.send("hail", &view(app));
@@ -413,20 +423,23 @@ fn fresh(app: &St, v: Value, aloud: bool) {
 
 /// The player's own call is open, and they want those who come to find them: /showlocation is wanted.
 pub(in crate::server) fn wants_spot(app: &App) -> bool {
-    app.radio.hails.now.lock().unwrap().iter().any(|h| h["mine"] == true && h["done"].is_null()) && app.radio.settings().hails.spot
+    app.radio.hails.now.lock().unwrap().iter().any(|h| h["mine"] == true && h["done"].is_null()) && app.radio.settings().hails.spot && !position::off(app)
 }
 
-/// The player typed /showlocation while their call is open.
-pub(in crate::server) async fn spot(app: &St, pos: Pos, at_ms: i64) {
-    match act(app, json!({ "do": "spot", "pos": pos, "age": (wall_ms() - at_ms).max(0) })).await {
-        Ok(()) => app.hub.squad("Your position goes to those who come."),
-        Err(e) => app.hub.squad(&e),
-    }
+/// Sends a position that the player said yes to (position.rs) to those who come.
+pub(super) async fn spot(app: &St, pos: Pos, at_ms: i64) -> Result<(), String> {
+    act(app, json!({ "do": "spot", "pos": pos, "age": (wall_ms() - at_ms).max(0) })).await
+}
+
+/// Those who come no longer get the position that the player sent.
+pub(super) async fn take_back(app: &St) -> Result<(), String> {
+    let sent = app.radio.hails.now.lock().unwrap().iter().any(|h| h["mine"] == true && h["done"].is_null() && h["spot"] == true);
+    if sent { act(app, json!({ "do": "unspot" })).await } else { Ok(()) }
 }
 
 // ---------------------------------------------------------------- calls and voices
 
-fn incoming(app: &App) -> bool {
+pub(super) fn incoming(app: &App) -> bool {
     app.radio.hails.now.lock().unwrap().iter().any(|h| (h["mine"] != true || h["test"] == true) && h["done"].is_null())
 }
 
@@ -561,6 +574,11 @@ pub(super) async fn understood(app: &St, said: &str, after: Duration) {
     let can = can(app).await;
     // Nobody else hears it: whatever the player says is for the station.
     let alone = asked::alone(app).await;
+    // Whether their position may go to those who come.
+    let to = asked::message(&names, said);
+    if position::said(app, to.as_deref().unwrap_or(said), to.is_some() || alone).await {
+        return asked::was(app, said, "yes");
+    }
     if let Some(mut v) = meaning(&names, said, incoming(app), own_open(app)).filter(|_| can) {
         if v["do"] == "ask" {
             v["on"] = json!(hail_place::named(app, said));
@@ -670,6 +688,7 @@ pub(in crate::server) fn begin(app: &St) {
             tick.tick().await;
             let Some(app) = weak.upgrade() else { break };
             asked::tell(&app).await;
+            position::tick(&app);
             company(&app).await;
             if !matches!(&*app.squad.lock().await, Squad::None) {
                 command::tick(&app).await;

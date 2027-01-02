@@ -483,7 +483,7 @@ impl MockSource {
         if !mock::ACTIONS.iter().any(|(a, _)| *a == action) {
             return ActionResult::new("unknown_action", "");
         }
-        if st.last_frame.as_ref().and_then(|f| f.get("vehicle")).is_none() {
+        if !action.starts_with("emote_") && st.last_frame.as_ref().and_then(|f| f.get("vehicle")).is_none() {
             return ActionResult::new("filtered", "Not in a vehicle");
         }
         if st.last_press.get(action).is_some_and(|t| t.elapsed() < Duration::from_millis(200)) {

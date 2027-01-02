@@ -8,6 +8,30 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.281
+  Squad commander: whoever hosts the squad leads it on foot, or hands it to somebody else (Squad page, Scenes, Squad orders).
+  The commander presses an order or its key, or says "squad, attention": attention, at ease, salute, hold, follow me and
+  more, to everybody or to one pilot. Their character says it. Everybody else gets a card, and their character only does
+  the emote when they say yes. The commander sees who did it. Write your own orders, each with its words, emote and key.
+  Host and squadmates both need this version. Turn on the Roleplay cards overlay to see the cards over the game.
+
+New in 0.4.279
+  Scenes: roleplay on foot with words and emotes together. Squad page, Scenes, tick "Scenes on".
+  One key, one click or your own words ("hold", "I agree", "attention") and your character says a line and does the emote.
+  When your Commander or somebody in the squad says "attention" or "hold position", a card comes up. Nothing happens until
+  you say yes: your "Send the roleplay card" key, "do it", or a click. VerseLink never does an emote by itself.
+  Build your own: what starts it, what your character says, and which of the game's emotes goes with it. Each character has
+  its own set. With the local AI (best with Gemma) you describe a character, and it writes their lines and picks an emote,
+  or says what you type the way they would.
+  For the cards over the game, turn on the Roleplay cards overlay.
+
+New in 0.4.277
+  VerseLink asks before it sends your position. While your call for support is open and you type /showlocation, you get
+  the question on the overlay, on Talk and on the Dashboard. Your key for "On my way" means yes, "Can't come" means no,
+  or say "send my position". Without an answer nothing is sent. If you share with the whole squad already, it doesn't ask.
+  One switch for all positions: Dashboard, Settings, Privacy, Share positions. Off means nobody gets yours.
+  The About page lists everything that can leave your PC.
+
 New in 0.4.276
   Roleplay cards: what your character sends changes every time now, with four times as many lines.
   The card shows both lines clearly: the one for you to say yourself, with your ship's numbers, and the one that goes out

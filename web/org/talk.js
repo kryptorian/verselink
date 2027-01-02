@@ -85,7 +85,7 @@ function table(m) {
   if ($("tk-key").dataset.is !== String(key)) { $("tk-key").dataset.is = String(key); $("tk-key").replaceChildren(...key.map(([k, color, t]) => { const e = make("span", { className: `k-${k}`, textContent: t }); e.style.setProperty("--c", color); return e; })); }
   voices(el, {
     v: { pilots: m.pilots, station: m.station }, c: inCall.length ? null : c, state, hole: [x, y, w, h], box: [W, H], rem, small, initials, routes,
-    face: (p) => face(p, me), big: m.pilots.length > 10 ? 1.2 : 1.7, name: (p) => `${p.name}${p.id === me ? " (you)" : ""}`,
+    face: (p) => face(p, me), big: m.pilots.length > 10 ? 1.2 : 1.7, name: (p) => `${m.inSquad && m.pilots.length > 1 && p.id === room.commander ? "★ " : ""}${p.name}${p.id === me ? " (you)" : ""}`,
     label: (p) => p.id === me ? "You. Press to change your picture" : canRemove(m, p) ? `${p.name}. Press to remove them from the squad` : "",
   });
 }
@@ -107,13 +107,14 @@ $("tk-scene").addEventListener("click", async (e) => {
 // ---------------------------------------------------------------- what is going on, and what the player can do
 function words(m) {
   const { c, line, me, my } = m, talk = v.settings.talkKey;
+  if (v.hails.askSpot && (!line || line.yes)) return ["ask", "Send your position to those who come?", "Nobody has it yet. Only those who press “On my way” get it. Without an answer it is forgotten."];
   if (line?.on) return ["dir", `You talk directly with ${line.with}`, `${!v.desktop ? "To talk yourself, use the VerseLink program." : v.callMic === "open" ? "Your microphone is open, just talk." : `Your microphone is muted${talk ? `, hold ${pretty(talk)} to talk` : ""}.`} Quick calls and typed words go into this call too. ` + (room.overheard ? "The others only hear distant chatter with a word here and there." : "Only the two of you hear this. The others keep the main channel.")];
   if (line && !line.yes) return ["dir", line.asks ? `${line.with} wants to talk with you directly` : `${m.station} connects you with ${line.with}`, `The call starts when both accept.${v.settings.app.open_mic ? " Then your microphone is open for the two of you, and you can mute it." : ""}`];
   if (line) return ["dir", `Waiting for ${line.with} to accept`, "The question goes away by itself after 45 seconds."];
   if (c) {
     const by = (k) => c.answers.filter((a) => a.what === k).sort((a, b) => (b.who === me) - (a.who === me)).map((a) => a.who === me ? "you" : a.name), come = by("coming"), who = c.who === me ? "you" : c.name;
     const parts = [come.length && `${list(come)} ${come.length > 1 || come[0] === "you" ? "come" : "comes"}`, by("hold").length && `${list(by("hold"))} ${by("hold").length > 1 || by("hold")[0] === "you" ? "ask" : "asks"} to hold on`, by("no").length && `${list(by("no"))} can't come`].filter(Boolean);
-    const spot = c.who === me ? (c.spot ? "Your position goes to those who come." : v.settings.hails.spot ? "Type /showlocation in the game chat, so that they can find you." : "") : my === "coming" ? (c.where ? "Their position is your waypoint." : "They haven't sent a position yet.") : c.spot ? "You get their position when you come." : "";
+    const spot = c.who === me ? (c.spot ? "Your position goes to those who come." : v.positionsOff ? "Sharing positions is switched off in the Dashboard's settings." : v.settings.hails.spot ? "Type /showlocation in the game chat if they should find you. It asks before it sends." : "") : my === "coming" ? (c.where ? "Their position is your waypoint." : "They haven't sent a position yet.") : c.spot ? "You get their position when you come." : "";
     const sub = [c.words && `“${c.words}”.`, parts.length ? up(`${parts.join(", ")}.`) : c.who === me ? "Nobody has answered yet." : "", spot].filter(Boolean).join(" ");
     if (come.length) return ["ok", c.who === me ? `${come.length} ${come.length > 1 ? "are" : "is"} on the way to you` : come.length === 1 && come[0] === "you" ? `You are on the way to ${c.name}` : `${come.length} are on the way to ${c.name}`.replace(/^1 are/, "1 is"), sub];
     return ["ask", c.who === me ? "Your squad has heard you" : `${c.name}${c.on ? ` near ${c.on}` : ""} needs support`, sub || `Say whether you come, so that ${who} knows.`];
@@ -127,6 +128,11 @@ const button = (text, key, f, cls = "") => { const b = make("button", { type: "b
 function actions(m) {
   const { c, line, me, my } = m, k = v.settings.hails, out = [];
   const over = (t) => button(t, "", (b) => hail({ do: "over" }, b), "yes");
+  const ask = v.hails.askSpot;
+  if (ask && (!line || line.yes)) {
+    const keys = ask.keys && !line;
+    out.push(button("Send my position", keys ? k.coming : "", (b) => hail({ do: "position", on: true }, b), "yes"), button("Don't send", keys ? k.no : "", (b) => hail({ do: "position", on: false }, b), "no"));
+  }
   if (line) {
     if (!line.yes) out.push(button("Accept", k.coming, () => act("line", { call: line.n, yes: true }), "yes"), button("Not now", k.no, () => act("line", { call: line.n, yes: false }), "no"));
     else out.push(button(line.on ? "End the direct call" : "Cancel", k.direct, () => act("line", { call: line.n, yes: false })));
@@ -199,7 +205,7 @@ function feed(m) {
   const said = v.seen.map((e) => ({ at: e.atMs, text: e.how === "far" ? `Talks with ${e.text}. You catch a word here and there.` : e.text || "In their own voice", how: e.via ? "" : HOW[e.how] ?? "", via: !!e.via, who: e.via ? `${e.who || m.station}, for ${e.via}` : e.who || m.station, st: ["answer", "relay", "notice", "discord"].includes(e.how), far: e.how === "far" }));
   const mine = low(v.settings.callsign), have = new Set(said.map((e) => low(e.text)));
   // What Command let the player know in writing, if it wasn't spoken.
-  for (const n of m.inSquad ? room.notes ?? [] : []) if (!have.has(low(n.text))) said.push({ at: n.atMs, who: `${m.station}, to ${n.all ? "all" : "you"}`, text: n.text, how: "", st: true });
+  for (const n of m.inSquad ? room.notes ?? [] : []) if (!have.has(low(n.text))) said.push({ at: n.atMs, who: `${n.order?.by || m.station}, to ${n.all ? "all" : "you"}`, text: n.text, how: "", st: true });
   const l = said.sort((a, b) => b.at - a.at).slice(0, 30), key = JSON.stringify(l);
   if (key === fed) return;
   fed = key;
@@ -220,7 +226,7 @@ export function draw() {
   $("tk-calls").hidden = !several;
   if (several) $("tk-calls").replaceChildren(...m.open.map((c) => { const b = make("button", { type: "button", className: c === m.c ? "on" : "", ariaPressed: String(c === m.c), textContent: c.who === m.me ? "Your call" : `${c.name} needs support` }); b.onclick = () => { picked = c.id; draw(); }; return b; }));
   // Only anew when something changed, so that a click never hits a button that is being replaced.
-  const now = JSON.stringify([m.c && [m.c.id, m.c.who, m.c.answers, m.c.test, m.c.voice], m.line, m.pairs, m.commands, m.me, v.callMic, v.settings.hails, m.pilots.map((p) => p.name)]);
+  const now = JSON.stringify([m.c && [m.c.id, m.c.who, m.c.answers, m.c.test, m.c.voice], m.line, m.pairs, m.commands, m.me, v.callMic, v.settings.hails, v.hails.askSpot, m.pilots.map((p) => p.name)]);
   if (now !== shown) { shown = now; $("tk-acts").replaceChildren(...actions(m)); }
   $("tk-ask").hidden = !!m.line && !m.line.on;
   const b = $("tk-sup"), sup = v.settings.calls.find((c) => c.kind === "support" && c.key)?.key ?? "";

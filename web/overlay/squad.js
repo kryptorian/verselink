@@ -63,12 +63,16 @@ export async function mountSquad({ el, root, stream, keys: when, preview, still,
     else if (h.mine) {
       for (const a of h.answers) { p(`hl-who ${a.what}`, `${a.name} ${SAY[a.what]}`); if (on(a.name)) c.lastChild.append(" ", discord()); }
       if (!h.answers.length) p("hl-note", "Waiting for an answer…");
-      p("hl-note", h.spot ? "Position sent to those who come" : keys.spot ? "Type /showlocation in chat to show them where you are" : "");
+      if (now.askSpot) p("hl-name", "Send your position?");
+      else p("hl-note", h.spot ? "Position sent to those who come" : keys.spot ? "Type /showlocation in chat to show them where you are" : "");
     } else if (h.my === "coming") p("hl-note", h.where ? (far ? `${far} away. It's your waypoint.` : "Their position is your waypoint.") : "No position from them yet");
     else if (h.my === "hold") p("hl-note", "You asked them to hold on");
     const other = partner(h), direct = other ? [[keys.direct, `Talk to ${other}`, "dir"]] : [];
     if (!h.mine && !h.done && h.my !== "coming") {
       if (!row(c, [...[["coming", "On my way"], ["hold", "Hold on"], ["no", "Can't come"]].filter(([k]) => k !== h.my).map(([k, t]) => [keys[k], t, k]), ...direct])) p("hl-note", `Say “${station}, on my way” or “${station}, hold on”`);
+    } else if (h.mine && !h.done && now.askSpot) {
+      const a = now.askSpot.keys;
+      if (!(a && row(c, [[keys.coming, "Send it", "coming"], [keys.no, "Don't send", "no"]]))) p("hl-note", "Say “send my position” or “don't send”");
     } else row(c, direct);
     return c;
   };
@@ -93,6 +97,7 @@ export async function mountSquad({ el, root, stream, keys: when, preview, still,
     if (l.on) { wave = new VoiceWave(mid, { width: 200, height: 64, color: "#ffcf7d", gap }); wave.start(); setTimeout(() => wave?.say || wave?.stop(), 400); }
     if (l.on && set?.callMic) line(one, "hl-note", set.callMic === "open" ? "Your microphone is open" : "Your microphone is muted");
     line(one, "hl-note", l.on ? (room.overheard ? "The others hear scraps of it, far away." : "Only the two of you hear this.") : l.yes ? "" : set?.settings.app.open_mic ? "It starts when both accept, and then your microphone is open." : "It starts when both accept.");
+    if (now.askSpot) line(one, "hl-note", "Send your position to those who come? Answer on Talk.");
     row(one, l.on ? [...(set?.callMic === "open" ? [] : [[set?.settings.talkKey, "Hold to talk"]]), [keys.direct, "End the call", "no"]] : l.yes ? [[keys.direct, "Cancel", "no"]] : [[keys.coming || keys.direct, "Accept", "coming"], [keys.no, "Not now", "no"]]);
   };
   const calls = () => {
@@ -105,7 +110,7 @@ export async function mountSquad({ el, root, stream, keys: when, preview, still,
     // Whoever can't come isn't asked any more.
     const l = (now.hails ?? []).flatMap((h) => h.test ? [h, { ...h, mine: false }] : [h]).filter((h) => h.mine || h.my !== "no").slice(-3).reverse(), direct = !!room?.line;
     const list = direct ? [] : l, keys = !direct && !list.length && when !== "0" && (when === "1" || talk);
-    const key = JSON.stringify([list.map((h) => ({ ...h, where: h.where?.n })), now.keys, nav?.guidance?.target, Math.round((nav?.guidance?.distance_m ?? 0) / 10), direct && [room.line, room.overheard], keys && set?.settings.calls, list.length && [room?.calls, room?.pairs, room?.pilots?.map((p) => [p.name, p.app, p.voice])]]);
+    const key = JSON.stringify([list.map((h) => ({ ...h, where: h.where?.n })), now.keys, now.askSpot, nav?.guidance?.target, Math.round((nav?.guidance?.distance_m ?? 0) / 10), direct && [room.line, room.overheard], keys && set?.settings.calls, list.length && [room?.calls, room?.pairs, room?.pilots?.map((p) => [p.name, p.app, p.voice])]]);
     if (key === was) return;
     was = key;
     if (direct) call(); else { wave?.stop(); wave = null; }

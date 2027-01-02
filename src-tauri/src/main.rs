@@ -790,6 +790,14 @@ fn watch_push_to_talk(app: &AppHandle, running: Arc<Running>, voice: Arc<Voice>)
                 let r = r.clone();
                 tauri::async_runtime::spawn(async move { r.radio_card().await });
             }
+            Some(scdash_core::RadioKey::Scene(id)) => {
+                let r = r.clone();
+                tauri::async_runtime::spawn(async move { r.radio_scene(id).await });
+            }
+            Some(scdash_core::RadioKey::Order(id)) => {
+                let r = r.clone();
+                tauri::async_runtime::spawn(async move { r.radio_order(id).await });
+            }
             Some(scdash_core::RadioKey::Landing) => {
                 let r = r.clone();
                 tauri::async_runtime::spawn(async move { r.radio_landing().await });

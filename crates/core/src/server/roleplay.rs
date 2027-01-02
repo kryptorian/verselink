@@ -32,13 +32,20 @@ pub(super) fn watch(app: &Arc<App>) {
             };
             let Some(app) = weak.upgrade() else { break };
             let c = settings(&app);
-            if !c.on {
+            let scenes = scenes::wants_moments(&app);
+            if !c.on && !scenes {
                 continue;
             }
             let Ok(f) = serde_json::from_str::<Value>(&ev.data) else { continue };
             let card = {
                 let (mut desk, now) = (app.roleplay.lock().unwrap(), app.hub.clock());
-                desk.watch.step(&f, now).and_then(|m| desk.happened(m, &c, now))
+                desk.watch.step(&f, now).and_then(|m| {
+                    // The player's own scene for it comes first.
+                    if scenes && scenes::happened(&app, m.id, &m.why()) {
+                        return None;
+                    }
+                    if c.on { desk.happened(m, &c, now) } else { None }
+                })
             };
             if let Some(card) = card {
                 // On its own, so that a moment that comes while the AI writes isn't missed.
@@ -72,6 +79,7 @@ async fn show(app: &Arc<App>, card: Card, c: &Settings, asked: bool) {
         }
         with_key(app, desk.show(card, c, app.hub.clock()))
     };
+    scenes::replaced(app);
     app.hub.send("roleplay", &view);
 }
 
@@ -105,6 +113,12 @@ async fn reword(app: &App, card: &Card, c: &Settings) -> Option<Card> {
 
 /// "Report card", "another line", "close card". Ok is silent: a spoken answer would talk over the player.
 pub(super) async fn ask(app: &Arc<App>, what: Ask) -> Result<(), String> {
+    // A scene's card (scenes.rs) is up: these words are about that one.
+    match what {
+        Ask::Close if scenes::close(app) => return Ok(()),
+        Ask::Send if scenes::open(app) => return send(app).await.map(|_| ()),
+        _ => {}
+    }
     let c = settings(app);
     if !c.on {
         return Err("Roleplay mode is off. Switch it on on the Squad page, under My character.".into());
@@ -127,6 +141,9 @@ pub(super) async fn ask(app: &Arc<App>, what: Ask) -> Result<(), String> {
 
 /// Says the card that is up to the others, in the player's chosen voice. Only ever after a press, a click or "send card".
 pub(super) async fn send(app: &Arc<App>) -> Result<String, String> {
+    if let Some(r) = scenes::confirm(app).await {
+        return r;
+    }
     if !settings(app).on {
         return Err("Roleplay mode is off. Switch it on on the Squad page, under My character.".into());
     }

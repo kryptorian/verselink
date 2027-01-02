@@ -429,7 +429,9 @@ function renderHails() {
   $("ha-chip").textContent = `${open.length} open`;
   if (document.activeElement !== $("ha-discord")) $("ha-discord").value = v.settings.discordName;
   $("ha-test").checked = v.hails.test;
-  $("ha-spot").checked = k.spot;
+  $("ha-spot").checked = k.spot && !v.positionsOff;
+  $("ha-spot").disabled = v.positionsOff;
+  $("ha-off").hidden = !v.positionsOff;
   if (!$("ha-msg").textContent && !v.canHail) say("ha-msg", "Nobody would hear you yet. Join or host a squad session, or let your bot join a voice channel.");
   else if (v.canHail && $("ha-msg").textContent.startsWith("Nobody would hear")) say("ha-msg");
 }

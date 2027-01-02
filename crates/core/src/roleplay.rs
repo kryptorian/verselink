@@ -198,7 +198,7 @@ pub struct Moment {
 
 impl Moment {
     /// What happened, for the top of the card.
-    fn why(&self) -> String {
+    pub fn why(&self) -> String {
         let v = |k: &str| self.vars.get(k).cloned().unwrap_or_default();
         let at = |t: &str, k: &str| if v(k).is_empty() { t.to_owned() } else { format!("{t} at {}", v(k)) };
         let pc = |t: &str, k: &str| if v(k).is_empty() { t.to_owned() } else { format!("{t} at {}%", v(k)) };

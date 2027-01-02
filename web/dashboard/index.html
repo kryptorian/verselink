@@ -78,6 +78,11 @@
         <div class="set-row"><span class="set-text"><b>Moving panels</b><small>Snap: drop a panel on the middle of another to swap them, or on its side, top or bottom to share its place. Drag an edge to resize: the panel next to it takes or gives the space.</small></span><span class="set-ctl"><select id="arrange-mode" aria-label="Moving panels"><option value="snap">Snap (swap or share, stay aligned)</option><option value="free">Freeform (anywhere)</option></select></span></div>
         <label class="set-row"><span class="set-text"><b>Show my contract</b><small>While you have a contract, its panel takes the place of a less important one.</small></span><span class="set-ctl"><input type="checkbox" id="contract-auto"></span></label>
       </section>
+      <section class="set-group" id="set-privacy" hidden><h2>Privacy</h2>
+        <label class="set-row"><span class="set-text"><b>Share positions</b><small>Off: VerseLink sends your position to nobody. Not to your squad, not to those who come to help, no shared spots and no places on Discord. You still see what others share.</small></span><span class="set-ctl"><input type="checkbox" id="share-positions"></span></label>
+        <p class="sub" id="share-note" role="status" hidden></p>
+        <p class="sub"><a href="/about/#data">Everything that can leave this PC</a></p>
+      </section>
       <section class="set-group"><h2>Quantum pop-up</h2>
         <div class="set-row"><span class="set-text"><b>Style</b><small>A full-window travel view while in quantum.</small></span><span class="set-ctl"><select id="qt-popup" aria-label="Quantum pop-up"><option value="warp">Warp (star streaks)</option><option value="plain">Plain trip (no stars)</option><option value="off">Off</option></select></span></div>
         <div class="set-row"><span class="set-text"><b>See-through</b><small>How much of the Dashboard shows through it.</small></span><span class="set-ctl"><input type="range" id="qt-see" min="0" max="80" step="5" aria-label="Pop-up see-through"></span></div>

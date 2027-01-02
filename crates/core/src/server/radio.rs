@@ -9,6 +9,7 @@ pub(super) mod asked;
 pub(super) mod command;
 pub(super) mod faces;
 pub(super) mod hails;
+pub(super) mod position;
 pub(super) mod inapp;
 pub(super) mod landing;
 mod listening;
@@ -88,6 +89,7 @@ pub(super) struct Radio {
     squad_voice: std::sync::Mutex<crate::squad::HostVoice>,
     /// Calls for support, and the marks of those the player is on the way to.
     hails: hails::Hails,
+    position: position::Position,
     asked: asked::Asked,
     /// What the player says goes to the station alone, until they change it or close the app.
     only: AtomicBool,
@@ -151,6 +153,7 @@ impl Radio {
             squad_looks: Default::default(),
             squad_voice: Default::default(),
             hails: Default::default(),
+            position: position::Position::load(dir),
             asked: Default::default(),
             only: Default::default(),
             in_squad: Default::default(),
@@ -275,6 +278,10 @@ pub(super) fn speaks(app: &App) -> bool {
 
 /// The squad's own use of a key, for the pages where other keys are set.
 pub(super) fn uses(app: &App, key: &str) -> Option<String> {
+    uses_radio(app, key).or_else(|| scenes::uses(app, key))
+}
+
+fn uses_radio(app: &App, key: &str) -> Option<String> {
     let s = app.radio.settings();
     let own = [("your own voice", s.talk_key.as_str()), ("in ship or on foot", &s.places.key), ("“On my way”", &s.hails.coming), ("“Hold on”", &s.hails.hold), ("“Can't come”", &s.hails.no), ("direct calls", &s.hails.direct), ("counting a kill", &s.kill_key), ("the landing request", &s.landing.key), ("sending the roleplay card", &s.card_key)];
     own.into_iter().map(|(n, k)| (n.to_owned(), k)).chain(s.calls.iter().map(|c| (format!("the squad call “{}”", c.name), c.key.as_str()))).filter(|(_, k)| !k.is_empty() && marks::clash(k, key)).map(|x| x.0).collect::<Vec<_>>().into_iter().next()
@@ -282,6 +289,15 @@ pub(super) fn uses(app: &App, key: &str) -> Option<String> {
 
 /// What else in VerseLink a key does.
 fn taken(app: &App, key: &str) -> Option<String> {
+    taken_besides(app, key).or_else(|| scenes::uses(app, key))
+}
+
+/// What a key does already, for a scene that wants it.
+pub(super) fn key_for(app: &App, key: &str) -> Option<String> {
+    uses_radio(app, key).or_else(|| taken_besides(app, key))
+}
+
+fn taken_besides(app: &App, key: &str) -> Option<String> {
     let same = |k: &str| !k.is_empty() && marks::clash(k, key);
     if same(&app.hub.settings.read().unwrap().voice_key) {
         return Some("push-to-talk".into());
@@ -309,6 +325,11 @@ fn note_via(app: &App, who: &str, text: &str, how: &str, via: Option<&str>) {
     let mut s = app.radio.seen.lock().unwrap();
     s.push_front(json!({ "who": who, "text": text, "how": how, "via": via, "atMs": wall_ms() }));
     s.truncate(SEEN);
+    drop(s);
+    // What others say may bring up a scene's card. Not the player's own words.
+    if !["me", "mic", "voice me", "voice only", "far", "call"].contains(&how) {
+        scenes::heard(app, who, text);
+    }
 }
 
 /// The voices are on this PC. Not `Voice::ready`: that waits while a line is being made.
@@ -716,6 +737,11 @@ pub(super) fn may_press(app: &App) -> Result<(), String> {
     Ok(())
 }
 
+/// The squad hears what the player's character says now.
+pub(super) async fn reaches_squad(app: &App) -> bool {
+    app.voice.installed() && app.radio.settings().out != Out::Me && !asked::alone(app).await
+}
+
 /// A roleplay card goes out like any call. `text` already says who calls whom; `line` is the part after that.
 pub(super) async fn say_card(app: &St, kind: &str, text: &str, line: &str) -> Result<String, String> {
     let s = app.radio.settings();
@@ -1078,8 +1104,12 @@ pub enum RadioKey {
     Kill,
     /// The player asks to land, or to take off.
     Landing,
-    /// The roleplay card goes out in the player's chosen voice.
+    /// The roleplay card goes out in the player's chosen voice, or the scene on a card is done.
     Card,
+    /// A scene of the player's character.
+    Scene(u32),
+    /// An order of the squad's commander.
+    Order(u32),
 }
 
 impl Running {
@@ -1111,12 +1141,23 @@ impl Running {
         if !s.card_key.is_empty() && hit(&s.card_key) {
             return Some(RadioKey::Card);
         }
+        if let Some((id, _)) = scenes::key(&self.app, &hit) {
+            return Some(RadioKey::Scene(id));
+        }
+        if let Some(id) = scenes::order_key(&self.app, &hit) {
+            return Some(RadioKey::Order(id));
+        }
         (!s.places.key.is_empty() && hit(&s.places.key)).then_some(RadioKey::Place)
     }
 
     /// The player's answer to the newest call for support.
     pub async fn radio_hail(&self, r: crate::hail::Reply) {
         match private::key(&self.app, r).await {
+            Ok(false) => {}
+            Ok(true) => return,
+            Err(e) => return self.app.hub.squad(&e),
+        }
+        match position::key(&self.app, r).await {
             Ok(false) => {}
             Ok(true) => return,
             Err(e) => return self.app.hub.squad(&e),
@@ -1218,7 +1259,7 @@ impl Running {
             let s = r.set.lock().unwrap();
             let call = s.calls.iter().find(|c| !c.key.is_empty() && hit(&c.key)).map(|c| c.name.clone());
             let own = [(&s.talk_key, "Hold to talk"), (&s.hails.coming, "On my way"), (&s.hails.hold, "Hold on"), (&s.hails.no, "Can't come"), (&s.hails.direct, "Direct call"), (&s.kill_key, "Count a kill"), (&s.landing.key, "Landing request"), (&s.card_key, "Send the roleplay card"), (&s.places.key, "In ship or on foot")];
-            call.or_else(|| own.iter().find(|(k, _)| !k.is_empty() && hit(k)).map(|o| o.1.to_owned()))
+            call.or_else(|| own.iter().find(|(k, _)| !k.is_empty() && hit(k)).map(|o| o.1.to_owned())).or_else(|| scenes::key(&self.app, &hit).map(|s| s.1))
         };
         let v = json!({ "key": name, "does": what, "atMs": wall_ms() });
         *r.saw.lock().unwrap() = v.clone();
@@ -1291,7 +1332,7 @@ async fn view(app: &St) -> Value {
         "settings": s, "only": app.radio.only.load(Ordering::SeqCst), "toAll": s.station.to_all(), "stationLines": crate::radio::STATION_LINES.iter().map(|(id, when, l)| json!({ "id": id, "when": when, "ready": l })).collect::<Vec<_>>(), "examples": examples, "answers": answers, "ears": *app.radio.ears.lock().unwrap(), "hearing": listening::hearing(app), "chat": pasted::view(app), "earsNeed": listening::missing(app), "recogniser": app.listen.active().map(|m| m.id), "mic": *app.radio.mic.lock().unwrap(), "talking": *app.radio.talking.lock().unwrap(), "kinds": kinds, "characters": characters,
         "voices": crate::voice::VOICES.iter().map(|(id, label)| json!({ "id": id, "label": label })).collect::<Vec<_>>(),
         "voiceReady": voices(app), "engine": *app.radio.engine.lock().unwrap(), "ai": roleplay::ai_ready(app), "writing": app.radio.writing.load(Ordering::SeqCst),
-        "hails": hails::view(app), "canHail": hails::can(app).await, "inApp": inapp::view(app).await, "callMic": private::mic_is(app), "mates": faces::mates(app), "place": landing::view(app), "bot": bot, "hasKey": has_key, "keeps": crate::secret::available(),
+        "positionsOff": position::off(app), "hails": hails::view(app), "canHail": hails::can(app).await, "inApp": inapp::view(app).await, "callMic": private::mic_is(app), "mates": faces::mates(app), "place": landing::view(app), "bot": bot, "hasKey": has_key, "keeps": crate::secret::available(),
         "squad": squad, "seen": *app.radio.seen.lock().unwrap(), "keys": ptt == "keyboard watcher", "saw": *app.radio.saw.lock().unwrap(),
         "desktop": app.window.lock().unwrap()["desktop"] == true,
     })
@@ -1540,6 +1581,7 @@ pub(super) async fn act(State(app): State<St>, Path(action): Path<String>, heade
                 "ask" => hails::act(&app, json!({ "do": "ask", "words": b.words, "on": hail_place::named(&app, &b.words) })).await?,
                 "answer" => hails::act(&app, json!({ "do": "answer", "id": b.id, "reply": b.answer })).await?,
                 "over" => hails::act(&app, json!({ "do": "over" })).await?,
+                "position" => position::answer(&app, b.on).await?,
                 "example" => hails::example(&app),
                 "test" => hails::test(&app, b.on).await?,
                 "me" => hails::claim(&app, b.id)?,
@@ -2473,7 +2515,7 @@ mod tests {
         let line = "Coordinates: x:-18930439540.0 y:-2610058765.0 z:3210.0";
         let pos = crate::nav::parse(line).unwrap();
         // The player's own planet, ship and place, as the game tells them, are on their fix. They must not come along.
-        hails::spot(&mate.app, pos, wall_ms() - 2_000).await;
+        hails::spot(&mate.app, pos, wall_ms() - 2_000).await.unwrap();
         wait(&a, "that there is a position", |v| v["hails"]["hails"][0]["spot"] == true).await;
         let secret = "18930439540";
         let sees = async |base: &str| {
@@ -2496,7 +2538,7 @@ mod tests {
         assert_eq!(goes(), Some(("Viper needs support".into(), pos, String::new(), vec![])));
         assert!(!sees(&a).await && a != c);
         // A newer position moves the mark; there is still one.
-        hails::spot(&mate.app, Pos { x: pos.x + 900.0, ..pos }, wall_ms()).await;
+        hails::spot(&mate.app, Pos { x: pos.x + 900.0, ..pos }, wall_ms()).await.unwrap();
         until("no new position", || goes().is_some_and(|g| g.1.x == pos.x + 900.0)).await;
         assert_eq!(third.app.nav.lock().unwrap().view(0)["bookmarks"].as_array().unwrap().len(), 2);
         // It is nobody else's to share.
@@ -2513,6 +2555,75 @@ mod tests {
         send(format!("{c}/api/squad/leave"), json!({})).await;
         assert_eq!(hails::view(&third.app)["hails"], json!([]));
         for r in [third, mate, host] {
+            r.stop().await;
+        }
+    }
+
+    /// A position typed while the own call is open waits for a yes. And the switch that keeps every position here.
+    #[tokio::test]
+    async fn a_position_waits_for_a_yes_and_one_switch_stops_them_all() {
+        let ((host, a), (mate, b)) = (app("pos-host").await, app("pos-mate").await);
+        for (base, sign) in [(&a, "Boss"), (&b, "Viper")] {
+            let mut s = json!(Settings::default());
+            s["callsign"] = json!(sign);
+            assert_eq!(send(format!("{base}/api/radio/save"), json!({ "settings": s })).await.0, 200);
+        }
+        let (_, h) = send(format!("{a}/api/squad/host"), json!({ "name": "Wing", "handle": "Hosty", "port": 0, "listen": ["127.0.0.1"], "ask": false })).await;
+        assert_eq!(send(format!("{b}/api/squad/join"), json!({ "address": format!("127.0.0.1:{}", h["port"]), "code": h["code"], "handle": "Vip" })).await.0, 200);
+        let hail = |base: &str, v: Value| send(format!("{base}/api/radio/hail"), v);
+        let pos = crate::nav::parse("Coordinates: x:-18930439540.0 y:-2610058765.0 z:3210.0").unwrap();
+        let asks = || position::view(&mate.app);
+        // What the host has of it.
+        let there = async || { tokio::time::sleep(Duration::from_millis(600)).await; hails::view(&host.app)["hails"][0]["spot"] == true };
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        // No call, no question, nothing to say yes to.
+        command::typed(&mate.app, pos, wall_ms()).await;
+        assert!(asks().is_null());
+        assert_eq!(hail(&b, json!({ "do": "position", "on": true })).await.0, 400);
+        assert_eq!(hail(&b, json!({ "do": "ask", "words": "Engine is dead" })).await.0, 200);
+        wait(&a, "the call", |v| v["hails"]["hails"][0]["name"] == "Viper").await;
+        // Typed: it asks, and nothing has gone. A no, or other words, send nothing.
+        command::typed(&mate.app, pos, wall_ms()).await;
+        assert!(asks()["keys"] == true && !there().await);
+        assert!(!position::said(&mate.app, "yes, he is here", false).await && !asks().is_null());
+        assert_eq!(hail(&b, json!({ "do": "position", "on": false })).await.0, 200);
+        assert!(asks().is_null() && !there().await);
+        // "On my way" on the keys is a yes, once.
+        command::typed(&mate.app, pos, wall_ms()).await;
+        mate.radio_hail(crate::hail::Reply::Coming).await;
+        assert!(asks().is_null() && there().await);
+        // The next one asks again, and the switch forgets it and takes back what was sent.
+        command::typed(&mate.app, pos, wall_ms()).await;
+        assert!(!asks().is_null());
+        let share = |on: bool| send(format!("{b}/api/positions"), json!({ "share": on }));
+        let (code, v) = share(false).await;
+        assert!(code == 200 && v["note"].is_null() && asks().is_null() && !there().await, "{v}");
+        command::typed(&mate.app, pos, wall_ms()).await;
+        assert!(asks().is_null() && hails::spot(&mate.app, pos, wall_ms()).await.is_err() && !there().await);
+        assert_eq!(send(format!("{b}/api/command/share"), json!({ "yes": true, "system": "Stanton" })).await.0, 400);
+        for (url, v) in [("nav/share", json!({ "id": 1 })), ("nav/list_write", json!({ "spots": [] }))] {
+            let (code, v) = send(format!("{b}/api/{url}"), v).await;
+            assert!(code == 403 && v["error"] == position::OFF, "{url}: {v}");
+        }
+        // Back on: the squad gets it after the agreement, and so do those who come, without a question.
+        assert_eq!(share(true).await.0, 200);
+        assert_eq!(send(format!("{b}/api/command/share"), json!({ "yes": true, "system": "Stanton" })).await.0, 200);
+        command::typed(&mate.app, pos, wall_ms()).await;
+        assert!(asks().is_null() && there().await);
+        let placed = async || { tokio::time::sleep(Duration::from_millis(600)).await; command::view(&host.app).await["pilots"].as_array().unwrap().iter().any(|p| p["name"] == "Viper" && !p["share"].is_null()) };
+        assert!(placed().await);
+        assert_eq!(share(false).await.0, 200);
+        assert!(!placed().await && !there().await && !command::sharing(&mate.app));
+        // The question goes with the call. And while somebody else calls, the keys are for them.
+        assert_eq!(share(true).await.0, 200);
+        command::typed(&mate.app, pos, wall_ms()).await;
+        assert_eq!(hail(&a, json!({ "do": "ask", "words": "Me too" })).await.0, 200);
+        until("the keys stay", || asks()["keys"] == false).await;
+        mate.radio_hail(crate::hail::Reply::Coming).await;
+        assert!(!asks().is_null());
+        assert_eq!(hail(&b, json!({ "do": "over" })).await.0, 200);
+        until("the question stays", || asks().is_null()).await;
+        for r in [mate, host] {
             r.stop().await;
         }
     }
@@ -2643,7 +2754,7 @@ mod tests {
         assert!(code == 200 && v["canHail"] == true && v["hails"]["test"] == true, "{v}");
         assert_eq!(ask(&a, json!({ "do": "ask", "words": "I'm on Daymar" })).await.0, 200);
         let pos = Pos { x: -18930439540.0, y: -2610058765.0, z: 3210.0 };
-        hails::spot(&host.app, pos, wall_ms()).await;
+        hails::spot(&host.app, pos, wall_ms()).await.unwrap();
         assert!(host.app.nav.lock().unwrap().target().is_none());
         host.radio_hail(crate::hail::Reply::Coming).await;
         assert_eq!(host.app.nav.lock().unwrap().target().unwrap().pos, pos);

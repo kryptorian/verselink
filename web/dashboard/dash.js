@@ -2389,6 +2389,22 @@ for (const id of ["contract", "marks"]) $(`${id}-btn`).addEventListener("click",
   setTimeout(() => el.classList.remove("pulse-find"), 1600);
 });
 
+// The one switch for positions. A tablet doesn't get it: it belongs to the PC that sends them.
+const sp = $("share-positions");
+const positions = async (share) => {
+  const r = await fetch("/api/positions", share == null ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ share }) });
+  const v = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(v.error ?? "That didn't work.");
+  return v;
+};
+const shareNote = (t) => { $("share-note").textContent = t ?? ""; $("share-note").hidden = !t; };
+positions().then((v) => { sp.checked = v.share; $("set-privacy").hidden = false; }).catch(() => {});
+sp.addEventListener("change", async () => {
+  sp.disabled = true;
+  try { const v = await positions(sp.checked); sp.checked = v.share; shareNote(v.note); } catch (e) { shareNote(e.message); await positions().then((v) => { sp.checked = v.share; }).catch(() => {}); }
+  sp.disabled = false;
+});
+
 const ca = $("contract-auto");
 ca.checked = localStorage.getItem("scdash.contractAuto") !== "off";
 ca.addEventListener("change", () => { localStorage.setItem("scdash.contractAuto", ca.checked ? "on" : "off"); contractSeen.since = 0; });

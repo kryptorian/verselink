@@ -10,7 +10,7 @@ const ABOUT = {
   direct: "Accepts a direct call. Without one it asks whoever comes to you, or whom you come to. In a call it hangs up.",
   kill: "Counts one kill for you. Nobody else hears it. To tell your squad too, use “Target down”.",
   landing: "Asks for a place to land, or to leave. The station you are at answers, and only you hear it. See the Landing tab.",
-  card: "Says the roleplay card that is up now, in your chosen voice. Without numbers, places or your ship. See Roleplay cards under My character.",
+  card: "Says the roleplay card that is up now, in your chosen voice. Without numbers, places or your ship. See Roleplay cards under My character. On a scene's card it says the line and does the emote.",
   talk: "Hold it and talk with your real voice. Let go to send it. In a direct call the other one hears you live.",
   place: "Switches your radio sound between in ship and on foot. Only you know which it is, so VerseLink doesn't guess.",
 };

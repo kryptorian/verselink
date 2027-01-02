@@ -165,6 +165,7 @@ pub(in crate::server) fn follow(app: &St, id: String, link: RadioLink) {
                             shown["via"] = json!(n);
                         }
                         if !inapp::arrived(&app, &who, &look, &v, shown.clone()) {
+                            crate::server::scenes::heard(&app, &who, shown["text"].as_str().unwrap_or_default());
                             show(&app, &who, &look, shown);
                         }
                     }

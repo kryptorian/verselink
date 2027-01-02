@@ -317,8 +317,9 @@ function renderShare() {
   const b = $("share"), s = v.sharing;
   // Without locations there is nothing to share, but whoever still shares must see it and can stop it.
   b.hidden = v.role === "none" || !v.ready || (talk() && !s);
+  b.disabled = v.positionsOff && !s;
   b.classList.toggle("on", !!s);
-  b.title = s ? "Your squad gets the positions you type with /showlocation. Press to stop." : "Your squad doesn't get your position. Press to read what sharing does.";
+  b.title = v.positionsOff && !s ? "Sharing positions is switched off in the Dashboard's settings, under Privacy." : s ? "Your squad gets the positions you type with /showlocation. Press to stop." : "Your squad doesn't get your position. Press to read what sharing does.";
   b.textContent = s ? `Sharing on (${s.on || s.system})` : "Sharing off";
 }
 
@@ -430,7 +431,7 @@ function showPilot(id) {
   if (!p) return;
   const c = chosen(), s = p.share, me = p.id === v.me;
   $("pilot-h").replaceChildren(p.name, " ", onDiscord(p) ? discord() : "");
-  const facts = [["Is", [p.host ? "the host" : p.control ? "at the station" : onDiscord(p) ? "in the Discord channel, without VerseLink" : "a pilot", me ? "you" : null, p.away ? "away" : null].filter(Boolean).join(", ")], ["Reached by", [p.app ? "their screen" : null, p.voice ? "the voice channel on Discord" : null].filter(Boolean).join(" and ") || "nothing now"]];
+  const facts = [["Is", [p.host ? "the host" : p.control ? "at the station" : p.id === v.commander ? "the commander" : onDiscord(p) ? "in the Discord channel, without VerseLink" : "a pilot", me ? "you" : null, p.away ? "away" : null].filter(Boolean).join(", ")], ["Reached by", [p.app ? "their screen" : null, p.voice ? "the voice channel on Discord" : null].filter(Boolean).join(" and ") || "nothing now"]];
   if (c && !me) facts.push([`To ${c.name}'s call`, state(p, c)[1]]);
   if (!talk()) facts.push(["Position", !s ? "Not shared" : !s.pos ? `Agreed to share, nothing typed in the last 10 minutes (${s.system})` : `${s.on ? `${s.on}, ` : ""}${s.system}, typed ${ago(s.at)}`]);
   if (s?.pos && !talk()) facts.push(["Coordinates", `x ${km(s.pos.x)}, y ${km(s.pos.y)}, z ${km(s.pos.z)} km`]);
@@ -449,6 +450,8 @@ function showPilot(id) {
     link = h("div", { class: "k-connect" }, h("label", {}, "Private call with", s), h("button", { class: "btn", type: "button", onclick: () => { d.close(); act("connect", { id, to: s.value }); } }, "Connect"), h("p", { class: "sub" }, "Both are asked first. Then their microphones open for each other, and nobody else hears them."));
   }
   if (v.role === "host" && p.app && !p.host) btn(p.control ? "Take the station back" : "Put at the station", () => act("control", { id, yes: !p.control }));
+  const leads = p.id === v.commander;
+  if (v.role === "host" && p.app && v.commander && (!p.host || !leads)) btn(leads ? "Take the command back" : p.host ? "Lead the squad yourself" : "Make commander", () => act("commander", { id, yes: !p.host && !leads }));
   if (v.role === "host" && p.app && !p.host) btn("Remove from the squad", async () => {
     if (!(await ask(`Remove ${p.name} from the squad? They can join again with the invite link.`, { ok: "Remove", danger: true }))) return;
     if (demo) return;

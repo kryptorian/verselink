@@ -233,9 +233,7 @@ if (W === "stats") {
   if (q.get("title") !== "0") panel.appendChild(el("div", "title", q.get("label") ?? "Quantum travel"));
   const dest = el("div", "trip-dest", "");
   const rail = el("div", "trip-rail");
-  const fill = el("i");
-  const ship = el("b", "trip-ship");
-  rail.append(fill, ship);
+  rail.append(el("i"), el("b", "trip-ship"));
   const grid = el("div", "grid");
   grid.style.setProperty("--cols", LAYOUT === "column" ? 1 : 2);
   const cell = (label) => { const c = el("div", "stat"); c.append(el("span", null, label), el("b", null, "—")); grid.appendChild(c); return c.querySelector("b"); };
@@ -261,8 +259,7 @@ if (W === "stats") {
       const prog = maxRem && r != null ? 1 - r / maxRem : null;
       dest.textContent = lastDest ? `to ${lastDest}` : "Quantum jump";
       rail.classList.toggle("sweep", prog == null);
-      fill.style.width = prog == null ? "" : `${(prog * 100).toFixed(1)}%`;
-      ship.style.setProperty("--at", prog == null ? 0.5 : prog.toFixed(4));
+      rail.style.setProperty("--at", prog == null ? 0.5 : prog.toFixed(4));
       eta.textContent = qt?.eta_seconds != null ? clock(qt.eta_seconds) : "In jump";
       rem.textContent = dist(r);
       panel.classList.remove("arrived", "sample");
@@ -271,7 +268,7 @@ if (W === "stats") {
       if (q.get("arrived") !== "0") {
         panel.classList.add("arrived");
         dest.textContent = lastDest ? `Arrived at ${lastDest}` : "Arrived";
-        fill.style.width = "100%"; ship.style.setProperty("--at", 1); eta.textContent = "0:00"; rem.textContent = "—";
+        rail.style.setProperty("--at", 1); eta.textContent = "0:00"; rem.textContent = "—";
         hideT = setTimeout(hideTrip, 4000);
       } else hideTrip();
     }
@@ -444,7 +441,7 @@ if (W === "stats") {
   };
   const show = (v) => {
     if (v.close) { hide(); return; }
-    if (!v.line) return;
+    if (!v.line && v.call !== "scene") return;
     clearTimeout(timer); gone?.cancel();
     const c = roleCard(v, { others: q.get("others") !== "0" });
     box.replaceChildren(c);

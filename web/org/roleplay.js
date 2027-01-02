@@ -63,7 +63,7 @@ export function setupRoleplay({ api, save, settings, onCard }) {
   for (const b of document.querySelectorAll(".rp-ask button")) b.onclick = () => api("/api/roleplay", { show: b.dataset.show }).then(() => note()).catch((e) => note(e.message));
   $("rp-write").onclick = () => api("/api/roleplay", { show: "write" }).then(load).catch((e) => note(e.message));
   // The AI is done with the sayings; if the description changed meanwhile, it starts again.
-  onCard((v) => { if (v.close) { live = false; render(); return; } if (v.own) { load().then(() => { if (now().character === "own" && now().own && info.ai && !info.sayings.length && !info.writing) api("/api/roleplay", { show: "write" }).then(load).catch(() => {}); }).catch(() => {}); return; } if (!v.line || v.demo) return; live = true; $("rp-what").textContent = "Last card"; draw(v); render(); });
+  onCard((v) => { if (v.call === "scene" || v.scene !== undefined) return; if (v.close) { live = false; render(); return; } if (v.own) { load().then(() => { if (now().character === "own" && now().own && info.ai && !info.sayings.length && !info.writing) api("/api/roleplay", { show: "write" }).then(load).catch(() => {}); }).catch(() => {}); return; } if (!v.line || v.demo) return; live = true; $("rp-what").textContent = "Last card"; draw(v); render(); });
   $("rp-send").onclick = () => api("/api/roleplay", { show: "send" }).then((x) => { note(`Said: ${x.said}`); }).catch((e) => note(e.message));
   $("rp-key").onclick = () => setKey("card");
   onRender(() => keyButton($("rp-key"), "card", radio.settings.cardKey, "sending the roleplay card"));

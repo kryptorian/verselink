@@ -44,6 +44,7 @@ pub mod radiofx;
 mod shipsound;
 pub mod recap;
 pub mod roleplay;
+pub mod scenes;
 pub mod secret;
 pub mod server;
 pub mod single;

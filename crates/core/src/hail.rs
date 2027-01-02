@@ -239,6 +239,13 @@ impl Board {
         Ok(())
     }
 
+    /// They take their position back. The call stays.
+    pub fn unspot(&mut self, from: &str) {
+        for h in self.hails.iter_mut().filter(|h| h.from == from) {
+            h.spot = None;
+        }
+    }
+
     /// The one who asked doesn't need it any more.
     pub fn over(&mut self, from: &str, now_ms: i64) -> Result<News, String> {
         let i = self.hails.iter().position(|h| h.from == from && h.done.is_none()).ok_or("You have no open call for support.")?;

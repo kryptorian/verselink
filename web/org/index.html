@@ -21,11 +21,12 @@
   </header>
   <main class="sq radio">
     <div class="sq-bar">
-      <nav class="sq-tabs" aria-label="Squad pages"><a href="#talk">Talk</a><a href="#calls">Calls and keys</a><a href="#kills">Kills</a><a href="#landing">Landing</a><a href="#me">My character</a><a href="#setup">Squad and setup</a></nav>
+      <nav class="sq-tabs" aria-label="Squad pages"><a href="#talk">Talk</a><a href="#calls">Calls and keys</a><a href="#kills">Kills</a><a href="#landing">Landing</a><a href="#me">My character</a><a href="#scenes">Scenes</a><a href="#setup">Squad and setup</a></nav>
       <span id="sq-name"></span>
       <a class="sq-link" href="/dashboard/#squad" title="Puts the squad, calls for support and quick calls on the Dashboard">Show on the Dashboard</a>
       <a id="sq-command" class="sq-link" href="/command/">Command screen</a>
     </div>
+    <div id="sc-offer" class="sc-offer" role="status" hidden></div>
     <ul id="knocks" class="members knocks" role="status" aria-label="Who wants to join"></ul>
     <section class="sq-tab sq-talk" id="tab-talk" aria-label="Talk">
       <div id="tk-scene" class="k-scene"><canvas hidden aria-hidden="true"></canvas><svg aria-hidden="true"></svg><canvas class="k-alive" aria-hidden="true"></canvas><canvas class="k-voice" aria-hidden="true"></canvas><div class="words"></div></div>
@@ -38,6 +39,12 @@
           <div class="sq-head"><h2 id="tk-la-at"></h2><a href="#landing">Landing</a></div>
           <div class="tk-count"><button type="button" class="tk-b" id="tk-la-now">Request landing</button><span id="tk-la-key"></span></div>
           <p id="tk-la-last" class="sq-soft" hidden></p>
+        </div>
+        <p id="or-tk-who" class="sq-soft" hidden></p>
+        <div class="tk-kills" id="or-tk" hidden>
+          <div class="sq-head"><h2>Your orders on foot</h2><a href="#orders">Change</a></div>
+          <div id="or-tk-all" class="or-all"></div>
+          <ul id="or-tk-done" class="or-done" aria-live="polite" hidden></ul>
         </div>
         <div class="tk-kills">
           <div class="sq-head"><h2>Your kills</h2><a href="#kills">Words and key</a></div>
@@ -171,6 +178,79 @@
         <p class="note" id="la-how"></p>
         <label class="check"><input type="checkbox" id="la-bound"> The game has this key for it too</label>
         <p class="note">Tick this if you set the same key for “Request landing” in the game's keybindings. Then the request isn't sent twice.</p>
+      </section>
+        </div>
+      </div>
+    </section>
+
+    <section class="sq-tab" id="tab-scenes" aria-label="Scenes" hidden>
+      <section class="card or-card" id="orders">
+        <div class="card-head"><h2>Squad orders</h2><label id="or-who-box" class="or-pick" hidden>Commander<select id="or-who"></select></label></div>
+        <p class="sub" id="or-state" role="status"></p>
+        <label id="or-to-box" class="or-pick" hidden>Orders go to<select id="or-to"></select></label>
+        <div id="or-all" class="or-all" role="group" aria-label="Orders"></div>
+        <ul id="or-done" class="or-done" aria-live="polite" hidden></ul>
+        <label class="check"><input type="checkbox" id="or-follow"> Show me a card when my commander gives an order</label>
+        <details class="or-more"><summary>Change the orders and their keys</summary>
+          <ul id="or-list" class="sc-list"></ul>
+          <div class="row"><button type="button" class="btn small" id="or-new">New order</button></div>
+        </details>
+      </section>
+      <div class="sc-cols">
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>Your character</h2><label class="check"><input type="checkbox" id="sc-on"> Scenes on</label></div>
+        <p class="sub">In a scene your character speaks a line and does the game's emote with it, from one press or your own words.</p>
+        <ul id="sc-not" class="sc-not" hidden></ul>
+        <div id="sc-cast" class="rp-who" role="group" aria-label="Character"></div>
+        <div class="row"><button type="button" class="btn small" id="sc-add">New character</button><button type="button" class="btn small ghost" id="sc-gone">Delete this one</button></div>
+        <div class="org-form">
+          <label>Name<input id="sc-name" maxlength="30" autocomplete="off"></label>
+          <label>Who they are<textarea id="sc-about" rows="3" maxlength="300" placeholder="a grumpy old mechanic who talks to machines and trusts nobody under fifty"></textarea></label>
+        </div>
+        <div class="row"><button type="button" class="btn" id="sc-all">Let the AI write all lines</button></div>
+        <p class="sub" id="sc-all-how" role="status"></p>
+        <p class="sub" id="sc-no-ai" hidden>Writing needs the local AI, best with Gemma. <a href="/copilot/">Set it up on the Copilot page.</a> The ready-made scenes work without it.</p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Say it in character</h2></div>
+        <p class="sub">Type what you mean. The AI says it the way your character would and picks an emote. You see it on a card first.</p>
+        <form id="sc-typed" class="sc-add"><input id="sc-words" maxlength="160" autocomplete="off" placeholder="I don't trust that door" aria-label="What you want to say"><button id="sc-type" class="btn" type="submit">Suggest</button></form>
+        <p class="sub" id="sc-type-how" role="status"></p>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Cards that come up</h2></div>
+        <div class="toggles">
+          <label class="check"><input type="checkbox" id="sc-offer-on"> Show a card when others say a scene's words, or the game brings it up</label>
+          <label class="check"><input type="checkbox" id="sc-voices"> Also listen for them in your squad's voice messages <em class="sub">(on this PC only, nothing is saved)</em></label>
+          <label class="check"><input type="checkbox" id="sc-ship"> Also while I sit in a ship</label>
+        </div>
+        <p class="note">A card never does anything by itself. <span id="sc-key-note"></span></p>
+      </section>
+        </div>
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>Scenes</h2><button type="button" class="btn small" id="sc-new">New scene</button></div>
+        <ul id="sc-list" class="sc-list"></ul>
+      </section>
+        </div>
+        <div>
+      <section class="card">
+        <div class="card-head"><h2>The scene</h2></div>
+        <p class="sub" id="sc-pick">Pick a scene to change it, or add a new one.</p>
+        <div id="sc-edit" hidden>
+          <div class="org-form"><label>Name<input id="sc-sname" maxlength="30" autocomplete="off"></label></div>
+          <div class="field"><span class="tag">It happens when you say, after push-to-talk</span><div id="sc-say" class="ki-words"></div></div>
+          <div class="field"><span class="tag">Or when you press</span><div class="row"><button type="button" id="sc-key" class="btn small ra-key" title="Esc cancels, Backspace takes the key away">Set key</button></div></div>
+          <div class="field"><span class="tag">Its card comes up when others say</span><div id="sc-calls" class="ki-words"></div></div>
+          <div class="org-form"><label>Or when this happens in the game<select id="sc-moment"></select></label>
+            <label>Your character says one of these<textarea id="sc-lines" rows="4" placeholder="One line per row. Empty: only the emote."></textarea></label>
+            <label>Emote<select id="sc-emote"></select></label></div>
+          <div class="field"><span class="tag">Let the AI write it</span>
+            <div class="sc-add"><input id="sc-what" maxlength="200" autocomplete="off" placeholder="What is going on? You may leave this empty." aria-label="What is going on in the scene"><button type="button" class="btn small" id="sc-write">Write</button></div>
+            <p class="sub" id="sc-write-how" role="status"></p></div>
+          <div class="row"><button type="button" class="btn primary" id="sc-do">Do it now</button><button type="button" class="btn small" id="sc-show">Show its card</button><button type="button" class="btn small ghost" id="sc-copy">Copy</button><button type="button" class="btn small ghost" id="sc-del">Delete</button></div>
+        </div>
       </section>
         </div>
       </div>
@@ -454,11 +534,13 @@
         <ul id="ha-list" class="ha-list" aria-live="polite"></ul>
         
         <p id="ha-msg" class="ra-msg" role="status"></p>
-        <label class="check"><input type="checkbox" id="ha-spot"> While my call is open, send my position when I type /showlocation</label>
+        <label class="check"><input type="checkbox" id="ha-spot"> While my call is open, ask me to send my position when I type /showlocation</label>
+        <p id="ha-off" class="sub" hidden>Sharing positions is switched off, so nobody gets yours. You can switch it on in the Dashboard's settings, under Privacy.</p>
         <div class="org-form"><label>Your name in Discord<input id="ha-discord" maxlength="40" autocomplete="off" placeholder="Only if it isn't your callsign"></label></div>
         <p class="sub">With it the station knows your voice in the channel, and doesn't offer you your own call.</p>
         <label class="check"><input type="checkbox" id="ha-test"> Test mode: offer my own calls to me</label>
         <p class="sub">To try everything alone: ask for support, type /showlocation, then answer your own call. It needs no bot and no squad, and squadmates' VerseLink doesn't show it. If your bot is in the channel, the station speaks there. It switches itself off after 15 minutes.</p>
+        <p class="note">Nothing is sent before you say yes. Press “Send my position” here on Talk or on the Dashboard, press your key for “On my way”, or say “send my position”. Each /showlocation asks again, and without an answer it is forgotten after two minutes. Only if you agreed to share with the whole squad on the Command page does it go without a question.</p>
         <p class="note">Your position goes through the PC of your squad's host, and only those who press “On my way” get it. It becomes their waypoint, and the mark goes away when the call is over. It is only what /showlocation copies, never anything the game tells VerseLink.</p>
         <p class="note">You can also say it: hold your talk key, or speak in the channel while the station listens. “<span class="st-call">Command</span>, I need support”, “<span class="st-call">Command</span>, on my way”, “<span class="st-call">Command</span>, hold on”. On a planet or moon you haven't calibrated, the mark drifts as it turns, so ask for a new /showlocation when you are near. See calls over the game with the “Squad calls” <a href="/overlay/">overlay</a>.</p>
       </section>
