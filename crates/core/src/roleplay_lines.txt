@@ -399,6 +399,21 @@ H I'll live, I think.
 H Somebody remember this on payday.
 E Staying on course for now.
 E Still flying.
+S Keep this channel clear.
+S I'll report when it's over.
+S Not finished yet.
+M Save me a drink.
+M Bet on me, I need the money.
+M I'll tell you the rest later.
+R Look after each other.
+R I'll call again soon.
+R Stay safe, all of you.
+H Tell dispatch I'm late.
+H I want a raise.
+H Let's get this over with.
+E I'll tell you how it ends.
+E Wish me luck.
+E More soon, I hope.
 
 @close trouble
 S Will advise.
@@ -411,6 +426,21 @@ H I'll limp on for now.
 H Just so you know.
 E Noted in the log.
 E I'll keep you posted.
+S Stand by for news.
+S Don't wait for me.
+S I'll call if it gets worse.
+M Pretend you didn't hear that.
+M It'll be funny tomorrow.
+M Suggestions are welcome.
+R Please keep an ear open.
+R I'll tell you when it's solved.
+R Don't worry yet.
+H I'll fix it. I always do.
+H Don't tell the boss.
+H Could be worse, I suppose.
+E I'll work it out.
+E Ideas are welcome.
+E This will be a good story later.
 
 @close calm
 S Ready for tasking.
@@ -423,6 +453,26 @@ H Where do you want me?
 H Ready for the next load.
 E Anything you want me to look at?
 E I'll report what I find.
+S Carry on.
+S Over to you.
+S Waiting for orders.
+S Report if you need me.
+M Anybody got something profitable?
+M Wake me if it gets interesting.
+M Somebody tell me a secret.
+M I'm open to bad ideas.
+R How are you all doing?
+R Call me if something hurts.
+R Take care out there.
+R Anybody need a hand?
+H Anything heavy to move?
+H Let's keep it that way.
+H I'll be here, as always.
+H Who's buying lunch?
+E What do you see where you are?
+E Shall we go somewhere new?
+E Tell me if you find something odd.
+E Where are you all heading?
 
 @close win
 S Heading home.
@@ -435,6 +485,21 @@ H Same again tomorrow?
 H Let's go and get paid.
 E I'll write this one down.
 E Where to next?
+S Ready for the next one.
+S Well done, all.
+S That's all from me.
+M Who's celebrating with me?
+M Don't tell anyone how lucky that was.
+M Same time tomorrow?
+R Thank you for being there.
+R Let's rest a little now.
+R Everybody all right?
+H Next stop, something to eat.
+H Who has the next job?
+H Time for a proper chair.
+E I can't wait for the next one.
+E I'll tell you all about it.
+E Let's do that again.
 
 @chat any
 S {lead}, {me}. Radio check. Say something, anything.
@@ -555,6 +620,36 @@ H This day just got worse.
 H I'm not paid enough for this.
 E This got wilder than I expected.
 E Things are getting lively out here.
+S Bit busy here, will call back.
+S I have company, and not the good kind.
+S Eyes open, this one is serious.
+S Working on it. Stay sharp.
+S This is not a drill, people.
+S Someone out here doesn't like me.
+M Somebody clearly read my reviews.
+M I think I insulted the wrong people again.
+M Talk fast, I'm being popular.
+M Remind me to pick quieter friends.
+M They don't want to negotiate. I tried.
+M So much for keeping a low profile.
+R It's rough, but I'm keeping calm.
+R Stay with me on the radio, please.
+R I'm busy right now, don't worry too much.
+R Somebody is making this hard for us.
+R I've seen worse, but not often.
+R Keep talking to me, it helps.
+H I only wanted to deliver some boxes.
+H They said this route was quiet. They lied.
+H Nobody mentioned this in the contract.
+H I'm too old for this kind of day.
+H There goes my bonus.
+H Why is it always me?
+E This is not the kind of discovery I hoped for.
+E The locals aren't friendly today.
+E I came for the view, honestly.
+E I seem to have disturbed somebody.
+E My notes didn't mention this part.
+E Curiosity got me into this one.
 
 @send trouble
 S I have a problem on my side.
@@ -567,6 +662,36 @@ H Of course something had to go wrong.
 H I've got a problem, as usual.
 E I've hit a snag out here.
 E Something isn't quite right here.
+S I have to change my plan.
+S Small problem, working on a fix.
+S I might be late. Stand by.
+S This needs a second opinion.
+S Going slower than planned over here.
+S I need to sort something out first.
+M I had a plan. It had one weak spot.
+M Don't laugh, but I forgot something.
+M Technically this is not my fault.
+M Let's call it an adventure.
+M Who wants to feel useful today?
+M It looked much better on paper.
+R Nothing terrible, but I want you to know.
+R I'd rather tell you early than late.
+R This could turn out fine, or not.
+R I'm thinking it through. Stay on the line.
+R I should have checked that twice.
+R A little patience, and maybe a little help.
+H I knew I should have stayed in bed.
+H Add this to the list.
+H That's coming out of my pay, I bet.
+H One of those days again.
+H I told them to look at that last week.
+H This job gets longer every minute.
+E My calculation was a bit hopeful.
+E This wasn't on any of my charts.
+E I got carried away, I think.
+E One more thing for the chapter on mistakes.
+E I may have gone a little too far.
+E An interesting problem. Too interesting.
 
 @send calm
 S All quiet on my side.
@@ -579,6 +704,36 @@ H No complaints for once.
 H All good over here.
 E All is calm out here.
 E Everything's fine, and the view is lovely.
+S Checking in, as agreed.
+S On schedule so far.
+S Just letting you know I'm here.
+S Nothing new from me.
+S Radio works, pilot works.
+S Steady as she goes.
+M Still alive, still handsome.
+M Nobody is chasing me. It feels wrong.
+M I'm behaving. Write that down.
+M If anyone asks, I was never here.
+M Just enjoying my good reputation.
+M So quiet that I can hear my debts.
+R I just wanted to hear your voices.
+R I'm here if anybody needs me.
+R Everything in order, take your time.
+R A good moment to drink some water, everyone.
+R I hope your day is as quiet as mine.
+R Safe and sound on my end.
+H Coffee's hot, seat's broken, all normal.
+H On the clock and on the way.
+H Nothing fell off today. Yet.
+H Same old road, same old me.
+H Just me and a lot of boxes.
+H Boring, just how I like it.
+E I could look at this all day.
+E Taking notes and taking my time.
+E You should see the light out here.
+E The best days start like this.
+E I have a good feeling about today.
+E Quiet enough to think for once.
 
 @send win
 S Task complete.
@@ -591,6 +746,36 @@ H That's another one finished.
 H Job's done. Finally.
 E That's one more done.
 E We made it to the end of this one.
+S Objective behind us. Good.
+S Clean work. Moving on.
+S One less thing on the list.
+S That went by the book.
+S Mission accomplished, as they say.
+S Good result for today.
+M I make it look easy, don't I?
+M Somebody write a song about this.
+M And nobody even asked for my papers.
+M Honest money. Well, mostly.
+M I expected more trouble, frankly.
+M Another happy customer, probably.
+R Thank you all, that was good work.
+R A good day for everybody.
+R I'm really happy with how that went.
+R See, we can do this together.
+R Now everybody take a breath.
+R That was worth the effort.
+H Signed, sealed, and out of my hands.
+H Now where's my money?
+H Feet up for five minutes, I earned it.
+H Done, and only slightly late.
+H One more like that and I retire.
+H That's the job. On to the next.
+E A good ending to this chapter.
+E I learned something today, too.
+E That was more fun than I thought.
+E Finished, and I still have questions.
+E A nice story for the next bar.
+E On to whatever comes next.
 
 @send hurt
 S I'm in a bad way.
@@ -603,3 +788,33 @@ H I'm not doing great here.
 H This is really not my day.
 E I'm not well, I'm afraid.
 E This trip took a bad turn for me.
+S I won't get far like this.
+S I need a hand, and soon.
+S Still conscious. That's the good news.
+S I can't do much from here.
+S Patch me up and I'm good to go.
+S This one got me.
+M I may have lost that argument.
+M Tell my creditors I tried.
+M I'm resting. Not by choice.
+M This will make a great scar.
+M It only hurts when I laugh.
+M So that's what the floor looks like.
+R Please don't panic, but hurry.
+R I'm trying to stay awake. Talk to me.
+R Now I know how my patients feel.
+R Stay calm, and come when you can.
+R I can wait a little, not long.
+R I'm still here. Just not very well.
+H My insurance won't like this.
+H I'm staying right here, no choice.
+H Nobody pays me for bleeding.
+H I'll need more than coffee this time.
+H That's it, I'm taking a day off.
+H Should have stayed in the truck.
+E I looked the wrong way for a second.
+E The ground is closer than I'd like.
+E I'd like to go home now, please.
+E This is not how I wanted to see this place.
+E I'll be more careful next time.
+E I have a very good view of the sky.

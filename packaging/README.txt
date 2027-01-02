@@ -8,6 +8,11 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.276
+  Roleplay cards: what your character sends changes every time now, with four times as many lines.
+  The card shows both lines clearly: the one for you to say yourself, with your ship's numbers, and the one that goes out
+  when you press the key. That one has no numbers and no place, because the game's data has to stay on your PC.
+
 New in 0.4.272
   The compass overlay shows its readings again, small and always in the same place: distance, speed, arrival, and on a
   planet altitude, height above the ground and climb. The explaining text stays away unless you tick it under Overlays.

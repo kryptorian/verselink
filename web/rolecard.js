@@ -30,8 +30,8 @@ function marked(line, marks) {
 function send(v) {
   const p = make("p", "rk-send");
   const say = make("span", null, `“${v.say}”`);
-  say.prepend(make("em", null, "Your chosen voice: "));
-  p.append(icon("report"), say, make("kbd", null, v.key || "“send card”"));
+  say.prepend(make("em", null, v.key ? `This goes out when you press ${v.key}` : "This goes out when you say “send card”"));
+  p.append(icon("report"), say);
   return p;
 }
 
@@ -46,7 +46,7 @@ export function roleCard(v, { others = true } = {}) {
   const card = make("div", "rk-card"), inner = make("div", "rk-in"), top = make("div", "rk-top"), tip = make("p", "rk-tip");
   top.append(icon(v.call), make("span", null, v.name), make("em", null, v.who));
   tip.append(icon("tip"), make("span", null, v.tip));
-  inner.append(top, make("p", "rk-why", v.why), marked(v.line, v.marks), ...(v.say ? [send(v)] : []), tip);
+  inner.append(top, make("p", "rk-why", v.why), ...(v.say ? [make("p", "rk-you", "For you to say yourself")] : []), marked(v.line, v.marks), ...(v.say ? [send(v)] : []), tip);
   const time = make("div", "rk-time");
   time.append(make("i"));
   inner.append(time);

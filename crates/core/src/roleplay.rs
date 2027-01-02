@@ -952,6 +952,15 @@ mod tests {
                 }
             }
         }
+        // Card after card about nothing special: what goes out isn't heard again for a long while.
+        for who in CHARACTERS.iter().map(|c| c.0) {
+            let (c, mut d) = (talon(who), Desk::default());
+            let said: std::collections::HashSet<String> = (0..8).map(|_| d.write(&Moment { id: "status", vars: vars() }, Call::Report, &c).say.body).collect();
+            assert_eq!(said.len(), 8, "{who}");
+            for m in MOODS {
+                assert!(sections()[format!("send {}", m.0).as_str()].iter().filter(|l| Some(l.0) == letter(who)).count() >= 8, "{who} {}", m.0);
+            }
+        }
         // A card goes out once, and not when it is old.
         let (c, mut d) = (talon("soldier"), Desk::default());
         assert!(d.send(0).is_err());
