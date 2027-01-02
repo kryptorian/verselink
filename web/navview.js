@@ -10,6 +10,7 @@ import { bearingDeg, latLon, fromLatLon, between, viewOfWay, KIND_LABEL } from "
 import { makeMap } from "./trip/map.js";
 import { routePlan, profileSvg } from "./route.js";
 import { jumpNow as overPlanet, makeJumpLine } from "./trip/jumpheight.js";
+import { mountLevel } from "./level.js";
 import { smoothHeading, smoothPoint } from "./smooth.js";
 import { span } from "./when.js";
 import { isMoon } from "./trip/artwork.js";
@@ -615,6 +616,9 @@ function liveTape(el) {
   };
 }
 
+/** Metres a second as km/h; in quantum in millions, or it wouldn't fit. */
+const perHour = (ms) => { const v = ms * 3.6; return v < 1e6 ? `${Math.round(v).toLocaleString()} km/h` : `${(v / 1e6).toFixed(1)}M km/h`; };
+
 /** Text lines under the compass. */
 export function compassText(c) {
   const altRows = c.alt ? [["Altitude", c.alt.altText], ["Above ground", c.alt.groundText], ["Climb", c.alt.vsText]] : [];
@@ -635,11 +639,12 @@ export function compassText(c) {
 
 /** A compass + globe block (Dashboard panel, overlays). `follow` keeps you in the middle of the
  *  globe as you move. Returns { update(frame) }. */
-export function mountNav(el, { es, globe = true, compass = true, onPick, look = "tape", ask = true, globeWhen = "planet", follow = false, view = "auto", zoom = null, controls = false, mapKey = "", chart = true, solid = true, disc = true, range = 0, wave = false, jumpLine = true, brief = false } = {}) {
+export function mountNav(el, { es, globe = true, compass = true, onPick, look = "tape", ask = true, globeWhen = "planet", follow = false, view = "auto", zoom = null, controls = false, mapKey = "", chart = true, solid = true, disc = true, range = 0, wave = false, jumpLine = true, brief = false, kmh = false, level = false } = {}) {
   el.classList.add("navv", `navv-${look}`);
-  el.classList.toggle("brief", brief); // over the game: where to turn, the name and how far, nothing else
-  el.innerHTML = `<div class="navv-cal" hidden></div>${compass ? `<div class="navv-cmp"><div class="navv-ask" role="status" hidden></div><div class="navv-name"></div><div class="navv-dial"></div><div class="navv-turn"></div>${ask ? `<div class="navv-find" hidden></div><div class="navv-trip" hidden><button type="button" data-a="stop_previous" title="Previous stop" aria-label="Previous stop">◂</button><span></span><button type="button" data-a="stop_next" title="Next stop">Next stop ▸</button></div>` : ""}<div class="navv-way" hidden></div><div class="navv-jump" hidden></div><div class="navv-route" hidden></div><div class="navv-read"><div class="navv-big"></div><dl class="navv-dl"></dl><p class="navv-hint"></p>${ask ? `<div class="navv-max" hidden><label>Max speed <input type="number" min="0" max="5000" step="10"> m/s</label> <button type="button" data-a="aim_reset" title="Rolled, or it points wrong? Learn your direction again">Find my direction again</button><small></small></div><details class="navv-chk" hidden><summary>Helmet showed another number?</summary><p>While you walked straight between your last two /showlocation, what number was in the middle of your helmet compass?</p><input type="number" min="0" max="359" step="1" placeholder="e.g. 120"> <button type="button" data-a="compass_check">Set</button> <button type="button" data-a="compass_reset">Reset</button><p class="navv-chk-msg"></p></details>` : ""}</div></div>` : ""}${globe ? `<div class="navv-globe">${compass ? "" : `<div class="navv-ask" role="status" hidden></div>`}${controls && disc ? `<div class="navv-dbar" hidden><span class="navv-rng"><button type="button" data-r="1" title="Zoom out: places farther away too" aria-label="Zoom out">−</button><b title="How far the disc reaches"></b><button type="button" data-r="-1" title="Zoom in: only places close to you" aria-label="Zoom in">+</button></span><button type="button" class="navv-swap"></button></div>` : ""}<div class="navv-gl"></div><div class="navv-disc" title="Closer to the middle is closer to you. Your waypoint is always at the edge." hidden></div><div class="navv-gcap"></div></div>` : ""}`;
+  el.classList.toggle("brief", brief); // over the game, nothing to read but figures: "figures" shows the flight's, "name" only how far it is
+  el.innerHTML = `<div class="navv-cal" hidden></div>${compass ? `<div class="navv-cmp"><div class="navv-ask" role="status" hidden></div><div class="navv-name"></div><div class="navv-dial"></div>${level ? `<div class="navv-row"><div class="navv-level"></div><div class="navv-turn"></div></div>` : `<div class="navv-turn"></div>`}${ask ? `<div class="navv-find" hidden></div><div class="navv-trip" hidden><button type="button" data-a="stop_previous" title="Previous stop" aria-label="Previous stop">◂</button><span></span><button type="button" data-a="stop_next" title="Next stop">Next stop ▸</button></div>` : ""}<div class="navv-way" hidden></div><div class="navv-jump" hidden></div><div class="navv-route" hidden></div><div class="navv-read"><div class="navv-big"></div><dl class="navv-dl"></dl><p class="navv-hint"></p>${ask ? `<div class="navv-max" hidden><label>Max speed <input type="number" min="0" max="5000" step="10"> m/s</label> <button type="button" data-a="aim_reset" title="Rolled, or it points wrong? Learn your direction again">Find my direction again</button><small></small></div><details class="navv-chk" hidden><summary>Helmet showed another number?</summary><p>While you walked straight between your last two /showlocation, what number was in the middle of your helmet compass?</p><input type="number" min="0" max="359" step="1" placeholder="e.g. 120"> <button type="button" data-a="compass_check">Set</button> <button type="button" data-a="compass_reset">Reset</button><p class="navv-chk-msg"></p></details>` : ""}</div></div>` : ""}${globe ? `<div class="navv-globe">${compass ? "" : `<div class="navv-ask" role="status" hidden></div>`}${controls && disc ? `<div class="navv-dbar" hidden><span class="navv-rng"><button type="button" data-r="1" title="Zoom out: places farther away too" aria-label="Zoom out">−</button><b title="How far the disc reaches"></b><button type="button" data-r="-1" title="Zoom in: only places close to you" aria-label="Zoom in">+</button></span><button type="button" class="navv-swap"></button></div>` : ""}<div class="navv-gl"></div><div class="navv-disc" title="Closer to the middle is closer to you. Your waypoint is always at the edge." hidden></div><div class="navv-gcap"></div></div>` : ""}`;
   const high = compass && jumpLine ? makeJumpLine(el.querySelector(".navv-jump"), { choice: ask, redraw: () => draw() }) : null;
+  const levelMark = compass && level ? mountLevel(el.querySelector(".navv-level")) : null;
   let lastFrame = null, g = null, faced = "", viewed = null, followed = null;
   const glide = smoothPoint((p) => g?.moveYou(p, fromLatLon(p)), () => g?.seen() ?? 0.0005); // you
   const cam = smoothPoint((p) => g?.turnTo(p), () => g?.seen() ?? 0.0005); // the globe turning
@@ -734,6 +739,7 @@ export function mountNav(el, { es, globe = true, compass = true, onPick, look = 
     if (compass) {
       const c = compassData(s, lastFrame);
       const t = compassText(c);
+      if (kmh) t.rows = t.rows.map(([k, x]) => (k === "Speed" && c.speed != null ? [k, perHour(c.speed)] : k === "Climb" && c.alt && Math.abs(c.alt.vs) >= 0.5 ? [k, `${c.alt.vs > 0 ? "▲ +" : "▼ −"}${perHour(Math.abs(c.alt.vs))}`] : [k, x]));
       const hdg = lastFrame?.vehicle?.state?.flight?.instruments?.heading;
       const dial = el.querySelector(".navv-dial");
       turnBrg = c.mode === "compass" ? c.bearing : null;
@@ -793,8 +799,13 @@ export function mountNav(el, { es, globe = true, compass = true, onPick, look = 
       const chk = el.querySelector(".navv-chk");
       if (chk) chk.hidden = c.mode !== "bearing" || c.travel == null;
       el.querySelector(".navv-name").textContent = t.title;
-      el.querySelector(".navv-big").textContent = !brief ? t.big : c.distance != null ? `${c.guess ? "≈ " : ""}${dist(c.distance)}` : "";
-      if (!brief) {
+      el.querySelector(".navv-big").textContent = !brief ? t.big : brief === "figures" && t.rows.length ? "" : c.distance != null ? `${c.guess ? "≈ " : ""}${dist(c.distance)}` : "";
+      if (brief === "figures") {
+        // Always the same places, so a glance finds them: speed in the ship's own unit, no sentences.
+        const v = c.speed == null ? "—" : kmh ? perHour(c.speed) : lastFrame?.vehicle ? `${Math.round(c.speed).toLocaleString()} m/s` : `${Math.round(c.speed * 3.6)} km/h`, rows = t.rows.map(([k, x]) => (/^(Speed|Getting )/.test(k) ? ["Speed", v] : [k, x]));
+        el.querySelector(".navv-dl").classList.toggle("four", rows.length === 4);
+        el.querySelector(".navv-dl").innerHTML = rows.map(([k, x]) => `<dt>${k}</dt><dd>${esc(x)}</dd>`).join("");
+      } else if (!brief) {
       el.querySelector(".navv-dl").innerHTML = t.rows.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
       // Small overlays: the height advice takes the place of the note, so nothing gets cut off.
       el.querySelector(".navv-hint").textContent = p && !ask ? "" : `${t.hint || ""}${ask ? "" : c.quick ?? ""}`;
@@ -872,7 +883,7 @@ export function mountNav(el, { es, globe = true, compass = true, onPick, look = 
   }
   // Keep the calibration countdown ticking without telemetry too.
   setInterval(() => {
-    if (lastFrame && Date.now() - frameAt > GONE_MS) { lastFrame = null; jump = null; turn.set(null); draw(); }
+    if (lastFrame && Date.now() - frameAt > GONE_MS) { lastFrame = null; jump = null; turn.set(null); levelMark?.(null); draw(); }
     else if (st.get()?.calibrating) draw();
   }, 1000);
   return {
@@ -881,6 +892,7 @@ export function mountNav(el, { es, globe = true, compass = true, onPick, look = 
       lastFrame = frame;
       frameAt = Date.now();
       if (compass) turn.set(frame?.vehicle?.state?.flight?.instruments?.heading);
+      levelMark?.(frame);
       const now = Date.now();
       if (!inQuantum(frame)) seeSpeed(frame);
       if (now - lastDraw > 180) { lastDraw = now; draw(); }

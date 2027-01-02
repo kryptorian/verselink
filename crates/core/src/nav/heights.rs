@@ -8,7 +8,9 @@ use super::{
 };
 
 /// Readings kept per planet or moon.
-const KEEP: usize = 3_000;
+const KEEP: usize = 10_000;
+/// When they are full, heights that the ones before and after on the way tell as well go: up to this far apart.
+const THIN_M: f64 = 2_500.0;
 /// Heights that make sense for ground.
 pub(super) const SPAN: std::ops::RangeInclusive<f64> = -6_000.0..=20_000.0;
 /// Closer than this a new reading takes the place of the old one.
@@ -48,7 +50,7 @@ const NOW_MS: i64 = 10 * 60 * 1000;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Reading {
-    pos: Pos,
+    pub(super) pos: Pos,
     pub(super) t: i64,
     /// The ground above sea level, where a ship said so; else worked out from the distance to the centre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,6 +64,10 @@ pub(super) struct Reading {
 }
 
 impl Reading {
+    /// Measured in flight, where the app had moved the player on to.
+    pub(super) fn on_the_way(&self) -> bool {
+        self.h.is_some() && self.sea.is_none()
+    }
     fn is_ground(&self) -> bool {
         matches!(self.kind.as_str(), "" | "land" | "mouth")
     }
@@ -91,7 +97,7 @@ struct Mark {
 /// The same with its height.
 pub(super) struct Placed {
     pub(super) at: Pos,
-    t: i64,
+    pub(super) t: i64,
     pub(super) h: f64,
     pub(super) ground: bool,
 }
@@ -201,11 +207,39 @@ impl Nav {
         let mut i = 0;
         list.retain(|_| { i += 1; !near[i - 1] });
         if list.len() >= KEEP {
-            // Heights measured from the air first, then the oldest.
+            self.thin_heights(body);
+        }
+        let list = self.explore.heights_mut(body);
+        if list.len() >= KEEP {
+            // Nothing to spare: heights measured from the air first, then the oldest.
             let i = list.iter().position(|r| r.h.is_some() && r.sea.is_none()).unwrap_or(0);
             list.remove(i);
         }
         list.push(r);
+    }
+
+    /// Makes room without losing any ground: takes out heights from the air on even ground, where the line between
+    /// the ones before and after is as good. Every second one at most, so gaps don't grow fast.
+    fn thin_heights(&mut self, body: &str) {
+        let mut own: Vec<(i64, Pos, f64)> = self.readings(body).iter().filter(|r| r.on_the_way() && r.kind.is_empty()).filter_map(|r| Some((r.t, self.local(r.pos, r.t, body)?, r.h?))).collect();
+        own.sort_by_key(|r| r.0);
+        for off in [2.0, 5.0, 10.0, 20.0, 40.0, 80.0] {
+            let mut out = std::collections::BTreeSet::new();
+            let mut i = 1;
+            while i + 1 < own.len() {
+                let (a, m, b) = (&own[i - 1], &own[i], &own[i + 1]);
+                let (x, y) = (flat(a.1, m.1), flat(m.1, b.1));
+                if x + y < THIN_M && flat(a.1, b.1) > (x + y) * 0.9 && (a.2 + (b.2 - a.2) * x / (x + y).max(1.0) - m.2).abs() <= off {
+                    out.insert(m.0);
+                    i += 1;
+                }
+                i += 1;
+            }
+            if out.len() * 20 >= KEEP {
+                self.explore.heights_mut(body).retain(|r| !(r.on_the_way() && out.contains(&r.t)));
+                return;
+            }
+        }
     }
 
     /// Once: takes out heights that versions up to 0.4.126 measured from too high. They read about 0
@@ -249,7 +283,13 @@ impl Nav {
 
     /// The ground under a ship on its way, by the place the app has moved it on to.
     pub(super) fn height_below(&mut self, body: &str, frame: &Value, pos: Pos, t: i64) {
-        if let Some((_, h)) = ship_heights(frame).filter(|(_, h)| SPAN.contains(h)) {
+        // Between 1 and 1.5 km up, 0 may mean no echo; where the sea was just before, it is the sea.
+        let sea = || {
+            let (up, h) = low_sea(frame)?;
+            let (last, here) = (self.readings(body).last()?, self.local(pos, t, body)?);
+            (last.on_the_way() && last.h.is_some_and(|l| l.abs() < 60.0) && flat(self.local(last.pos, last.t, body)?, here) < MEASURE_M).then_some((up, h))
+        };
+        if let Some((_, h)) = ship_heights(frame).or_else(sea).filter(|(_, h)| SPAN.contains(h)) {
             self.add_reading(body, Reading { pos, t, h: Some(h.round()), sea: None, kind: String::new() });
         }
     }
@@ -770,7 +810,7 @@ impl Nav {
         // Water only where the player said there is some.
         let water = self.marks(body).iter().any(|m| m.h == Some(0.0) && m.sea.is_some()) || zero != 0.0;
         let (guess, areas) = self.areas_view(body);
-        json!({ "ground": ground, "guess": guess, "areas": areas, "sea": sea, "zero": zero, "water": water, "dry": self.dry(body), "caves": caves })
+        json!({ "ground": ground, "guess": guess, "areas": areas, "sea": sea, "zero": zero, "water": water, "dry": self.dry(body), "bare": self.bare(body), "caves": caves })
     }
 }
 
@@ -846,6 +886,13 @@ pub(super) fn ship_heights(frame: &Value) -> Option<(f64, f64)> {
     let ground = alt - up.max(0.0);
     let doubtful = up > MEASURE_M || up > 1_000.0 && ground.abs() < 60.0;
     ((up > 0.0 || ins("speed").unwrap_or(0.0) < 5.0) && !doubtful).then_some((alt, ground))
+}
+
+/// The same where a ship is a little too high to be sure that there is sea below.
+fn low_sea(frame: &Value) -> Option<(f64, f64)> {
+    let ins = |k: &str| frame.pointer(&format!("/vehicle/state/flight/instruments/{k}")).and_then(Value::as_f64);
+    let (alt, up) = (ins("altitude")?, ins("radar_altitude")?);
+    (up > 1_000.0 && up <= 1_500.0 && (alt - up).abs() < 60.0).then_some((alt, alt - up))
 }
 
 #[cfg(test)]
@@ -1060,6 +1107,56 @@ mod tests {
         assert!(p["dabs"].as_array().unwrap().len() == 1 && p["dabs"][0][3] == "water" && p["dabs"][0][1].as_f64().unwrap().abs() < 1e-4, "{p}");
         n.unpaint("Daymar").unwrap();
         assert!(n.water_here(None, false, T + 9_000_000).is_err());
+    }
+
+    #[test]
+    fn a_full_store_loses_no_ground_and_the_sea_counts_from_higher_up() {
+        let mut n = nav();
+        let spin = n.saved.spins["Daymar"];
+        let at = |i: usize| { let (o, a) = ((i % 200) as f64 * 250.0 / 295e3, (i / 200) as f64 * 1_000.0 / 295e3); Pos { x: 295e3 * a.cos() * o.cos(), y: 295e3 * a.cos() * o.sin(), z: 295e3 * a.sin() } };
+        // Lanes over flat ground with a hill now and then.
+        let h = |i: usize| if i % 50 == 25 { 300.0 } else { 20.0 };
+        *n.explore.heights_mut("Daymar") = (0..KEEP).map(|i| { let t = T + i as i64; Reading { pos: spin.to_system(at(i), t), t, h: Some(h(i)), sea: None, kind: String::new() } }).collect();
+        n.add_reading("Daymar", Reading { pos: spin.to_system(at(KEEP), T + 99_999), t: T + 99_999, h: Some(7.0), sea: None, kind: String::new() });
+        let left = n.readings("Daymar");
+        assert!((KEEP / 3..KEEP * 3 / 4).contains(&left.len()), "{}", left.len());
+        assert!(left[0].t == T && left.iter().filter(|r| r.h == Some(300.0)).count() == KEEP / 50);
+        // 1,013 m over the sea: not sure by itself, but right after other sea it is.
+        let t = T + 200_000;
+        let (here, next) = (Pos { x: 0.0, y: 295e3, z: 0.0 }, Pos { x: 500.0, y: 295e3, z: 0.0 });
+        let before = n.readings("Daymar").len();
+        n.explore.heights_mut("Daymar").last_mut().unwrap().h = Some(500.0);
+        n.height_below("Daymar", &ship(1_013.0, 1_013.0), spin.to_system(here, t), t);
+        assert_eq!(n.readings("Daymar").len(), before);
+        n.height_below("Daymar", &ship(700.0, 700.0), spin.to_system(here, t), t);
+        n.height_below("Daymar", &ship(1_013.0, 1_013.0), spin.to_system(next, t + 1), t + 1);
+        assert_eq!(n.readings("Daymar").len(), before + 2);
+    }
+
+    #[test]
+    fn a_hill_measured_later_stands_out_of_painted_water() {
+        let mut n = nav();
+        let spin = n.saved.spins["Daymar"];
+        let put = |n: &mut Nav, x: f64, h: f64, t: i64| { let o = x / 295e3; n.add_reading("Daymar", Reading { pos: spin.to_system(Pos { x: 295e3 * o.cos(), y: 295e3 * o.sin(), z: 0.0 }, t), t, h: Some(h), sea: None, kind: String::new() }); };
+        // The sea as the player painted it, before anyone knew of the hill in its middle; its top is flat.
+        n.paint("Daymar", &json!([[0.0, 0.0, 4_000.0 / 295e3, "water", true]]), T).unwrap();
+        for i in -18..=18 {
+            let x = f64::from(i) * 200.0;
+            put(&mut n, x, if x.abs() < 900.0 { 150.0 } else { 0.0 }, T + 1_000 + i64::from(i));
+        }
+        let bare = n.bare("Daymar");
+        let out = |x: f64| bare.iter().any(|b| (b[1] * 295e3 - x).abs() < b[2] * 295e3);
+        assert!(out(0.0) && out(700.0) && out(-700.0) && !out(1_300.0) && !out(-2_000.0), "{bare:?}");
+        assert!(bare.len() < 10);
+        let marks = n.marked("Daymar", 295e3).0;
+        assert_eq!(n.water_levels("Daymar", &marks), [Some(0.0)]);
+        // A lake up there, painted where its height was known: it stays water.
+        n.paint("Daymar", &json!([[0.0, 0.0, 600.0 / 295e3, "water", true]]), T + 9_000).unwrap();
+        let bare = n.bare("Daymar");
+        assert!(!bare.iter().any(|b| (b[1] * 295e3).abs() < 500.0), "{bare:?}");
+        // Without any water there is nothing to stand out of.
+        n.clear_paint("Daymar");
+        assert!(n.bare("Daymar").is_empty());
     }
 
     #[test]

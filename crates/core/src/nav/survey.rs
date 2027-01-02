@@ -386,17 +386,27 @@ impl Nav {
         let (m, r) = (plan.middle, self.saved.spins.get(&s.body)?.r_m);
         let here = on_ball(m.0, m.1, r);
         let ground: Vec<(f64, f64, f64)> = self.placed(&s.body).0.iter().filter(|p| p.ground && super::heights::flat(here, p.at) < far * 1.5).map(|p| { let (x, y) = plan.flat(ll(p.at)); (x, y, p.h - zero) }).filter(|p| p.0.abs() < far && p.1.abs() < far).collect();
-        let paint: Vec<(At, f64, Ground)> = self.paint_near(&s.body, m.0, m.1, half * 1.5 / r, s.applied, now_ms).into_iter().map(|Said { lat, lon, r: wide, what }| (plan.flat((lat, lon)), wide * r, what)).collect();
+        let paint: Vec<(At, f64, Ground, Option<f64>)> = self.paint_near(&s.body, m.0, m.1, half * 1.5 / r, s.applied, now_ms).into_iter().map(|Said { lat, lon, r: wide, what, level }| (plan.flat((lat, lon)), wide * r, what, level.map(|h| h - zero))).collect();
         // Where a ship stood is land, unless the player painted it since.
         let stood: Vec<(At, f64)> = self.dry(&s.body).into_iter().map(|[a, o, w]| (plan.flat((a, o)), (w * r).min(super::heights::DRY_M * 2.0))).collect();
         let said = |p: At| {
-            let on = paint.iter().rev().find(|(c, w, _)| apart(*c, p) < *w).map(|(c, _, what)| match what {
+            let on = paint.iter().rev().find(|(c, w, ..)| apart(*c, p) < *w).map(|(c, _, what, _)| match what {
                 Ground::Shore(way) => if (p.0 - c.0) * way.sin() + (p.1 - c.1) * way.cos() > 0.0 { Ground::Water } else { Ground::Land },
                 w => *w,
             });
             on.filter(|g| *g != Ground::Open).unwrap_or(if stood.iter().any(|(c, w)| apart(*c, p) < *w) { Ground::Land } else { Ground::Open })
         };
-        let f = Field::new(s.size, &ground, said, s.near(), s.reach());
+        let mut f = Field::new(s.size, &ground, said, s.near(), s.reach());
+        // Ground measured since that stands out of painted water isn't water.
+        for i in 0..N * N {
+            if f.said[i] != Ground::Water || f.known[i] != Known::Measured {
+                continue;
+            }
+            let p = f.middle(i);
+            if paint.iter().rev().find(|(c, w, ..)| apart(*c, p) < *w).and_then(|m| m.3).is_some_and(|l| f64::from(f.h[i]) > l + super::paint::OUT_M) {
+                f.said[i] = Ground::Open;
+            }
+        }
         Some((plan, f))
     }
 

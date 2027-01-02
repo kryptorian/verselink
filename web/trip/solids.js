@@ -134,8 +134,9 @@ export function rocksArt(name, r, cam, sun) {
 /** How big the mouth of a jump point is next to the cloud around it. */
 export const MOUTH = 0.028;
 /** A jump point reaching about `r` pixels around 0, 0: a wide cloud drawn into arches and dark strands by a small
- *  bright mouth in its middle. `colours`: the lightest first (systems.js); `id`: makes its gradients its own. */
-export function gateArt(name, r, cam, [hi, mid, lo], id) {
+ *  bright mouth in its middle. `colours`: the lightest first (systems.js); `id`: makes its gradients its own;
+ *  `mouth`: wider where it is only a picture (the Trade page). */
+export function gateArt(name, r, cam, [hi, mid, lo], id, mouth = MOUTH) {
   const spots = `<defs><radialGradient id="${id}g"><stop offset="0" stop-color="${mid}" stop-opacity=".62"/><stop offset=".4" stop-color="${mid}" stop-opacity=".26"/><stop offset="1" stop-color="${lo}" stop-opacity="0"/></radialGradient><radialGradient id="${id}h"><stop offset="0" stop-color="#fff"/><stop offset=".16" stop-color="${hi}" stop-opacity=".95"/><stop offset=".42" stop-color="${mid}" stop-opacity=".45"/><stop offset="1" stop-color="${mid}" stop-opacity="0"/></radialGradient>`;
   if (r < 14) return `${spots}</defs><circle r="${n1(r * 1.3)}" fill="url(#${id}g)"/><circle r="${n1(Math.max(3.4, r * 0.55))}" fill="url(#${id}h)"/>`;
   const rnd = dice(name), turn = tumbled(rnd() * TAU, 0.5 + rnd() * 0.3, rnd() * TAU), to = (v) => cam.to(...turn(v)), at = (q) => `${n1(q.x)} ${n1(-q.y)}`;
@@ -154,8 +155,8 @@ export function gateArt(name, r, cam, [hi, mid, lo], id) {
     p.forEach((q, k) => { const b = p[Math.min(p.length - 1, k + 1)], c = p[Math.max(0, k - 1)], x = b.x - c.x, y = b.y - c.y, m = Math.hypot(x, y) || 1, w = wide * Math.sin(((k + 0.3) / p.length) * Math.PI) ** 0.8; left.push({ x: q.x - (y / m) * w, y: q.y + (x / m) * w }); right.unshift({ x: q.x + (y / m) * w, y: q.y - (x / m) * w }); });
     return `<path d="M${[...left, ...right].map(at).join("L")}Z" opacity="${(0.3 + rnd() * 0.35).toFixed(2)}"/>`;
   }).join("");
-  const m = r * MOUTH, ring = m < 5 ? "" : `<circle r="${n1(m)}" fill="#010206"/><path d="M${Array.from({ length: 40 }, (_, i) => { const a = (i / 40) * TAU, q = m * (1 + (rnd() - 0.5) * 0.12); return `${n1(Math.cos(a) * q)} ${n1(Math.sin(a) * q)}`; }).join("L")}Z" fill="none" stroke="${hi}" stroke-width="${n1(Math.max(0.8, m * 0.12))}"/>`;
+  const m = r * mouth, ring = m < 5 ? "" : `<circle r="${n1(m)}" fill="#010206"/><path d="M${Array.from({ length: 40 }, (_, i) => { const a = (i / 40) * TAU, q = m * (1 + (rnd() - 0.5) * 0.12); return `${n1(Math.cos(a) * q)} ${n1(Math.sin(a) * q)}`; }).join("L")}Z" fill="none" stroke="${hi}" stroke-width="${n1(Math.max(0.8, m * 0.12))}"/>`;
   return `${spots}<radialGradient id="${id}a" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${n1(r)}"><stop offset="0" stop-color="${hi}"/><stop offset=".22" stop-color="${mid}"/><stop offset=".6" stop-color="${mid}" stop-opacity=".45"/><stop offset="1" stop-color="${lo}" stop-opacity="0"/></radialGradient><filter id="${id}b" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="${(3.4 / r).toFixed(4)}" numOctaves="3" seed="${Math.floor(rnd() * 99)}"/><feDisplacementMap in="SourceGraphic" scale="${n1(Math.min(120, r * 0.2))}" xChannelSelector="R" yChannelSelector="G"/><feGaussianBlur stdDeviation="${n1(Math.min(8, r * 0.009))}"/></filter></defs>
     ${clouds}<circle r="${n1(r * 1.25)}" fill="url(#${id}g)" opacity=".5"/><g filter="url(#${id}b)" opacity=".86"><g fill="none" stroke="url(#${id}a)" stroke-linecap="round" stroke-linejoin="round">${arches}</g><g fill="#02060e">${strands}</g></g>
-    <circle r="${n1(Math.max(6, m * 4.5))}" fill="url(#${id}h)"/>${ring}`;
+    <circle class="mouth" r="${n1(Math.max(6, m * 4.5))}" fill="url(#${id}h)"/>${ring}`;
 }

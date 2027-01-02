@@ -95,6 +95,7 @@ mod hail_place;
 mod marks;
 mod naming;
 mod roleplay;
+mod trade;
 mod footage;
 mod layouts;
 mod montage;
@@ -173,6 +174,8 @@ struct App {
     foot_pick: std::sync::Mutex<Option<bool>>,
     /// Trade data from UEX, asked for only with what the player picks on the Trade page.
     uex: crate::uex::Uex,
+    /// What is on board, prices, and the copilot's part in trading (server/trade.rs).
+    trade: trade::Desk,
     /// Location bookmarks and the fly-back guide (nav.rs), saved in data_dir/bookmarks.json.
     nav: std::sync::Mutex<crate::nav::Nav>,
     /// Points and titles for mapping and low flying (mapper.rs), saved in data_dir/mapper.json.
@@ -626,6 +629,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
         })),
         tablet: crate::tablet::Tablet::new(&opts.data_dir),
         uex: crate::uex::Uex::new(),
+        trade: trade::Desk::load(&opts.data_dir),
         nav: std::sync::Mutex::new(crate::nav::Nav::load(Some(opts.data_dir.join("bookmarks.json")))),
         roleplay: std::sync::Mutex::new(crate::roleplay::Desk::with(crate::roleplay::Own::load(&opts.data_dir.join(roleplay::OWN_FILE)))),
         radio: radio::Radio::load(&opts.data_dir),
@@ -681,6 +685,7 @@ pub async fn start(opts: Options) -> Result<Running, String> {
     radio::hails::begin(&app);
     radio::news::begin(&app);
     radio::landing::begin(&app);
+    trade::begin(&app);
     // Locations, opt-in: watch the clipboard for the game's /showlocation line. Only text that is
     // exactly that ("Coordinates: x:.. y:.. z:..") is used; anything else on the clipboard is
     // ignored and never kept, logged or sent. Nothing is done in the game.
@@ -1039,6 +1044,8 @@ fn router(app: St) -> Router {
         .route("/api/org/{action}", post(org_action))
         .route("/api/client", get(client_info))
         .route("/api/uex/{resource}", get(uex_get))
+        .route("/api/trade", get(trade::info))
+        .route("/api/trade/{what}", get(trade::get_list).post(trade::act))
         .route("/api/lists/{kind}", get(list_get).post(list_set))
         .merge(pins::routes())
         .route("/api/nav", get(nav_get))
@@ -2626,10 +2633,15 @@ async fn ask_local(app: &App, s: &crate::copilot::CopilotSettings, p: crate::ai:
 
 /// A question about the player's own ship and state, answered out loud.
 async fn ask_copilot(app: &App, s: &crate::copilot::CopilotSettings, question: &str) -> Result<String, String> {
-    let system = format!("{}\nMapping of planets: {}", crate::copilot::ask_system(app.hub.last_frame_value().as_ref()), app.mapper.lock().unwrap().words());
-    let a = ask_local(app, s, crate::ai::Prompt { system, user: crate::copilot::ask_question(question), max_tokens: 160, loose: false, schema: None }).await?;
+    let a = ask_text(app, s, question).await?;
     app.hub.say(&a, "ai");
     Ok(a)
+}
+
+/// The same, only in writing.
+async fn ask_text(app: &App, s: &crate::copilot::CopilotSettings, question: &str) -> Result<String, String> {
+    let system = format!("{}\nMapping of planets: {}{}", crate::copilot::ask_system(app.hub.last_frame_value().as_ref()), app.mapper.lock().unwrap().words(), trade::briefing(app));
+    ask_local(app, s, crate::ai::Prompt { system, user: crate::copilot::ask_question(question), max_tokens: 160, loose: false, schema: None }).await
 }
 
 /// Whether push-to-talk may be a question: switched on, and there is an AI to ask.
@@ -2829,6 +2841,16 @@ async fn voice_attempt(app: &Arc<App>, a: VoiceAttempt) {
     if let Some(w) = a.said.as_deref().filter(|_| pending.is_none() && naming::open(app)) {
         if naming::said(app, w).is_some() {
             set_ptt(app, "heard", w);
+            entry["result"] = json!("heard");
+            log_voice(app, entry);
+            return;
+        }
+    }
+    // Cargo, prices and runs: the app knows the answer by itself.
+    if let Some(w) = a.said.as_deref().filter(|w| pending.is_none() && trade::wants(app, w)) {
+        if let Some(line) = trade::said(app, w).await {
+            set_ptt(app, "answered", &line);
+            app.hub.say(&line, "voice");
             entry["result"] = json!("heard");
             log_voice(app, entry);
             return;
@@ -3624,6 +3646,12 @@ async fn copilot_action(State(app): State<St>, Path(action): Path<String>, heade
             let said = text("text");
             if let Some(reply) = Some(()).filter(|()| pending_options(&app).is_none()).and_then(|()| marker_said(&app, &said).or_else(|| naming::said(&app, &said))) {
                 return Json(json!({ "ok": true, "heard": said, "reply": reply, "action": null })).into_response();
+            }
+            if pending_options(&app).is_none() && trade::wants(&app, &said) {
+                if let Some(reply) = trade::said(&app, &said).await {
+                    app.hub.say(&reply, "voice");
+                    return Json(json!({ "ok": true, "heard": said, "reply": reply, "action": null })).into_response();
+                }
             }
             let known = crate::listen::match_said(&said, false, &app.listen.learned());
             if let Some(p) = known.filter(|_| crate::meaning::resolve(&said).is_none()) {

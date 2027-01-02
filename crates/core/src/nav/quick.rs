@@ -242,7 +242,7 @@ mod tests {
         n.paint("Daymar", &json!([[0.5, 0.5, 0.01, "water"]]), t).unwrap();
         assert!(n.undo_mark().is_err() && n.painted("Daymar")["dabs"].as_array().unwrap().len() == 2);
         // Long after the last position nobody knows.
-        assert!(n.save_here("", "cave", "", Some(&f), t + 3_600_000).is_err());
+        assert!(n.save_here("", "cave", "", Some(&f), t + 7_200_000).is_err());
         // There now: exact, and it can be shared.
         n.land_here(Some(&f), true, t).unwrap();
         let id = n.save_here("", "cave", "", Some(&f), t).unwrap().id;

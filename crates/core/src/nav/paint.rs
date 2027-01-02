@@ -122,6 +122,8 @@ pub(super) struct Said {
     pub(super) lon: f64,
     pub(super) r: f64,
     pub(super) what: Ground,
+    /// How high the water stands there, if a height tells it.
+    pub(super) level: Option<f64>,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Ground {
@@ -144,6 +146,41 @@ fn thin(new: &Value) -> Vec<Dab> {
         }
     }
     out
+}
+
+/// Ground measured this much higher than painted water stands out of it, in metres.
+pub(super) const OUT_M: f64 = 12.0;
+/// A height this close to the middle of a dab tells how high its water stands.
+const MIDDLE_M: f64 = 300.0;
+/// How far bare ground reaches around a height, at least and at most.
+const BARE_M: (f64, f64) = (100.0, 600.0);
+
+/// Measured heights, by latitude, to find those under a dab fast.
+pub(super) struct Heights(Vec<(f64, Pos, f64, i64)>);
+
+impl Heights {
+    /// From 1 on the ball: each with its distance (radians), its height and when it was measured.
+    fn within(&self, lat: f64, at: Pos, r: f64) -> impl Iterator<Item = (f64, f64, i64)> + '_ {
+        let from = self.0.partition_point(|p| p.0 < lat - r);
+        self.0[from..].iter().take_while(move |p| p.0 <= lat + r).map(move |p| (p.1.sub(at).len(), p.2, p.3)).filter(move |p| p.0 < r)
+    }
+
+    /// How high the water of a dab stands: as the ground in its middle was when it was painted, else as the
+    /// lowest ground in it. A hill measured later must not lift it.
+    fn level(&self, d: &Dab, r_m: f64) -> Option<f64> {
+        let (mut low, mut middle) = (f64::INFINITY, None::<(f64, f64)>);
+        for (far, h, t) in self.within(d.0, unit(d.0, d.1), d.2) {
+            low = low.min(h);
+            if far * r_m < MIDDLE_M && t <= d.5 && middle.is_none_or(|m| far < m.0) {
+                middle = Some((far, h));
+            }
+        }
+        middle.map(|m| m.1).or(low.is_finite().then_some(low))
+    }
+}
+
+fn unit(lat: f64, lon: f64) -> Pos {
+    Pos { x: lat.cos() * lon.cos(), y: lat.cos() * lon.sin(), z: lat.sin() }
 }
 
 /// `new`, one stroke, on top of `old`.
@@ -388,9 +425,11 @@ impl Nav {
     /// The player's paint within `reach` (radians) of a place, in the order it lies, without the strokes made at `but`.
     pub(super) fn paint_near(&self, body: &str, lat: f64, lon: f64, reach: f64, but: i64, now_ms: i64) -> Vec<Said> {
         let here = Dab(lat, lon, 0.0, String::new(), false, 0);
+        let (heights, r_m) = self.heights_by_lat(body);
         self.own_dabs(body, now_ms).into_iter().filter(|d| (but == 0 || d.5 != but) && d.apart(&here) < d.2 + reach).filter_map(|d| {
             let what = match (d.3.as_str(), shore(&d.3)) { (_, Some(way)) => Ground::Shore(way.to_radians()), ("water", _) => Ground::Water, ("" | "ice", _) => Ground::Open, _ => Ground::Land };
-            Some(Said { lat: d.0, lon: d.1, r: d.2, what })
+            let level = (what == Ground::Water).then(|| heights.level(&d, r_m)).flatten();
+            Some(Said { lat: d.0, lon: d.1, r: d.2, what, level })
         }).collect()
     }
 
@@ -417,15 +456,63 @@ impl Nav {
         true
     }
 
-    /// What the player said is water, land or a beach, as (latitude, longitude, radius, kind) in the order it is
+    pub(super) fn heights_by_lat(&self, body: &str) -> (Heights, f64) {
+        let mut all: Vec<_> = self.placed(body).0.iter().filter(|p| p.ground).map(|p| { let (a, o) = super::heights::ll(p.at); (a, unit(a, o), p.h, p.t) }).collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        (Heights(all), self.saved.spins.get(body).map_or(1.0, |s| s.r_m))
+    }
+
+    /// Measured ground that stands out of the water painted over it: latitude, longitude and radius in
+    /// radians, about halfway to the next ground as low as the water.
+    pub(super) fn bare(&self, body: &str) -> Vec<[f64; 3]> {
+        let dabs = self.all_dabs(body).0;
+        if !dabs.iter().any(|d| d.3 == "water") {
+            return Vec::new();
+        }
+        let (heights, r_m) = self.heights_by_lat(body);
+        // The last dab over a height says what is there.
+        let mut over: Vec<Option<usize>> = vec![None; heights.0.len()];
+        for (i, d) in dabs.iter().enumerate() {
+            let (at, r) = (unit(d.0, d.1), d.2);
+            let from = heights.0.partition_point(|p| p.0 < d.0 - r);
+            for (k, p) in heights.0[from..].iter().enumerate().take_while(|(_, p)| p.0 <= d.0 + r) {
+                if p.1.sub(at).len() < r {
+                    over[from + k] = Some(i);
+                }
+            }
+        }
+        let mut levels: BTreeMap<usize, Option<f64>> = BTreeMap::new();
+        let mut out: Vec<(Pos, [f64; 3])> = Vec::new();
+        for (k, i) in over.iter().enumerate() {
+            let Some(i) = i.filter(|i| dabs[*i].3 == "water") else { continue };
+            let p = heights.0[k];
+            let Some(level) = *levels.entry(i).or_insert_with(|| heights.level(&dabs[i], r_m)) else { continue };
+            if p.2 <= level + OUT_M || out.iter().rev().take(200).any(|(at, b)| at.sub(p.1).len() < b[2] * 0.3) {
+                continue;
+            }
+            let reach = BARE_M.1 * 2.0 / r_m;
+            let next = heights.within(p.0, p.1, reach).filter(|o| o.1 <= level + OUT_M).map(|o| o.0).fold(reach, f64::min);
+            let lon = p.1.y.atan2(p.1.x);
+            out.push((p.1, [p.0, lon, (next / 2.0).clamp(BARE_M.0 / r_m, BARE_M.1 / r_m)]));
+        }
+        out.into_iter().map(|o| o.1).collect()
+    }
+
+    /// How high each water of `marked` stands over the sea, by its place in that list.
+    pub(super) fn water_levels(&self, body: &str, marks: &[(f64, f64, f64, String, i64)]) -> Vec<Option<f64>> {
+        let ((heights, r_m), zero) = (self.heights_by_lat(body), self.zero(body));
+        marks.iter().map(|m| (m.3 == "water").then(|| heights.level(&Dab(m.0, m.1, m.2, m.3.clone(), false, m.4), r_m)).flatten().map(|h| h - zero)).collect()
+    }
+
+    /// What the player said is water, land or a beach, as (latitude, longitude, radius, kind, when it was painted) in the order it is
     /// drawn, as on the map (`withDry` in ground.js), and the kind of world.
-    pub(super) fn marked(&self, body: &str, r_m: f64) -> (Vec<(f64, f64, f64, String)>, String) {
+    pub(super) fn marked(&self, body: &str, r_m: f64) -> (Vec<(f64, f64, f64, String, i64)>, String) {
         let dry: Vec<Dab> = self.dry(body).into_iter().map(|[a, o, r]| Dab(a, o, r, "land".into(), false, 0)).collect();
-        let Some(m) = self.paint.maps.get(body) else { return (dry.into_iter().map(|d| (d.0, d.1, d.2, d.3)).collect(), String::new()) };
+        let Some(m) = self.paint.maps.get(body) else { return (dry.into_iter().map(|d| (d.0, d.1, d.2, d.3, d.5)).collect(), String::new()) };
         let dabs = self.all_dabs(body).0;
         let beach = |d: &Dab| dabs.iter().any(|b| shore(&b.3).is_some() && b.apart(d) < 500.0 / r_m);
         let over: Vec<Dab> = dry.iter().filter(|d| !beach(d)).map(|d| Dab(d.0, d.1, super::heights::DRY_M / r_m, d.3.clone(), false, 0)).collect();
-        (dry.into_iter().chain(dabs).chain(over).map(|d| (d.0, d.1, d.2, d.3)).collect(), m.world.clone())
+        (dry.into_iter().chain(dabs).chain(over).map(|d| (d.0, d.1, d.2, d.3, d.5)).collect(), m.world.clone())
     }
 
     /// Whether the player said what is here: in painted water or land, or at a beach up to `near` away (radians).

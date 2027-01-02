@@ -22,6 +22,7 @@ float noise(vec3 x) {
   return mix(mix(mix(h(c), h(c + ivec3(1,0,0)), f.x), mix(h(c + ivec3(0,1,0)), h(c + ivec3(1,1,0)), f.x), f.y),
              mix(mix(h(c + ivec3(0,0,1)), h(c + ivec3(1,0,1)), f.x), mix(h(c + ivec3(0,1,1)), h(c + ivec3(1,1,1)), f.x), f.y), f.z);
 }
+const vec3 SEA = vec3(.07, .19, .29), SHALLOW = vec3(.14, .33, .42);
 const mat3 TURN = mat3(0., .8, .6, -.8, .36, -.48, -.6, -.48, .64);
 // The heights around a place on the ball (relief.js): metres and how sure; the finer piece first.
 vec2 piece(sampler2D t, vec3 w, vec3 m, vec3 e, vec3 n, float half1, out float in1) {
@@ -76,21 +77,25 @@ void main() {
   if (caps > 0.) { float ice = smoothstep(caps - .02, caps + .02, abs(w.z) + (land - .5) * .2 + hill * .02); c = mix(c, vec3(.88, .94, .98), ice); wet *= 1. - ice; }
   if (glow > 0.) shine = 1. - smoothstep(.0, .035, abs(noise(w * 7. + seed + land) - .5) + .02 * (1. - land));
   if (lights > 0.) { vec3 g3 = abs(fract(w * 60. + .5) - .5) / fwidth(w * 60.); float street = 1. - min(min(g3.x, g3.y), min(g3.z, 1.)); c *= 1. - .22 * street; shine = step(.86, noise(floor(w * 60.) * 3.1 + seed)) * .3; }
+  vec2 here = hilly ? rise(w) : vec2(0.); float over = here.x - seaAt;
   // What the player painted, with an uneven edge.
   vec4 g = texture(ground, (seenAt + vec2(hill, land - .5) * 16. + fine * 1.5) / size);
   // Land beside the water's edge (LAND in ground.js) comes in the same picture; only its red differs.
   float shoreLand = g.a > .01 ? clamp((g.r / g.a - .149) / .851, 0., 1.) * g.a : 0.;
   if (shoreLand > 0.) { g = vec4(.149, .463, .722, 1.) * (g.a - shoreLand); if (sea > 0.) c = mix(c, mix(low, high3, t), shoreLand); wet *= 1. - shoreLand; }
+  float marked = 0.; // how much of it is marked water
   if (g.a > .01) {
     vec3 p = g.rgb / g.a; float blue = smoothstep(.3, .45, p.b - p.r), green = smoothstep(.04, .16, p.g - max(p.r, p.b)), hot = smoothstep(.55, .75, p.r - p.b);
-    c = mix(c, p * (1. + fine * green * .5 + hill * .35 * blue), g.a); wet = mix(wet, blue, g.a); shine = mix(shine, hot * (.4 + hill), g.a);
+    // Marked water looks like the water the heights show (water1 below), a little paler where that gets shallow.
+    marked = blue * g.a; p = mix(p, mix(SEA, SHALLOW, min(.5, smoothstep(-1., 6., over) * step(.05, here.y))) * (1. + fine * .12), blue);
+    c = mix(c, p * (1. + fine * green * .5 + hill * .12 * blue), g.a); wet = mix(wet, blue, g.a); shine = mix(shine, hot * (.4 + hill), g.a);
   }
   // The heatmap of heights: the made-up surface steps back, and paint stays on top.
-  vec2 here = hilly ? rise(w) : vec2(0.); vec3 N = P;
+  vec3 N = P;
   vec4 warm = heated > 0. ? vec4(texture(ramp, vec2(pow(clamp((here.x - low0) / span, 0., 1.), .85) * .996 + .002, .5)).rgb, .92 * clamp(here.y, 0., 1.)) : vec4(0.); warm.rgb *= 1. + bareGround * (hill * .9 + fine * .25);
-  // Ground at sea level is water. Measured well below it, it's a dry basin: from a ship the height ends at the water.
-  float over = here.x - seaAt, water1 = bareGround * smoothstep(7., 2.5, over) * smoothstep(-25., -14., over) * step(.05, here.y) * (1. - shoreLand);
-  warm.rgb = mix(warm.rgb, mix(vec3(.07, .19, .29), vec3(.14, .33, .42), smoothstep(-1., 6., over)) * (1. + fine * .12), water1); warm = vec4(warm.rgb, warm.a * (1. - g.a * (overall > 0. ? smoothstep(.3, .45, (g.b - g.r) / max(g.a, .01)) : 1.)));
+  // Ground at sea level is water, and marking it changes nothing there, so the mark has no rim. Measured well below it, it's a dry basin: from a ship the height ends at the water.
+  float water1 = bareGround * smoothstep(7., 2.5, over) * smoothstep(-25., -14., over) * step(.05, here.y) * (1. - shoreLand);
+  warm.rgb = mix(warm.rgb, mix(SEA, SHALLOW, smoothstep(-1., 6., over)) * (1. + fine * .12), water1); warm = vec4(warm.rgb, warm.a * (1. - g.a * (1. - water1) * (overall > 0. ? smoothstep(.3, .45, (g.b - g.r) / max(g.a, .01)) : 1.)));
   if (heated > 0.) { c = mix(c, vec3(dot(c, vec3(.3, .55, .15))) * .55 + vec3(.01, .03, .05), .75 * (1. - g.a)); c = mix(c, warm.rgb, warm.a); wet *= mix(.25, 1., g.a); shine *= g.a; }
   if (hilly) {
     vec3 t1 = normalize(cross(vec3(0., 1., .01), P)), t2 = cross(P, t1); float e = max(half0 > 0. ? half0 / 128. : half1 / 128., 1.2 / R);
@@ -105,7 +110,8 @@ void main() {
   if (hilly) {
     // Light and shade of the slopes, and lines of the same height.
     vec3 T = normalize(vec3(-.62, .5, .6)); float shade = max(0., dot(N, T)) - max(0., dot(P, T)), steep = 1. - dot(N, P);
-    slopes = clamp(1. + shade * 1.5 - steep * .25, mix(.25, .6, ball), 1.75); light *= slopes; wet *= 1. - smoothstep(.0, .02, steep);
+    slopes = clamp(1. + shade * 1.5 - steep * .25, mix(.25, .6, ball), 1.75); light *= mix(slopes, 1., marked * .7); // water lies flat
+    wet *= 1. - smoothstep(.0, .02, steep);
     float ink = lines, near1 = lines > 1. ? 1. : smoothstep(.004, .02, fwidth(here.x / gap));
     float few = step(max(1., gap * .3), abs(here.x)) * step(.5, here.y), f = fwidth(here.x / gap), l = abs(fract((here.x + basis) / gap + .5) - .5) / max(f, 1e-6), l5 = abs(fract((here.x + basis) / gap / 5. + .5) - .5) / max(f / 5., 1e-6);
     inked = 1. - (1. - smoothstep(.3, 1.3, l)) * .3 * ink * smoothstep(.45, .2, f) * near1 * few - (1. - smoothstep(.7, 1.8, l5)) * .4 * ink * smoothstep(1.5, .7, f) * near1 * few; c *= inked;

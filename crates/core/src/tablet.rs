@@ -179,8 +179,8 @@ fn allowed_route(method: &Method, path: &str) -> bool {
     ];
     const PRESS: [&str; 5] = ["/api/action", "/api/layouts/save", "/api/layouts/use", "/api/layouts/delete", "/api/voice-log/pick"];
     match *method {
-        Method::GET | Method::HEAD => READ.contains(&path) || path.starts_with("/api/uex/") || path.starts_with("/api/lists/") || path.starts_with("/api/blackbox/item/"),
-        Method::POST => PRESS.contains(&path) || path.starts_with("/api/lists/") || path.starts_with("/api/nav/"),
+        Method::GET | Method::HEAD => READ.contains(&path) || path.starts_with("/api/uex/") || path == "/api/trade" || path.starts_with("/api/trade/") || path.starts_with("/api/lists/") || path.starts_with("/api/blackbox/item/"),
+        Method::POST => PRESS.contains(&path) || path.starts_with("/api/trade/") || path.starts_with("/api/lists/") || path.starts_with("/api/nav/"),
         _ => false,
     }
 }

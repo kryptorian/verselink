@@ -19,9 +19,17 @@ const LEFT_SHARE: f64 = 0.03;
 const LEFT_M: f64 = 5e6;
 /// Faster than ships fly.
 const JUMP_MS: f64 = 2_500.0;
-/// The estimate of where you are is followed this long after a position.
-const FOLLOW_MS: i64 = 20 * 60 * 1000;
+/// The estimate of where you are is followed this long after a position; the next one puts right what was
+/// measured meanwhile (`straighten`). After the first time the player hears that a new one would help.
+const FOLLOW_MS: i64 = 90 * 60 * 1000;
+const REMIND_MS: i64 = 20 * 60 * 1000;
+const REMIND_M: f64 = 20_000.0;
+/// The estimate may be this far off for the way flown, or so many metres; else something else happened.
+const OFF_SHARE: f64 = 0.3;
+const OFF_M: f64 = 3_000.0;
 const GAP_MS: i64 = 15_000;
+/// The game may be silent for this long while the ship flies on as before.
+const BREAK_MS: i64 = 60_000;
 /// Uncovered around you: on foot, and in a ship by its height.
 const FOOT_M: f64 = 1_500.0;
 const WIDEST_M: f64 = 50_000.0;
@@ -83,6 +91,10 @@ struct Over {
     /// Metres since the last piece, and since the last height.
     moved: f64,
     measured: f64,
+    /// Metres flown since that position, and when each piece and height was taken on the way.
+    flown: f64,
+    way: Vec<(i64, f64)>,
+    reminded: bool,
 }
 
 #[derive(Default)]
@@ -95,6 +107,9 @@ pub(super) struct Explore {
     arrived: Option<Arrived>,
     pub(super) objective: Option<objective::Objective>,
     over: Option<Over>,
+    /// The place above this planet got lost on the way: nothing goes on the map until the next position.
+    /// With whether the player has heard of it.
+    lost: Option<(String, bool)>,
     last_ms: i64,
     pub(super) speed: f64,
     /// Water spreading with the ship.
@@ -279,7 +294,7 @@ impl Nav {
         self.explore.speed = v;
         let qt = &ship["quantum_travel"];
         if qt["state"] == "QUANTUM_TRAVEL_STATE_TRAVELING" {
-            (self.explore.arrived, self.explore.over, self.explore.objective) = (None, None, None);
+            (self.explore.arrived, self.explore.over, self.explore.objective, self.explore.lost) = (None, None, None, None);
             let left = qt["remaining_distance_m"].as_f64();
             let name = qt.pointer("/destination/display_name").and_then(Value::as_str).unwrap_or("").trim();
             let j = self.explore.jump.get_or_insert_with(|| (String::new(), 0.0, None));
@@ -366,7 +381,7 @@ impl Nav {
 
     /// Where the ship is over a planet, for the live terrain: { known, calibrated, fix_ms, ground, marks }, with the
     /// heights measured before `before` as metres right (compass 90) and up (compass 0) of the ship;
-    /// marks: the same with their radius, kind ("water", "land", "shore", "" for wiped) and the way to the water.
+    /// marks: the same with their radius, kind ("water", "land", "shore", "" for wiped), the way to the water and how high the water stands.
     pub fn around(&self, frame: Option<&Value>, before: i64, now_ms: i64) -> Value {
         const FAR_M: f64 = 25_000.0;
         use std::f64::consts::PI;
@@ -386,11 +401,14 @@ impl Nav {
             (x.hypot(y) < FAR_M).then(|| [(x * e).round(), (y * n).round(), h.round()])
         }).collect();
         let (marks, world) = self.marked(&o.body, o.r);
-        let marks: Vec<Value> = marks.into_iter().filter_map(|(lat, lon, r, kind)| {
+        // Only those near the ship: their water level takes a look at the heights in them.
+        let marks: Vec<_> = marks.into_iter().filter(|m| { let (x, y) = flat(m.0, m.1); x.hypot(y) - m.2 * o.r < FAR_M }).collect();
+        let levels = self.water_levels(&o.body, &marks);
+        let marks: Vec<Value> = marks.into_iter().zip(levels).map(|((lat, lon, r, kind, _), level)| {
             let ((x, y), r) = (flat(lat, lon), r * o.r);
             let way = super::paint::shore(&kind).map(f64::to_radians);
             let (ux, uy) = way.map_or((0.0, 0.0), |b| (b.sin() * e, b.cos() * n));
-            (x.hypot(y) - r < FAR_M).then(|| json!([(x * e).round(), (y * n).round(), r.round(), if way.is_some() { "shore" } else { &kind }, ux, uy]))
+            json!([(x * e).round(), (y * n).round(), r.round(), if way.is_some() { "shore" } else { &kind }, ux, uy, level.map(f64::round)])
         }).collect();
         // The waypoint, as far and in the direction it lies over the ground.
         let way = self.target_on(&o.body).map(|(b, at)| {
@@ -413,7 +431,16 @@ impl Nav {
     fn follow(&mut self, frame: &Value, v: f64, gap: i64, now_ms: i64) -> (bool, Option<String>) {
         let ins = |k: &str| frame.pointer(&format!("/vehicle/state/flight/instruments/{k}")).and_then(Value::as_f64);
         let here = body(Some(frame));
-        let Some(mut o) = self.explore.over.take() else { return (false, None) };
+        let Some(mut o) = self.explore.over.take() else {
+            let say = match &mut self.explore.lost {
+                Some((b, said)) if !*said && v > 20.0 && *b == here && ins("altitude").is_some() => {
+                    *said = true;
+                    Some("Mapping is paused, because I no longer know where you are. Type /showlocation and it goes on.".to_owned())
+                }
+                _ => None,
+            };
+            return (false, say);
+        };
         let (Some(h), Some(alt)) = (ins("heading"), ins("altitude")) else {
             // Ships that are off give no numbers; one that left the planet gives no altitude.
             if v < 20.0 {
@@ -421,8 +448,14 @@ impl Nav {
             }
             return (false, None);
         };
-        if gap > GAP_MS || now_ms - o.fix_ms > FOLLOW_MS || (!here.is_empty() && here != o.body) {
+        if !here.is_empty() && here != o.body {
             return (false, None);
+        }
+        if gap > BREAK_MS || now_ms - o.fix_ms > FOLLOW_MS {
+            // Said once it flies: a parked ship misses nothing.
+            self.explore.lost = Some((o.body, false));
+            self.explore.filling = None;
+            return (true, None);
         }
         let up = ins("vertical_speed_indicator").unwrap_or(0.0);
         let d = if still::parked(frame, v) { 0.0 } else { (v * v - up * up).max(0.0).sqrt() } * gap.max(0) as f64 / 1000.0;
@@ -433,11 +466,13 @@ impl Nav {
         o.lon += d * a.sin() / (o.r * o.lat.cos());
         o.moved += d;
         o.measured += d;
+        o.flown += d;
         let r = sight(Some(alt));
         let (mut new, mut say) = (false, None);
         // Low over the ground its height is measured more often: the way to map hills fast.
         let (piece, height) = (o.moved >= r * 0.35, o.measured >= heights::every(ins("radar_altitude")));
         if piece || height {
+            o.way.push((now_ms, o.flown));
             let l = Pos { x: o.r * o.lat.cos() * o.lon.cos(), y: o.r * o.lat.cos() * o.lon.sin(), z: o.r * o.lat.sin() };
             let spin = self.saved.spins.get(&o.body).copied();
             let pos = spin.map_or(l, |s| s.to_system(l, now_ms));
@@ -454,8 +489,45 @@ impl Nav {
                 (new, say) = (new | more, end);
             }
         }
+        if say.is_none() && !o.reminded && now_ms - o.fix_ms > REMIND_MS && o.flown > REMIND_M {
+            o.reminded = true;
+            say = Some("I'm still mapping. Your last position is 20 minutes old: type /showlocation now and then to keep the map exact.".into());
+        }
         self.explore.over = Some(o);
         (new, say)
+    }
+
+    /// A new position says how far the estimate was off: what went on the map on the way moves to where it
+    /// belongs, the more the later it was taken.
+    fn straighten(&mut self, f: &Fix) {
+        let Some(o) = self.explore.over.take().filter(|o| o.body == f.body_key() && !o.way.is_empty() && f.at_ms - o.fix_ms <= FOLLOW_MS) else { return };
+        let Some(l) = self.local(f.pos, f.at_ms, &o.body) else { return };
+        let (lat, lon) = heights::ll(l);
+        let (dlat, dlon) = (lat - o.lat, (lon - o.lon + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI);
+        let off = (dlat * o.r).hypot(dlon * o.lat.cos() * o.r);
+        if off < 30.0 || off > (o.flown * OFF_SHARE).max(OFF_M) || o.flown < 1.0 {
+            return;
+        }
+        let spin = self.saved.spins.get(&o.body).copied();
+        let put = |p: Pos, t: i64| {
+            let k = o.way[o.way.binary_search_by_key(&t, |w| w.0).ok()?].1 / o.flown;
+            let at = spin.map_or(p, |s| s.to_body(p, t));
+            let ((a, b), r) = (heights::ll(at), at.len());
+            let (a, b) = (a + dlat * k, b + dlon * k);
+            let at = Pos { x: r * a.cos() * b.cos(), y: r * a.cos() * b.sin(), z: r * a.sin() };
+            Some(spin.map_or(at, |s| s.to_system(at, t)))
+        };
+        for r in self.explore.known.heights.get_mut(&o.body).into_iter().flatten().filter(|r| r.on_the_way()) {
+            if let Some(p) = put(r.pos, r.t) {
+                r.pos = p;
+            }
+        }
+        for p in self.explore.known.ground.get_mut(&o.body).into_iter().flatten() {
+            if let Some(n) = put(p.pos(), p.3) {
+                (p.0, p.1, p.2) = (n.x.round(), n.y.round(), n.z.round());
+            }
+        }
+        self.explore.dirty = true;
     }
 
     /// Call with the frame a new position was taken with, after `after_fix`.
@@ -463,6 +535,10 @@ impl Nav {
         (self.explore.news, self.explore.bare) = (None, None);
         let Some(f) = self.fixes.last().cloned() else { return };
         let ins = |k: &str| frame.and_then(|f| f.pointer(&format!("/vehicle/state/flight/instruments/{k}"))).and_then(Value::as_f64);
+        if self.calib.is_none() {
+            self.straighten(&f);
+        }
+        self.explore.lost = None;
         let place = self.place_here(frame);
         // Some stations stand alone in the names, where a planet would be: nothing to uncover there.
         if place.as_deref() != Some(f.body_key()) {
@@ -473,7 +549,7 @@ impl Nav {
         // Followed only where a position can be worked out both ways, by the planet's own name.
         self.explore.over = self.local(f.pos, f.at_ms, f.body_key()).filter(|_| body_local(f.pos) || self.saved.spins.contains_key(f.body_key())).map(|l| {
             let r = l.len();
-            Over { body: f.body_key().to_owned(), fix_ms: f.at_ms, lat: (l.z / r).asin(), lon: l.y.atan2(l.x), r, moved: 0.0, measured: 0.0 }
+            Over { body: f.body_key().to_owned(), fix_ms: f.at_ms, lat: (l.z / r).asin(), lon: l.y.atan2(l.x), r, moved: 0.0, measured: 0.0, flown: 0.0, way: Vec::new(), reminded: false }
         });
         self.store_explored(f.at_ms);
         if self.calib.is_none() {
@@ -633,7 +709,7 @@ impl Nav {
         let all = self.explore.known.ground.get(body).map(Vec::as_slice).unwrap_or_default();
         let seen: Vec<(Pos, f64)> = all.iter().filter_map(|p| Some((self.local(p.pos(), p.3, body)?, p.4))).collect();
         let ground: Vec<[f64; 3]> = seen.iter().map(|(l, r)| [(l.z / l.len()).asin(), l.y.atan2(l.x), r / l.len()]).collect();
-        json!({ "body": body, "bodies": bodies, "legs": [], "ground": ground, "share": share(&seen), "waiting": all.len() - seen.len(), "paint": self.painted(body), "heights": self.heights_view(body) })
+        json!({ "body": body, "bodies": bodies, "legs": [], "ground": ground, "share": share(&seen), "waiting": all.len() - seen.len(), "paused": self.explore.lost.as_ref().is_some_and(|l| l.0 == body), "paint": self.painted(body), "heights": self.heights_view(body) })
     }
 }
 
@@ -844,6 +920,40 @@ mod tests {
         }
         assert_eq!(n.around(Some(&f), 1, now + FOLLOW_MS)["way"]["name"], json!("Peak"));
         assert_eq!(n.around(Some(&f), 1, now + FOLLOW_MS)["known"], json!(false));
+    }
+
+    #[test]
+    fn a_long_flight_stays_on_the_map_and_the_next_position_puts_it_right() {
+        let mut n = Nav::load(None);
+        let spin = Spin { cx: 1e10, cy: 5e9, omega: 1e-4, t_ref_ms: 0, at_ms: 0, r_m: 295_000.0, span_s: 0.0 };
+        n.saved.spins.insert("Daymar".into(), spin);
+        let f = |v: f64| { let mut f = fly(v, 90.0, Some(300.0)); f["flight"]["instruments"]["radar_altitude"] = json!(200.0); frame(&[SYS, MOON], Some(f)) };
+        let on = |east: f64, north: f64| { let (o, a) = (east / 295e3, north / 295e3); Pos { x: 295e3 * a.cos() * o.cos(), y: 295e3 * a.cos() * o.sin(), z: 295e3 * a.sin() } };
+        let heights = |n: &Nav| -> Vec<(f64, f64)> { n.heights_view("Daymar")["ground"].as_array().unwrap().iter().map(|g| (g[1].as_f64().unwrap() * 295e3, g[0].as_f64().unwrap() * 295e3)).collect() };
+        let mut t = 1_000_000;
+        n.explore_step(&f(60.0), t);
+        typed(&mut n, spin.to_system(on(0.0, 0.0), t), &f(60.0), t);
+        // Straight east by the numbers for 30 minutes, with a break of half a minute in the telemetry.
+        let (mut said, from) = (Vec::new(), t);
+        while t < from + 1_800_000 {
+            t += if t == from + 600_000 { 30_000 } else { 500 };
+            said.extend(n.explore_step(&f(60.0), t).say);
+        }
+        assert!(said.len() == 1 && said[0].starts_with("I'm still mapping"), "{said:?}");
+        let end = |n: &Nav| heights(n).into_iter().fold((0.0, 0.0), |a: (f64, f64), b| if b.0 > a.0 { b } else { a });
+        let was = end(&n);
+        assert!((was.0 - 108_000.0).abs() < 400.0 && was.1.abs() < 1.0, "{was:?}");
+        // Really the ship drifted 2 km to the north on the way: all that was measured goes there, little by little.
+        typed(&mut n, spin.to_system(on(108_000.0, 2_000.0), t), &f(60.0), t);
+        let half = heights(&n).into_iter().find(|g| (g.0 - 54_000.0).abs() < 300.0).unwrap();
+        assert!((end(&n).1 - 2_000.0).abs() < 20.0 && (half.1 - 1_000.0).abs() < 20.0, "{:?} {half:?}", end(&n));
+        // The game silent for minutes: paused, said once, until the next position.
+        t += 200_000;
+        assert!(n.explore_step(&f(60.0), t).uncovered && n.explored("Daymar")["paused"] == true);
+        let said: Vec<String> = (1..10).filter_map(|i| n.explore_step(&f(60.0), t + i * 500).say).collect();
+        assert!(said.len() == 1 && said[0].starts_with("Mapping is paused"), "{said:?}");
+        typed(&mut n, spin.to_system(on(120_000.0, 2_000.0), t + 9_000), &f(60.0), t + 9_000);
+        assert_eq!(n.explored("Daymar")["paused"], json!(false));
     }
 
     #[test]

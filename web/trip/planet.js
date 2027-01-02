@@ -317,7 +317,7 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
       [kept.now, kept.view, kept.moved] = [now, sight, moving];
       clearTimeout(resting);
       if (moving) resting = setTimeout(() => { kept.now = ""; draw(); }, 180);
-      const c = field.getContext("2d"), d = D(), g = ground.getContext("2d"), dabs = [...withDry(painted.dabs, known?.dry, metres), ...stroke];
+      const c = field.getContext("2d"), d = D(), g = ground.getContext("2d"), dabs = [...withDry(painted.dabs, known, metres), ...stroke];
       // Thin mist stays over ground that is only estimated.
       const thin = hills && known.guess?.length ? hills.points.filter((p) => p.guess).map((p) => { const q = lower([p.lat, p.lon, p.reach]); return q && Object.assign(q, { a: 0.3 }); }).filter(Boolean) : [];
       (fog ??= makeFog(shade, W, deep, soft())).paint([...thin, ...(clear ? v.lit.map((l, i) => { const q = lower(l); return q && Object.assign(q, { a: news.of(i) }); }).filter(Boolean) : [])], null, 1);
@@ -483,7 +483,7 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
   function righted(g) {
     const spots = view.points.filter(isDry), key = [name, sx, sy, g.turn, numberOf(known), numberOf(painted.dabs), painted.dabs.length, spots.map((p) => p.id + p.kind + Math.round(p.pos.x)).join()].join("|");
     if (right1.key === key) return right1.picture;
-    const dabs = withDry(painted.dabs, known?.dry, metres), facts = [], add = ([a, o], other) => { const k = groundAt(dabs, { lat: a, lon: o }), w = k ? (k === "edge" ? null : k === "water") : other; if (w != null) facts.push([a, o, w]); };
+    const dabs = withDry(painted.dabs, known, metres), facts = [], add = ([a, o], other) => { const k = groundAt(dabs, { lat: a, lon: o }), w = k ? (k === "edge" ? null : k === "water") : other; if (w != null) facts.push([a, o, w]); };
     for (const d of dabs) if (d[3] === "water" || d[3] === "land") add(d, null);
     // A height at sea level is water only where you said that there is some; well above it, it's land.
     if (known?.sea) for (const [a, o, h] of known.ground) add([a, o], h > 15 ? false : known.water && Math.abs(h) <= 2 ? true : null);
@@ -498,7 +498,7 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
     return kind ? `Uncharted, maybe ${kind}` : g ? "Uncharted" : "";
   }
   function panel() {
-    const v = view, mine = pin && v.points.find((p) => p.id === pin.id), dabs = withDry(painted.dabs, known?.dry, metres);
+    const v = view, mine = pin && v.points.find((p) => p.id === pin.id), dabs = withDry(painted.dabs, known, metres);
     const rows = (p) => { const l = latLon(p.pos); return [["Place", fmtLatLon(p.pos)], ["Height", hills?.at(l) == null ? "" : `${guessed(l) ? "≈ " : ""}${height(hills.at(l))}${guessed(l) ? ", estimated" : known.sea ? "" : " over your lowest"}`], ["Ground", { water: "Water", land: "Land", edge: "The water's edge" }[groundAt(dabs, l)] ?? (known?.sea && Math.abs(hills?.at(l) ?? 99) <= 4 ? "Water, at sea level" : p.id === -1 ? maybe(l) : "")], ["From you", v.you ? far(groundM(v.you, p.pos)) : ""], ...(p.deeds ?? [])]; };
     if (drop) { panes.pin("This place", rows({ id: -1, pos: fromLatLon({ ...drop, r: metres }) }), v.placing ? "Put the picture here" : "◎ Set waypoint here", v.beach && !v.placing ? "I'm on the beach, water is here" : ""); pictures.card(null); return; }
     if (mine) { pictures.peek(over?.id === mine.id ? mine : null); if (pin.a) panes.place(mine, v.target, rows(mine), null, holes().some((c) => c.id === mine.id) ? "◗ In 3D" : "", v.looking?.id === mine.id ? v.looking.text : ""); else panes.hide(); return; }
@@ -508,7 +508,7 @@ export function makePlanet(el, { onPick, onKind, onLeave, onPaint, onSay, onPin,
     if (p) { panes.note(p.full, `${KIND_LABEL[p.kind] ?? KIND_LABEL.other}${p.near ? ", about here" : ""}`, rows(p), "Click to fly in"); return; }
     if (!name) { panes.hide(); return; }
     const w = WORLDS[worldOf(name, painted.world)]?.label;
-    panes.note(esc(name), `${v.moon ? "Moon" : "Planet"}${w ? `, ${w.toLowerCase()}` : ""}`, [["Spots", v.points.length], ["Explored", v.seen || "nothing yet"], ["Uncharted", guessOn() ? "estimated look" : ""], ["Radius", v.r ? far(v.r) : ""]], "", onKind ? (v.moon ? "moon" : "planet") : "");
+    panes.note(esc(name), `${v.moon ? "Moon" : "Planet"}${w ? `, ${w.toLowerCase()}` : ""}`, [["Spots", v.points.length], ["Explored", v.seen || "nothing yet"], ["Mapping", v.paused ? "paused: type /showlocation" : ""], ["Uncharted", guessOn() ? "estimated look" : ""], ["Radius", v.r ? far(v.r) : ""]], "", onKind ? (v.moon ? "moon" : "planet") : "");
   }
 
   /** Keeps the pin as a spot of yours and makes it the waypoint. */

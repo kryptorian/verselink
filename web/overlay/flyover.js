@@ -68,14 +68,14 @@ function blue(t, light) {
 
 const WATER = [[10, 70, 134], [34, 130, 206]];
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-/** How much of a place is water, 0 to 1. `marks`: [x, y, radius, kind, way to the water] in km, later ones on
- *  top; `h`: metres over the sea, for where the player said nothing. */
+/** How much of a place is water, 0 to 1. `marks`: [x, y, radius, kind, way to the water, level of the water] in km and
+ *  metres, later ones on top; `h`: metres over the sea: ground that stands out of its water is land. */
 export function waterShare(marks, x, y, h) {
   let wet = 0, sure = 0;
-  for (const [mx, my, r, kind] of marks) {
+  for (const [mx, my, r, kind, , , level] of marks) {
     const a = clamp((1 - Math.hypot(x - mx, y - my) / r) / 0.3, 0, 1);
     if (!a) continue;
-    let v = kind === "water" ? 1 : 0;
+    let v = kind === "water" ? (level == null ? 1 : smooth(level + 14, level + 8, h)) : 0;
     if (kind === "shore") {
       // One coast through all beaches, as on the map (outAt in ground.js).
       let sum = 0, all = 0;
@@ -410,7 +410,7 @@ export function mountFlyover(panel, { preview = false, everywhere = false, light
     if (colours) { const wet = waterShare(marks, x, y, ship.ground - zero); put("kind", wet > 0.65 ? "Water" : wet < 0.35 ? "Ground" : "Water's edge"); }
     put("way", wayWords());
     put("flown", `This flight ${flown.toFixed(1)} km`);
-    put("saved", preview ? "" : !place ? "" : place.known ? `On your map · /showlocation ${Math.max(0, Math.round((Date.now() - place.fix_ms) / 60000))} min ago` : place.calibrated ? "To keep it on the map: /showlocation" : "Not kept: calibrate this planet first");
+    put("saved", preview ? "" : !place ? "" : place.known ? `On your map · /showlocation ${Math.max(0, Math.round((Date.now() - place.fix_ms) / 60000))} min ago` : place.calibrated ? "Mapping paused: type /showlocation" : "Not kept: calibrate this planet first");
   }
 
   // Shown only while you fly low: up after 2 s, away after 6 s without ground below.

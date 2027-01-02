@@ -50,6 +50,7 @@ pub mod single;
 pub mod source;
 pub mod squad;
 pub mod tablet;
+pub mod trade;
 pub mod uex;
 pub mod update;
 pub mod voice;

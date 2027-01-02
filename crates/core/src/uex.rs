@@ -24,6 +24,10 @@ fn allowed(resource: &str) -> Option<(&'static [&'static str], Duration)> {
         "planets" => (&[], Duration::from_secs(12 * H)),
         "moons" => (&[], Duration::from_secs(12 * H)),
         "terminals" => (&["id_star_system", "type"], Duration::from_secs(12 * H)),
+        // Everything at once: no single place or commodity is asked for (trade.rs searches it on this PC).
+        "commodities_prices_all" => (&[], Duration::from_secs(H / 2)),
+        "vehicles" => (&[], Duration::from_secs(12 * H)),
+        "orbits_distances" => (&["id_star_system"], Duration::from_secs(12 * H)),
         "commodities_prices" => (&["id_commodity", "id_terminal"], Duration::from_secs(H / 2)),
         "commodities_routes" => (&["id_commodity", "id_terminal_origin", "id_terminal_destination", "id_planet_origin", "investment"], Duration::from_secs(H / 2)),
         _ => return None,

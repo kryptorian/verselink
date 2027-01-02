@@ -232,7 +232,7 @@ function planetView() {
   const seen = explored.body === body ? explored : null, s = spaceOf(state, body, explored.bodies), at = s && bodiesIn(state, s, explored.bodies).find((b) => b.name === body)?.pos;
   const air = liveFrame && !liveFrame.vehicle?.state ? liveFrame.actor?.environment ?? liveFrame.actor?.state?.environment : null;
   return {
-    system: s, r: radiusOf(state, body), moon: (state.kinds?.[body] ?? (isMoon(body) ? "moon" : "")) === "moon", seen: seen?.ground.length ? part(seen.share) : "",
+    system: s, r: radiusOf(state, body), moon: (state.kinds?.[body] ?? (isMoon(body) ? "moon" : "")) === "moon", seen: seen?.ground.length ? part(seen.share) : "", paused: !!seen?.paused,
     // Light from the star, as on the space map.
     sun: at ? Math.atan2(at.y, -at.x) : -2.2,
     air: typeof air?.external_temperature === "number" ? `${Math.round(air.external_temperature)} °C, ${air.breathable_atmosphere ? "air you can breathe" : "no air to breathe"}` : "",

@@ -8,6 +8,23 @@ Start
   signed: click "More info" then "Run anyway". Windows may ask to allow it through the firewall
   the first time you host a squad session or turn on Tablet access (tick Private networks).
 
+New in 0.4.272
+  The compass overlay shows its readings again, small and always in the same place: distance, speed, arrival, and on a
+  planet altitude, height above the ground and climb. The explaining text stays away unless you tick it under Overlays.
+  Want even less? Tick "Only the name and the distance" there.
+
+New in 0.4.271
+  Mapping a planet goes on for 90 minutes after your last /showlocation, before it stopped after 20 without a word.
+  After 20 minutes your copilot reminds you once; if mapping pauses, it says so, and the planet map shows it.
+  The next /showlocation also puts right the ground that was measured since the last one.
+  The map keeps 10,000 heights per planet instead of 3,000. When they are full, only heights on even ground go.
+  Over the sea, heights count up to 1.5 km up, if there was sea just before.
+
+New in 0.4.270
+- Live terrain and the Exploration map no longer show water on a hill. Ground
+  measured more than 12 m above the water you marked around it stands out as
+  land, and the mapping mission's preview does the same.
+
 New in 0.4.269
   Ask for takeoff, landing or undocking again within 3 minutes, and it is never the same talk: your pilot gets impatient,
   the station says what keeps it, for example the doors, and clears you a little later.
@@ -1084,13 +1101,21 @@ Saved locations and planet view (Trip page, 0.4.53)
     compass", "Planet globe") on the Overlays page and over the game.
   - Saved in bookmarks.json in your data folder. Nothing is shared.
 
-Trade (0.4.36)
-  Commodity prices (where to buy cheapest, where to sell best) and trade routes sorted by profit
-  for your cargo size and budget. "Sell my cargo": list what you carry (the game doesn't report
-  cargo, so you type it) and see the best places to sell it and the stops that take the most.
-  Data comes from UEX (uexcorp.space): reported by players,
-  updated about hourly, so it can be out of date. Only what you pick or type is asked for; nothing
-  from the game (location, ship, cargo) is sent. Needs internet.
+Trade (0.4.36, new page in 0.4.275)
+  Three views, with our own picture for every commodity:
+  - Sell my cargo: your hold, what it is worth, the best single stop, other places, and what you
+    would get by selling each thing at its best place. The game doesn't report cargo, so you add
+    it there or tell the copilot.
+  - Find a run: what to buy, where to sell it and the profit, for the ship you sit in and the
+    money in your wallet. "Start this run" keeps the trip at the top of the page.
+  - Prices: every commodity, where to buy it cheapest and where to sell it best.
+  Tell the copilot, by voice or typed: "I found 12 medical supplies and 8 gold", "I bought 46
+  quartz", "where can I sell my cargo", "what is a good run", "I sold it".
+  When your wallet changes at a shop it can ask whether you bought or sold something. Nothing is
+  noted until you say yes, and you can turn the question off on the page.
+  Prices come from UEX (uexcorp.space): reported by players, so they can be old or wrong. The app
+  loads the whole price list and searches it on your PC. Nothing from the game (place, ship,
+  money, cargo) is sent. Needs internet; the last list is kept for when there is none.
 
 Mining (0.4.36)
   Signature lookup: type the number your scan shows to see which ore and how many rocks (values

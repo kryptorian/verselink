@@ -8,6 +8,7 @@
   <script src="/tint.js"></script>
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="../dashboard.css">
+  <link rel="stylesheet" href="trade.css">
   <script src="/hud.js" defer></script>
 </head>
 <body>
@@ -16,57 +17,69 @@
     <nav class="nav"><a href="/dashboard/">Dashboard</a><a href="/trip/">Trip</a><a href="/explore/">Exploration</a><a href="/engineering/">Engineering</a><a href="/vitals/">Vitals</a><a href="/org/">Squad</a><a href="/copilot/">Copilot</a><a href="/recap/">Recap</a><a href="/trade/" class="on">Trade</a><a href="/mining/">Mining</a><a href="/stats/">Stats</a><a href="/gallery/">Gallery</a><a href="/overlay/">Overlays</a><a href="/boost/">Boost</a><a href="/tablet/">Tablet</a><a href="/dashboard/#settings">Settings</a><a href="/about/">About</a></nav>
     <div id="status" class="status" data-state="starting"><i></i><span>Starting</span></div>
   </header>
-  <main class="stats-page">
-    <section class="card">
-      <div class="card-head"><span class="eyebrow">Commodity prices</span><span class="chip" id="price-chip"></span></div>
-      <div class="inline-form tr-form">
-        <label class="field-inline">Commodity <input id="commodity" list="commodity-list" placeholder="Type a name, e.g. Laranite" autocomplete="off"></label>
-        <datalist id="commodity-list"></datalist>
-        <label class="field-inline">System <select id="system"><option value="">All systems</option></select></label>
-        <button class="btn small" type="button" id="price-go">Show prices</button>
+  <main class="td">
+    <div class="td-tabs" role="tablist" aria-label="Trade">
+      <button type="button" role="tab" id="tab-sell" aria-controls="view-sell" data-tab="sell"><img src="art/sell.webp" alt=""><span><b>Sell my cargo</b>Where to take what you carry</span></button>
+      <button type="button" role="tab" id="tab-runs" aria-controls="view-runs" data-tab="runs"><img src="art/buy.webp" alt=""><span><b>Find a run</b>What to buy, and where to sell it</span></button>
+      <button type="button" role="tab" id="tab-prices" aria-controls="view-prices" data-tab="prices"><img src="art/gold.webp" alt=""><span><b>Prices</b>Look up any commodity</span></button>
+    </div>
+    <p class="td-fault" id="fault" role="status" hidden></p>
+    <section class="td-pan td-trip" id="trip" aria-label="Your trip" hidden></section>
+    <div class="td-cols">
+      <div class="td-view" id="view-sell" role="tabpanel" aria-labelledby="tab-sell">
+        <section class="td-pan td-hold">
+          <div class="td-row"><h2>My hold</h2><span class="mu sp" id="ship"></span></div>
+          <canvas id="bay" width="1100" height="790" role="img"></canvas>
+          <div><div class="td-bar tall" id="fill" aria-hidden="true"></div><div class="td-row td-used" id="used"></div></div>
+          <div id="items"></div>
+          <div class="td-row wrap"><button type="button" class="btn" id="add">+ Add cargo</button><button type="button" class="btn ghost" id="empty" hidden>Empty the hold</button></div>
+        </section>
+        <div class="td-stack" id="sell"></div>
       </div>
-      <p class="sub" id="price-sum"></p>
-      <div class="st-two">
-        <div><div class="eyebrow">Where to buy (cheapest first)</div><div class="st-table-wrap"><table class="st-table" id="buy"></table></div></div>
-        <div><div class="eyebrow">Where to sell (best price first)</div><div class="st-table-wrap"><table class="st-table" id="sell"></table></div></div>
+      <div class="td-view" id="view-runs" role="tabpanel" aria-labelledby="tab-runs" hidden>
+        <form class="td-wish" id="wish">
+          <label class="cell"><span class="mu">Cargo space</span><span class="td-row"><input id="w-scu" type="number" min="1" max="99999" step="1" inputmode="numeric"> SCU</span><span class="cy" id="w-ship"></span></label>
+          <label class="cell"><span class="mu">Money to spend</span><span class="td-row"><input id="w-money" type="number" min="0" step="1000" inputmode="numeric" placeholder="no limit"></span><span class="cy" id="w-wallet"></span></label>
+          <label class="cell"><span class="mu">Start</span><select id="w-start"></select><span class="cy" id="w-here"></span></label>
+          <div class="cell td-checks"><label class="check"><input type="checkbox" id="w-one"> Stay in one star system</label><label class="check"><input type="checkbox" id="w-legal"> Legal goods only</label></div>
+        </form>
+        <div class="td-stack" id="runs"></div>
       </div>
-    </section>
-
-    <section class="card">
-      <div class="card-head"><span class="eyebrow">Sell my cargo</span><span class="chip" id="cargo-total"></span></div>
-      <p class="sub">The game doesn't tell the app what's in your hold, so list it here: commodity and SCU, one line each. You get the best places to sell, and the single stops that take most of it.</p>
-      <div id="cargo-lines"></div>
-      <div class="inline-form tr-form">
-        <button class="btn small" type="button" id="cargo-add">+ Add a line</button>
-        <label class="field-inline">System <select id="cargo-system"><option value="">All systems</option></select></label>
-        <button class="btn small primary" type="button" id="cargo-go">Where to sell</button>
-        <button class="btn small ghost-plain" type="button" id="cargo-clear">Clear</button>
+      <div class="td-view" id="view-prices" role="tabpanel" aria-labelledby="tab-prices" hidden>
+        <section class="td-pan td-find">
+          <div class="td-row wrap"><input type="search" id="p-find" placeholder="Search a commodity" aria-label="Search commodities"><select id="p-system" aria-label="Star system"></select></div>
+          <div class="td-row wrap td-kinds" id="p-kinds" role="group" aria-label="Kind"></div>
+          <div class="td-row"><span class="am">Cheapest to buy</span><span class="gr">Best to sell</span><span class="mu sp">aUEC per SCU</span></div>
+          <div class="td-goods" id="p-goods"></div>
+        </section>
+        <section class="td-pan td-good" id="p-good" aria-live="polite"></section>
       </div>
-      <p class="sub" id="cargo-sum"></p>
-      <div class="eyebrow">Best single stops (sells the most of your cargo in one place)</div>
-      <div class="st-table-wrap"><table class="st-table" id="cargo-stops"></table></div>
-      <div class="eyebrow" style="margin-top:12px">Best place for each line</div>
-      <div class="st-table-wrap"><table class="st-table" id="cargo-each"></table></div>
-    </section>
-
-    <section class="card">
-      <div class="card-head"><span class="eyebrow">Trade routes</span></div>
-      <p class="sub">Pick where you start, or a commodity, and how much your ship carries. Routes are sorted by profit for your load.</p>
-      <div class="inline-form tr-form">
-        <label class="field-inline">Start at <input id="origin" list="terminal-list" placeholder="Terminal, e.g. Port Tressler" autocomplete="off"></label>
-        <datalist id="terminal-list"></datalist>
-        <label class="field-inline">or commodity <input id="route-commodity" list="commodity-list" placeholder="Any" autocomplete="off"></label>
-        <label class="field-inline">Cargo (SCU) <input id="scu" type="number" min="1" max="100000" step="1" style="width:100px"></label>
-        <label class="field-inline">Budget (aUEC) <input id="budget" type="number" min="0" step="1000" style="width:130px" placeholder="no limit"></label>
-        <label class="check small-check"><input type="checkbox" id="same-system" checked> Stay in the same system (no jump-point trips)</label>
-        <button class="btn small primary" type="button" id="route-go">Find routes</button>
-      </div>
-      <p class="sub" id="route-sum"></p>
-      <div class="st-table-wrap"><table class="st-table" id="routes"></table></div>
-    </section>
-
-    <p class="note">Prices and routes come from <a href="https://uexcorp.space" target="_blank" rel="noopener noreferrer">UEX</a> (uexcorp.space), reported by players and updated about every hour, so they can be out of date or wrong. Only what you pick or type here is asked for; nothing from the game (your location, ship or cargo) is sent. UEX and this app are not affiliated with Cloud Imperium Games.</p>
+      <aside class="td-pan td-talk" aria-label="Copilot">
+        <div class="td-row"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="13" width="4" height="6" rx="1"/><rect x="17" y="13" width="4" height="6" rx="1"/><path d="M19 19c0 2-2 3-5 3"/></svg><h2>Copilot</h2><span class="mu sp">runs on your PC</span></div>
+        <div class="td-wave" aria-hidden="true"></div>
+        <div class="td-said" id="talk" role="log" aria-live="polite"></div>
+        <div class="td-row wrap" id="picks"></div>
+        <form class="td-row" id="say"><input id="say-text" maxlength="300" placeholder="I found 10 gold…" aria-label="Tell the copilot" autocomplete="off"><button class="btn" type="submit">Send</button></form>
+        <p class="mu small">Or press your push-to-talk key and say it.</p>
+        <label class="check small"><input type="checkbox" id="watch"> <span>Ask me when my wallet changes at a shop, to keep my hold up to date</span></label>
+      </aside>
+    </div>
+    <p class="note">Prices come from <a href="https://uexcorp.space" target="_blank" rel="noopener noreferrer">UEX</a> (uexcorp.space), reported by players, so they can be old or wrong. The app loads the whole price list and searches it on your PC: your place, ship, money and cargo are never sent. The game doesn't tell the app what's in your hold, so it only knows what you tell it. The pictures are our own drawings. UEX and this app are not affiliated with Cloud Imperium Games.</p>
   </main>
+  <dialog class="td-dialog" id="edit" aria-labelledby="e-title">
+    <form method="dialog">
+      <div class="td-row"><h2 id="e-title">Add cargo</h2><button class="btn ghost sp" value="" aria-label="Close" formnovalidate>✕</button></div>
+      <div id="e-pick"><input type="search" id="e-find" placeholder="Search a commodity" aria-label="Search commodities"><div class="td-goods small" id="e-goods"></div></div>
+      <div id="e-more" hidden>
+        <div class="td-row"><img id="e-art" alt=""><div><b id="e-name"></b><button type="button" class="btn ghost" id="e-other">Another one</button></div></div>
+        <label>How many SCU?<input id="e-scu" type="number" min="0.01" max="99999" step="any" inputmode="decimal"></label>
+        <div class="td-row wrap" role="group" aria-label="How did you get it"><label class="check"><input type="radio" name="how" id="e-found" checked> I found it</label><label class="check"><input type="radio" name="how" id="e-bought"> I bought it</label></div>
+        <label id="e-paid-row" hidden>What did you pay for all of it?<input id="e-paid" type="number" min="0" step="1" inputmode="numeric" placeholder="aUEC"></label>
+        <div class="td-row wrap"><button class="btn primary" type="button" id="e-save">Save</button><button class="btn ghost" type="button" id="e-gone" hidden>Take it off</button></div>
+        <p class="td-fault" id="e-fault" role="alert" hidden></p>
+      </div>
+    </form>
+  </dialog>
   <script type="module" src="trade.js"></script>
 </body>
 </html>

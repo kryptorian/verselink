@@ -46,11 +46,12 @@ const shoreWay = (kind) => { const m = /^(?:shore|aim)(\d+)/.exec(kind); return 
 export const isLand = (d) => d[3] === "land";
 export const isWater = (d) => d[3] === "water" || shoreWay(d[3]) != null;
 /** Painted ground with the places a ship stood on (heights.rs: `dry`): land under what the player painted, and right
- *  there over it, but not at a beach, which says it better. */
-export function withDry(dabs, dry, metres) {
-  if (!dry?.length) return dabs;
+ *  there over it, but not at a beach, which says it better. `bare`: measured hills that stand out of painted water. */
+export function withDry(dabs, known, metres) {
+  const dry = known?.dry ?? [], bare = (known?.bare ?? []).map((b) => [...b, "land"]);
+  if (!dry.length) return bare.length ? [...dabs, ...bare] : dabs;
   const beach = dabs.filter((d) => shoreWay(d[3]) != null), free = ([a, o]) => !beach.some((b) => Math.hypot(a - b[0], Math.sin((o - b[1]) / 2) * 2 * Math.cos(a)) < 500 / metres);
-  return [...dry.map(([a, o, r]) => [a, o, r, "land"]), ...dabs, ...dry.filter(free).map(([a, o]) => [a, o, 150 / metres, "land"])];
+  return [...dry.map(([a, o, r]) => [a, o, r, "land"]), ...dabs, ...dry.filter(free).map(([a, o]) => [a, o, 150 / metres, "land"]), ...bare];
 }
 /** How far a place is out on the water, in radians; negative on land. */
 function outAt(shores, lat, lon) {
